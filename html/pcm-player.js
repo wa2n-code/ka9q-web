@@ -148,6 +148,11 @@ PCMPlayer.prototype.flush = function() {
         //console.warn('PCMPlayer.flush: audioCtx missing');
         return;
     }
+    if (this.audioCtx.state === 'suspended') {
+        this.samples = new Float32Array();
+        this.startTime = this.audioCtx.currentTime;
+        return;
+    }
     if (!this.samples || !this.samples.length) return;
     var bufferSource = this.audioCtx.createBufferSource(),
         length = this.samples.length / this.option.channels,

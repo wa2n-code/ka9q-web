@@ -414,6 +414,38 @@
         sampleRate: 12000,
         flushingTime: 250
         });
+      var initialAudioStartPending = true;
+      var audioStartupGeneration = 0;
+
+      function updateAudioPlaybackStatus() {
+        const status = document.getElementById('audiospan');
+        const button = document.getElementById('audio_button');
+        if (status && button) {
+          status.textContent = button.value === 'STOP' && player && player.audioCtx &&
+            player.audioCtx.state === 'suspended'
+            ? 'Audio is blocked by the browser. Click or press a key to enable sound.'
+            : '';
+        }
+      }
+
+      function watchAudioContext() {
+        if (player && player.audioCtx) {
+          player.audioCtx.addEventListener('statechange', updateAudioPlaybackStatus);
+        }
+        updateAudioPlaybackStatus();
+      }
+
+      function resumeAudioOnInteraction() {
+        const button = document.getElementById('audio_button');
+        if (button && button.value === 'STOP' && player && player.audioCtx &&
+            player.audioCtx.state === 'suspended') {
+          player.audioCtx.resume().catch(error => console.warn('Unable to resume audio:', error));
+        }
+      }
+
+      watchAudioContext();
+      document.addEventListener('pointerdown', resumeAudioOnInteraction);
+      document.addEventListener('keydown', resumeAudioOnInteraction);
       try { if (typeof applySavedPanner === 'function') applySavedPanner(); } catch (e) {}
 
       // Backend-reported PCM metadata. Prefer these values over GUI mode guesses.
@@ -467,6 +499,7 @@
             sampleRate: config.sampleRate,
             flushingTime: 250
           });
+          watchAudioContext();
           try { if (typeof applySavedPanner === 'function') applySavedPanner(); } catch (e) {}
           try {
             const volumeSlider = document.getElementById('volume_control');
@@ -480,17 +513,33 @@
       // Opus decoder state
       let opusDecoder = null;
       let opusDecoderReady = false;
+      let opusDecoderInitialization = null;
       // Keep the user-mode USB priming workaround switchable for A/B testing.
       const ENABLE_USERMODE_USB_PRIME = true;
 
       async function initOpusDecoder() {
-        try {
-          opusDecoder = new window["opus-decoder"].OpusDecoder();
-          await opusDecoder.ready;
-          opusDecoderReady = true;
-        } catch(e) {
-          console.error('Failed to initialize Opus decoder:', e);
-        }
+        if (opusDecoderReady) return true;
+        if (opusDecoderInitialization) return opusDecoderInitialization;
+        const initialization = (async () => {
+          let decoder;
+          try {
+            decoder = new window["opus-decoder"].OpusDecoder();
+            opusDecoder = decoder;
+            await decoder.ready;
+            if (opusDecoder !== decoder) return false;
+            opusDecoderReady = true;
+            return true;
+          } catch(e) {
+            console.error('Failed to initialize Opus decoder:', e);
+            if (opusDecoder === decoder) opusDecoder = null;
+            return false;
+          }
+        })();
+        opusDecoderInitialization = initialization;
+        initialization.then(() => {
+          if (opusDecoderInitialization === initialization) opusDecoderInitialization = null;
+        });
+        return initialization;
       }
 
       function destroyOpusDecoder() {
@@ -498,6 +547,7 @@
           try { opusDecoder.free(); } catch(e) {}
           opusDecoder = null;
           opusDecoderReady = false;
+          opusDecoderInitialization = null;
         }
       }
 // (diagnostics removed)
@@ -874,7 +924,7 @@ function sendFilter2(idx) {
         spanHz = binCount * binWidthHz;
       }
 
-      function on_ws_open() {
+      function on_ws_open(firstConnection) {
           // Prevent server-driven programmatic UI writes for a short window
           // while we force-send stored settings so the UI doesn't flash defaults.
           try { blockProgrammaticUpdates(1500); } catch (e) {}
@@ -934,23 +984,26 @@ function sendFilter2(idx) {
                 try { const freqEl2 = document.getElementById('freq'); const freqVal2 = (freqEl2 && freqEl2.value) ? parseFloat(freqEl2.value) : (target_frequency/1000.0); if (!isNaN(freqVal2)) sendControl('zoom_center','Z:c:' + (Number(freqVal2)).toFixed(3), undefined, true); } catch (e) {}
               }
               const btn = document.getElementById("audio_button");
-              if (btn && btn.value === "STOP") {
+              if (!firstConnection && btn && btn.value === "STOP") {
                 // audio was running before reconnect — restart it to ensure
                 // backend audio channel follows the tuned frequency
                 try { sendControl('audio', "A:STOP:" + ssrc.toString(), 50); } catch (e) {}
                 const usePcm = document.getElementById('pcm_checkbox') && document.getElementById('pcm_checkbox').checked;
+                const reconnectSocket = ws;
                 setTimeout(async () => {
                   try {
                     const modeEl = document.getElementById('mode');
                     const savedPreset = (window.localStorage) ? localStorage.getItem('preset') : null;
                     const modeToReassert = savedPreset || (modeEl ? (modeEl.value || 'am') : 'am');
                     await prepareAudioStartupMode(modeToReassert);
+                    if (btn.value !== "STOP" || ws !== reconnectSocket || ws.readyState !== WebSocket.OPEN) return;
                     if (usePcm) {
                       try { sendControl('audio', "O:PCM:" + ssrc.toString(), 50); } catch (e) {}
                       try { sendControl('audio', "A:START:" + ssrc.toString(), 50); } catch (e) {}
                     } else {
                       // ensure decoder ready then request Opus + start
-                      try { initOpusDecoder(); } catch (e) {}
+                      if (!await initOpusDecoder()) return;
+                      if (btn.value !== "STOP" || ws !== reconnectSocket || ws.readyState !== WebSocket.OPEN) return;
                       try { sendControl('audio', "O:OPUS:" + ssrc.toString(), 50); } catch (e) {}
                       try { sendControl('audio', "A:START:" + ssrc.toString(), 50); } catch (e) {}
                     }
@@ -1413,6 +1466,13 @@ function sendFilter2(idx) {
           } catch (e) {}
           if(args[0]=='S') { // get our ssrc
             ssrc=parseInt(args[1]);
+            if (initialAudioStartPending && Number.isFinite(ssrc)) {
+              initialAudioStartPending = false;
+              if (document.getElementById('startAudioOnLaunch').checked &&
+                  document.getElementById('audio_button').value === 'START') {
+                audio_start_stop().catch(error => console.error('Automatic audio startup failed:', error));
+              }
+            }
           }
           // BFREQ: server-sent backend frequency in Hz (e.g., "BFREQ:470000.000")
           // BFREQ_FORCE: server-forced backend frequency update (UI should always apply)
@@ -2047,20 +2107,6 @@ function sendFilter2(idx) {
                 } else if (player.audioCtx && player.audioCtx.state === 'closed') {
                   try { console.warn('radio: audioCtx closed — recreating player'); } catch (e) {}
                   ensurePcmPlayer();
-                } else if (player.audioCtx && player.audioCtx.state === 'suspended') {
-                  try { player.audioCtx.resume(); } catch (e) {}
-                  // If resume does not succeed, recreate after short delay
-                  (function(p){
-                    setTimeout(function(){
-                      try {
-                        if (!p || !p.audioCtx || (p.audioCtx && p.audioCtx.state !== 'running')) {
-                          try { console.warn('radio: resume failed or still suspended — recreating player'); } catch (e) {}
-                          ensurePcmPlayer();
-                          p = player;
-                        }
-                      } catch (ee) {}
-                    }, 200);
-                  })(player);
                 }
 
                 // packet received; no diagnostic logging
@@ -2094,6 +2140,7 @@ function sendFilter2(idx) {
                         sampleRate: result.sampleRate,
                         flushingTime: 250
                       });
+                      watchAudioContext();
                       try { if (typeof applySavedPanner === 'function') applySavedPanner(); } catch (e) {}
                       try {
                         const vs = document.getElementById('volume_control');
@@ -2351,10 +2398,11 @@ function sendFilter2(idx) {
                     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
                     console.info('[radio.js] WebSocket opened/reconnected; readyState=', ws.readyState);
                     isAttemptingConnect = false;
+                    const firstConnection = !hasEverConnected;
                     hasEverConnected = true;
                     hideReconnectPopup();
                     reconnectCancelled = false;
-                    try { on_ws_open(evt); } catch (e) { console.warn('on_ws_open threw', e); }
+                    try { on_ws_open(firstConnection); } catch (e) { console.warn('on_ws_open threw', e); }
                   };
                   ws.onclose = function(evt) {
                     isAttemptingConnect = false;
@@ -3466,8 +3514,15 @@ function sendFilter2(idx) {
     {
         var btn = document.getElementById("audio_button");
         if(btn.value==="START") {
+          if (!Number.isFinite(ssrc)) {
+            console.warn('Audio cannot start until the server assigns a session ID.');
+            return;
+          }
+          const startupGeneration = ++audioStartupGeneration;
+          const startupSocket = ws;
           btn.value = "STOP";
           btn.innerHTML = "Stop Audio";
+          updateAudioPlaybackStatus();
           const modeEl = document.getElementById('mode');
           const savedPreset = (window.localStorage) ? localStorage.getItem('preset') : null;
           const modeToReassert = savedPreset || (modeEl ? (modeEl.value || 'am') : 'am');
@@ -3475,6 +3530,8 @@ function sendFilter2(idx) {
             if (savedPreset && modeEl && modeEl.value !== savedPreset) modeEl.value = savedPreset;
           } catch (e) {}
           await prepareAudioStartupMode(modeToReassert);
+          if (startupGeneration !== audioStartupGeneration || ws !== startupSocket ||
+              !ws || ws.readyState !== WebSocket.OPEN) return;
           const usePcm = document.getElementById('pcm_checkbox') &&
                          document.getElementById('pcm_checkbox').checked;
           if (usePcm) {
@@ -3483,7 +3540,15 @@ function sendFilter2(idx) {
             try { ensurePcmPlayer(); } catch (e) {}
             sendControl('audio', "A:START:"+ssrc.toString(), 50);
           } else {
-            await initOpusDecoder();
+            const decoderReady = await initOpusDecoder();
+            if (startupGeneration !== audioStartupGeneration || ws !== startupSocket ||
+                !ws || ws.readyState !== WebSocket.OPEN) return;
+            if (!decoderReady) {
+              btn.value = "START";
+              btn.innerHTML = "Start Audio";
+              document.getElementById('audiospan').textContent = 'Unable to initialize audio. Try Start Audio again.';
+              return;
+            }
             sendControl('audio', "O:OPUS:" + ssrc.toString(), 50);
             sendControl('audio', "A:START:"+ssrc.toString(), 50);
           }
@@ -3500,8 +3565,10 @@ function sendFilter2(idx) {
           const volumeSlider = document.getElementById('volume_control');
           if (volumeSlider) setPlayerVolume(volumeSlider.value);
         } else {
+          audioStartupGeneration++;
           btn.value = "START";
           btn.innerHTML = "Start Audio";
+          updateAudioPlaybackStatus();
           sendControl('audio', "A:STOP:"+ssrc.toString(), 50);
           // Keep backend encoding selection aligned with the checkbox state.
           const usePcm = document.getElementById('pcm_checkbox') &&
@@ -4046,6 +4113,7 @@ function saveSettings() {
   localStorage.setItem("check_max", document.getElementById("check_max").checked.toString());
   localStorage.setItem("check_min", document.getElementById("check_min").checked.toString());
   localStorage.setItem("switchModesByFrequency", document.getElementById("cksbFrequency").checked.toString());
+  localStorage.setItem("startAudioOnLaunch", document.getElementById("startAudioOnLaunch").checked.toString());
   localStorage.setItem("autoscaleMode", autoscaleMode);
   localStorage.setItem("enableAnalogSMeter",enableAnalogSMeter);
   localStorage.setItem("enableBandEdges", enableBandEdges);
@@ -4170,6 +4238,7 @@ function setDefaultSettings(writeToStorage = true) {
   } catch (e) {}
   switchModesByFrequency = true;
   document.getElementById("cksbFrequency").checked = switchModesByFrequency;
+  document.getElementById("startAudioOnLaunch").checked = true;
   autoscaleMode = "on";
   document.getElementById("autoscaleModeSelect").value = "on";
   enableAnalogSMeter = true; // Default to analog S-Meter on
@@ -4220,6 +4289,7 @@ function setDefaultSettings(writeToStorage = true) {
     try { localStorage.setItem("check_max", (document.getElementById("check_max") && document.getElementById("check_max").checked) ? "true" : "false"); } catch (e) {}
     try { localStorage.setItem("check_min", (document.getElementById("check_min") && document.getElementById("check_min").checked) ? "true" : "false"); } catch (e) {}
     try { localStorage.setItem("switchModesByFrequency", (document.getElementById("cksbFrequency") && document.getElementById("cksbFrequency").checked) ? "true" : "false"); } catch (e) {}
+    try { localStorage.setItem("startAudioOnLaunch", document.getElementById("startAudioOnLaunch").checked.toString()); } catch (e) { console.warn('Failed to save audio startup setting:', e); }
     try { localStorage.setItem("autoscaleMode", autoscaleMode); } catch (e) {}
     try { localStorage.setItem("enableAnalogSMeter", enableAnalogSMeter ? "true" : "false"); } catch (e) {}
     try { localStorage.setItem("enableBandEdges", enableBandEdges ? "true" : "false"); } catch (e) {}
@@ -4321,6 +4391,8 @@ function loadSettings() {
 
   switchModesByFrequency = getLS("switchModesByFrequency", v => (v === "true"), switchModesByFrequency);
   try { document.getElementById("cksbFrequency").checked = switchModesByFrequency; } catch (e) {}
+
+  document.getElementById("startAudioOnLaunch").checked = getLS("startAudioOnLaunch", v => v === "true", true);
 
   // Load autoscaleMode with migration from old boolean value
   let storedValue = getLS("autoscaleMode", v => v, null);
@@ -4799,6 +4871,8 @@ function initializeDialogEventListeners() {
     switchModesByFrequency = this.checked;
     saveSettings();
   });
+
+  document.getElementById('startAudioOnLaunch').addEventListener('change', saveSettings);
 
   document.getElementById('autoscaleModeSelect').addEventListener('change', function () {
     autoscaleMode = this.value;

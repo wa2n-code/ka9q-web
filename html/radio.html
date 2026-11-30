@@ -303,6 +303,7 @@
                     </td>
                     <td align="center">
                         <button id="audio_button" style="color:DarkViolet; border: solid; width:90px" onclick="audio_start_stop()" value="START" title="Start or stop audio">Start Audio</button>
+                        <span id="audiospan" role="status"></span>
                         &nbsp;&nbsp;
                         <label title="Use PCM audio (unchecked uses Opus; takes effect on next audio start)"><input type="checkbox" id="pcm_checkbox" onchange="onPcmCheckboxChange(this.checked)" />&nbsp;PCM</label>
                         &nbsp;&nbsp;
@@ -375,7 +376,6 @@
     <div id="dialogPlaceholder"></div>
    
     <span id="info"> </span>
-    <span id="audiospan"> </span>
     <br><br>
     <div id="note_div">Notes (free-form entry):&nbsp;<textarea id="note_text" class="no-scrollbars" title="Adds note to the file created by the [write info file] button"></textarea></div>
     <br>
@@ -392,6 +392,7 @@
         <li>Click on the 'Autoscale' button to set amplitude range to fit current spectrum</li>
         <li>The 'Max hold decay' setting adjusts how slowly the max hold trace decays</li>
         <li>The Channel Memory box saves / restores up to 100 current frequencies and modes with descriptions</li>
+        <li>Audio starts when connected unless "Start audio on launch" is unchecked in Options. If the browser blocks autoplay, click or press a key to enable sound.</li>
         <li>Space bar toggles audio (when not in full screen mode)</li>
         <li>Check AZC to enable Auto Zoom Center to scroll spectrum background and keep tuned frequency centered</li>
         <li>Use the Edge button to send the filter low and high edge frequencies set in the text boxes next to the mode selector</li>
@@ -416,6 +417,7 @@
    <div style="font-size:small;">
         <b>Current:</b> <span id="version"></span>
         <ul>
+            <li>v2.89: Added continuous averaged autoscale mode and automatic audio startup with an option to start audio manually</li>
             <li>v2.88: Audio fix for new ka9q-radio backend</li>
             <li>v2.87: Command verification with radiod uses tags, expand filter2 options</li>
             <li>v2.86: Shift filter edges with left mouse drag, audio sample rate override, kHz rounding button, Filter2 override, 100 channel memory expansion</li>
