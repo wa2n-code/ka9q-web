@@ -522,7 +522,7 @@
       // If the user manually types or clicks Set, avoid automatic mode switching
       let userTypedFreq = false;
       let userTypedFreqTimer = null;
-      var onlyAutoscaleByButton = false;
+      var autoscaleMode = "on"; // "off" (manual only), "on" (auto on events), "auto" (continuous averaging)
       var enableAnalogSMeter = false;
       var enableBandEdges = false;
       // pending spectrum average to send once websocket opens
@@ -2179,6 +2179,13 @@ function sendFilter2(idx) {
           // Run a diagnostic to surface any missing saved keys (alerts the user)
           try { diagnosticCheckSettings(true); } catch (e) { /* ignore */ }
 
+          // Initialize autoscale averaging if in auto mode
+          try { 
+            if (autoscaleMode === "auto" && typeof spectrum !== 'undefined') {
+              spectrum.initializeAutoscaleAveraging();
+            }
+          } catch (e) { /* ignore */ }
+
           // Continue with remaining initialization that depends on spectrum
           try {
             // Trigger autoscale on first load so spectrum has sensible range
@@ -3522,9 +3529,8 @@ function autoscaleButtonPush() {                      // autoscale button presse
 }
 
 function autoAutoscale(autoScaleCounterStart,waitToAutoscale = false) {     // Autoscale commanded by a change other than autoscale button press
-  if (!onlyAutoscaleByButton) {
+  if (autoscaleMode === "on" || autoscaleMode === "auto") {
     spectrum.forceAutoscale(autoScaleCounterStart,waitToAutoscale);
-    //pending_range_update = true;
   }
 }
 
@@ -4040,7 +4046,7 @@ function saveSettings() {
   localStorage.setItem("check_max", document.getElementById("check_max").checked.toString());
   localStorage.setItem("check_min", document.getElementById("check_min").checked.toString());
   localStorage.setItem("switchModesByFrequency", document.getElementById("cksbFrequency").checked.toString());
-  localStorage.setItem("onlyAutoscaleByButton", document.getElementById("ckonlyAutoscaleButton").checked.toString());
+  localStorage.setItem("autoscaleMode", autoscaleMode);
   localStorage.setItem("enableAnalogSMeter",enableAnalogSMeter);
   localStorage.setItem("enableBandEdges", enableBandEdges);
   try { localStorage.setItem("keepFreqCentered", (document.getElementById("ckKeepFreqCentered") && document.getElementById("ckKeepFreqCentered").checked) ? "true" : "false"); } catch (e) {}
@@ -4164,8 +4170,8 @@ function setDefaultSettings(writeToStorage = true) {
   } catch (e) {}
   switchModesByFrequency = true;
   document.getElementById("cksbFrequency").checked = switchModesByFrequency;
-  onlyAutoscaleByButton = false;
-  document.getElementById("ckonlyAutoscaleButton").checked = false;
+  autoscaleMode = "on";
+  document.getElementById("autoscaleModeSelect").value = "on";
   enableAnalogSMeter = true; // Default to analog S-Meter on
   document.getElementById("ckAnalogSMeter").checked = enableAnalogSMeter;
   setAnalogMeterVisible(enableAnalogSMeter); // Set the visibility of the analog S-Meter based on the default setting
@@ -4214,7 +4220,7 @@ function setDefaultSettings(writeToStorage = true) {
     try { localStorage.setItem("check_max", (document.getElementById("check_max") && document.getElementById("check_max").checked) ? "true" : "false"); } catch (e) {}
     try { localStorage.setItem("check_min", (document.getElementById("check_min") && document.getElementById("check_min").checked) ? "true" : "false"); } catch (e) {}
     try { localStorage.setItem("switchModesByFrequency", (document.getElementById("cksbFrequency") && document.getElementById("cksbFrequency").checked) ? "true" : "false"); } catch (e) {}
-    try { localStorage.setItem("onlyAutoscaleByButton", (document.getElementById("ckonlyAutoscaleButton") && document.getElementById("ckonlyAutoscaleButton").checked) ? "true" : "false"); } catch (e) {}
+    try { localStorage.setItem("autoscaleMode", autoscaleMode); } catch (e) {}
     try { localStorage.setItem("enableAnalogSMeter", enableAnalogSMeter ? "true" : "false"); } catch (e) {}
     try { localStorage.setItem("enableBandEdges", enableBandEdges ? "true" : "false"); } catch (e) {}
   }
@@ -4316,8 +4322,16 @@ function loadSettings() {
   switchModesByFrequency = getLS("switchModesByFrequency", v => (v === "true"), switchModesByFrequency);
   try { document.getElementById("cksbFrequency").checked = switchModesByFrequency; } catch (e) {}
 
-  onlyAutoscaleByButton = getLS("onlyAutoscaleByButton", v => (v === "true"), onlyAutoscaleByButton);
-  try { document.getElementById("ckonlyAutoscaleButton").checked = onlyAutoscaleByButton; } catch (e) {}
+  // Load autoscaleMode with migration from old boolean value
+  let storedValue = getLS("autoscaleMode", v => v, null);
+  if (storedValue === null) {
+    // Try to migrate from old onlyAutoscaleByButton setting
+    let oldValue = getLS("onlyAutoscaleByButton", v => (v === "true"), null);
+    autoscaleMode = (oldValue === true) ? "off" : "on"; // true (manual only) -> "off", false (auto) -> "on"
+  } else {
+    autoscaleMode = (storedValue === "off" || storedValue === "on" || storedValue === "auto") ? storedValue : "on";
+  }
+  try { document.getElementById("autoscaleModeSelect").value = autoscaleMode; } catch (e) {}
 
   enableAnalogSMeter = getLS("enableAnalogSMeter", v => (v === "true"), enableAnalogSMeter);
   try { document.getElementById("ckAnalogSMeter").checked = enableAnalogSMeter; } catch (e) {}
@@ -4409,7 +4423,7 @@ function diagnosticCheckSettings(showAlert = true) {
     "wf_min_db","wf_max_db","spectrum_percent","spectrum_center_hz",
     "averaging","maxHold","paused","decay","cursor_active",
     "preset","step","colorIndex","meterIndex","cursor_freq",
-    "check_max","check_min","switchModesByFrequency","onlyAutoscaleByButton",
+    "check_max","check_min","switchModesByFrequency","autoscaleMode",
     "enableAnalogSMeter","enableBandEdges","volume_control","frequency_memories"
   ];
   const missing = expected.filter(k => {
@@ -4786,8 +4800,12 @@ function initializeDialogEventListeners() {
     saveSettings();
   });
 
-  document.getElementById('ckonlyAutoscaleButton').addEventListener('change', function () {
-    onlyAutoscaleByButton = this.checked;
+  document.getElementById('autoscaleModeSelect').addEventListener('change', function () {
+    autoscaleMode = this.value;
+    // If switching to "auto" mode, initialize averaging in spectrum
+    if (autoscaleMode === "auto" && typeof spectrum !== 'undefined') {
+      spectrum.initializeAutoscaleAveraging();
+    }
     saveSettings();
   });
 

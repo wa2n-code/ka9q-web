@@ -94,6 +94,13 @@ function Spectrum(id, options) {
 
     this.autoscale = false;
     this.autoscaleWait = 0;
+    
+    // Auto-averaging autoscale (5-second window collection and averaging)
+    this.autoscaleAveragingPeriod = 5000; // 5 seconds in milliseconds (configurable constant)
+    this.autoscaleAverageBuffer = []; // Array of {minimum, maximum, timestamp}
+    this.autoscaleAverageStartTime = null;
+    this.autoscaleAveragingActive = false;
+    
     this.freezeMinMax = false; // Flag to freeze min/max 
     this.decay = 1.0;
     this.cursor_active = false;
@@ -1426,6 +1433,32 @@ Spectrum.prototype.addData = function(data) {
         this.bin_copy=data;
         this.nbins=data.length;
 
+        // Handle averaging autoscale mode from radio.js (autoscaleMode === "auto")
+        if (typeof window.autoscaleMode !== 'undefined' && window.autoscaleMode === "auto") {
+            if (!this.autoscaleAveragingActive) {
+                this.initializeAutoscaleAveraging();
+            }
+             
+            // Collect baseline measurement for averaging
+            if (this.measureMinMax(data)) {
+                this.autoscaleAverageBuffer.push({
+                    minimum: this.minimum,
+                    maximum: this.maximum,
+                    timestamp: Date.now()
+                });
+                 
+                // Check if 5-second window has elapsed
+                const elapsedTime = Date.now() - this.autoscaleAverageStartTime;
+                if (elapsedTime >= this.autoscaleAveragingPeriod) {
+                    this.applyAveragedAutoscale();
+                }
+            }
+             
+            // Always draw, but don't autoscale (we handle it via averaging)
+            this.drawSpectrumWaterfall(data, false);
+            return;
+        }
+
         // attempt to autoscale based on the min/max of the current spectrum
         // should pick reasonable scale in 5 dB increments
         const maxAutoscaleWait = 5; // Do autoscale for maxAutoscaleWait iterations of data before settling on one value for min max
@@ -1956,6 +1989,42 @@ Spectrum.prototype.forceAutoscale = function(autoScaleCounterStart,waitToAutosca
     else
         this.autoscaleWait = 100;  // not gonna wait
     //console.log("forceAutoscale(), autoscaleWait set to ", this.autoscaleWait," waitToAutoscale= ", waitToAutoscale);
+}
+
+// Initialize autoscale averaging collection
+Spectrum.prototype.initializeAutoscaleAveraging = function() {
+    this.autoscaleAverageBuffer = [];
+    this.autoscaleAverageStartTime = Date.now();
+    this.autoscaleAveragingActive = true;
+    //console.log("Autoscale averaging initialized, 5-second window started");
+}
+
+// Apply averaged autoscale based on collected samples
+Spectrum.prototype.applyAveragedAutoscale = function() {
+    if (this.autoscaleAverageBuffer.length === 0) {
+        //console.log("No samples collected for averaging autoscale");
+        return;
+    }
+    
+    // Compute averages from collected samples
+    let minSum = 0, maxSum = 0;
+    for (let sample of this.autoscaleAverageBuffer) {
+        minSum += sample.minimum;
+        maxSum += sample.maximum;
+    }
+    const avgMinimum = minSum / this.autoscaleAverageBuffer.length;
+    const avgMaximum = maxSum / this.autoscaleAverageBuffer.length;
+    
+    //console.log("Averaged autoscale: minimum=" + avgMinimum.toFixed(1) + " maximum=" + avgMaximum.toFixed(1) + " samples=" + this.autoscaleAverageBuffer.length);
+    
+    // Apply the averaged values as if autoscale button was pressed
+    this.minimum = avgMinimum;
+    this.maximum = avgMaximum;
+    this.setRange(Math.round(this.minimum) - 5, this.maximum, true, this.waterfallBias);
+    
+    // Reset buffer and restart collection window
+    this.autoscaleAverageBuffer = [];
+    this.autoscaleAverageStartTime = Date.now();
 }
 
 Spectrum.prototype.onKeypress = function(e) {

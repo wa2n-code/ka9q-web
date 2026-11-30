@@ -9,8 +9,12 @@
         </div>
             <div style="margin-top: 5px; display:flex; align-items:center; gap:23px;">
                 <div>
-                   <input type="checkbox" id="ckonlyAutoscaleButton" name="ckonlyAutoscaleButton" title="Only Autoscale when Autoscale Button is pressed">
-                   <label for="ckonlyAutoscaleButton">Autoscale, manual only</label>
+                   <label for="autoscaleModeSelect">Autoscale:</label>
+                   <select id="autoscaleModeSelect" name="autoscaleModeSelect" title="Autoscale mode: Off (manual only), On (auto on events), Auto (continuous averaging over 5 seconds)" style="margin-left: 4px;">
+                      <option value="off">Off</option>
+                      <option value="on">On</option>
+                      <option value="auto">Auto</option>
+                   </select>
                 </div>
                 <div>
                    <input type="checkbox" id="ckShowBandEdges" name="ckShowBandEdges" title="Show or hide ham band edge markers" onchange="setShowBandEdges(this.checked)">
