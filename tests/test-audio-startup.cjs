@@ -131,6 +131,35 @@ test('shares an in-flight Opus decoder initialization', async () => {
   assert.equal(await second, true);
 });
 
+test('preserves sub-100-kHz object memories while migrating legacy kHz strings', () => {
+  const memoryLogic = section(radio, 'function normalizeLegacyMemoryFrequencyToHz', '// Event handlers for new Spectrum Options Dialog');
+
+  function loadMemories(savedMemories) {
+    const storage = new Map([['frequency_memories', JSON.stringify(savedMemories)]]);
+    const context = {
+      MEMORY_SLOT_COUNT: 100,
+      localStorage: {
+        getItem: key => storage.get(key) ?? null,
+        setItem: (key, value) => storage.set(key, value)
+      },
+      window: {},
+      document: { getElementById: () => null }
+    };
+    vm.createContext(context);
+    vm.runInContext(memoryLogic, context);
+    context.window.loadMemories();
+    return context.window.memories;
+  }
+
+  const objectMemories = Array.from({ length: 100 }, () => ({ freq: '', desc: '', mode: '' }));
+  objectMemories[0] = { freq: '99000', desc: '99 kHz', mode: 'am' };
+  assert.equal(loadMemories(objectMemories)[0].freq, '99000');
+
+  const legacyMemories = Array(100).fill('');
+  legacyMemories[0] = '99';
+  assert.equal(loadMemories(legacyMemories)[0].freq, '99000');
+});
+
 test('discards suspended audio instead of accumulating delayed playback', () => {
   const context = { Float32Array, PCMPlayer: function () {} };
   vm.createContext(context);

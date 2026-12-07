@@ -4706,6 +4706,19 @@ function setShowBandEdges(checked) {
 }
 
 // --- Frequency Memories logic: must be defined before use ---
+function normalizeLegacyMemoryFrequencyToHz(value) {
+    if (value === null || value === undefined || value === '') return '';
+    const frequency = Number(value);
+    if (!Number.isFinite(frequency)) return String(value || '');
+    return Math.round(frequency < 100000 ? frequency * 1000 : frequency).toString();
+}
+
+function normalizeStoredMemoryFrequency(value) {
+    if (value === null || value === undefined || value === '') return '';
+    const frequency = Number(value);
+    return Number.isFinite(frequency) ? Math.round(frequency).toString() : String(value || '');
+}
+
 (function() {
     const MEMORY_KEY = 'frequency_memories';
     // Each memory is now an object: { freq: string, desc: string, mode: string }
@@ -4719,21 +4732,11 @@ function setShowBandEdges(checked) {
           // Backward compatibility: upgrade from legacy string-array or
           // mixed-object array to a normalized object array with `freq` in Hz.
           if (Array.isArray(arr) && arr.length === MEMORY_SLOT_COUNT) {
-            // Helper to normalize a numeric-like value to Hz string.
-            const normalizeToHz = (val) => {
-              if (val === null || val === undefined || val === '') return '';
-              const n = Number(val);
-              if (Number.isNaN(n)) return String(val || '');
-              // Heuristic: values smaller than 100k are likely kHz, convert to Hz
-              if (n < 100000) return Math.round(n * 1000).toString();
-              return Math.round(n).toString();
-            };
-
             if (typeof arr[0] === 'string') {
-              memories = arr.map(f => ({ freq: normalizeToHz(f), desc: '', mode: '' }));
+              memories = arr.map(f => ({ freq: normalizeLegacyMemoryFrequencyToHz(f), desc: '', mode: '' }));
             } else {
               memories = arr.map(m => ({
-                freq: normalizeToHz(m && m.freq ? m.freq : ''),
+                freq: normalizeStoredMemoryFrequency(m && m.freq ? m.freq : ''),
                 desc: (m && m.desc) ? m.desc : '',
                 mode: (m && m.mode) ? m.mode : ''
               }));
@@ -5420,9 +5423,9 @@ window.addEventListener('DOMContentLoaded', function() {
                         if (Array.isArray(arr) && (arr.length === 50 || arr.length === MEMORY_SLOT_COUNT)) {
                           var newMemories = Array(MEMORY_SLOT_COUNT).fill(null).map(() => ({ freq: '', desc: '', mode: '' }));
                             if (typeof arr[0] === 'string') {
-                            arr.forEach((f, i) => { newMemories[i] = { freq: f, desc: '', mode: '' }; });
+                          arr.forEach((f, i) => { newMemories[i] = { freq: normalizeLegacyMemoryFrequencyToHz(f), desc: '', mode: '' }; });
                             } else {
-                            arr.forEach((m, i) => { newMemories[i] = { freq: m.freq || '', desc: m.desc || '', mode: m.mode || '' }; });
+                          arr.forEach((m, i) => { newMemories[i] = { freq: normalizeStoredMemoryFrequency(m.freq || ''), desc: m.desc || '', mode: m.mode || '' }; });
                             }
                           for (let i = 0; i < MEMORY_SLOT_COUNT; i++) {
                                 window.memories[i] = newMemories[i];
