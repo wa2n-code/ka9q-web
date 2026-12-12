@@ -90,7 +90,7 @@
     race entirely.
 */
 
-const char *webserver_version = "2.89";
+const char *webserver_version = "2.90";
 
 /* Set to 1 to avoid performing hostname lookups for incoming clients.
   When enabled the server will record numeric IP addresses instead of
@@ -101,9 +101,6 @@ const int NO_HOSTNAMES = 1;
 
 // no handlers in /usr/local/include??
 onion_handler *onion_handler_export_local_new(const char *localpath);
-
-// Global variable to mirror Channel.tune.freq for external use
-double current_backend_frequency = 0.0;
 
 int Ctl_fd = -1, Input_fd = -1, Status_fd = -1;
 pthread_mutex_t ctl_mutex;
@@ -121,12 +118,32 @@ pthread_cond_t output_dest_socket_cond;
 #define FILTER_EDGE_MIN_INTERVAL_MS 250
 #define TAG_COMMAND_TIMEOUT_MS 100
 #define FREQUENCY_COMMAND_MAX_RETRIES 3
-#define MODE_ADOPTION_WINDOW_MS 5000UL
+#define PARAM_COMMAND_TIMEOUT_MS 200
+#define PARAM_COMMAND_MAX_RETRIES 3
 #define MODE_COMMAND_TIMEOUT_MS 500
 /* Allow a few more status-poll gaps before declaring the command lost.
  * The backend echoes COMMAND_TAG only after it has processed a mode update,
  * and transient network jitter can delay that status update. */
 #define MODE_COMMAND_MAX_RETRIES 5
+
+enum pending_cmd_id {
+  CMD_MODE = 0,
+  CMD_FREQ,
+  CMD_SHIFT,
+  CMD_EDGES,
+  CMD_SAMPRATE,
+  CMD_FILTER2,
+  CMD_COUNT
+};
+
+struct pending_cmd {
+  bool pending;
+  uint32_t tag;
+  unsigned long sent_ms;
+  int retries;
+  char arg1[64];
+  char arg2[32];
+};
 
 struct session {
   bool spectrum_active;
@@ -154,47 +171,20 @@ struct session {
   double if_power;
   int zoom_index;
   char requested_preset[32];
-  char pending_mode[32];
-  uint32_t pending_mode_tag;
-  unsigned long mode_command_sent_ms;
-  int mode_command_retries;
-  bool mode_command_pending;
-  uint32_t pending_frequency_tag;
-  unsigned long frequency_command_sent_ms;
-  int frequency_command_retries;
-  bool frequency_command_pending;
-  bool frequency_command_retrying;
-  unsigned long last_mode_command_ms;
+  struct pending_cmd pending_cmds[CMD_COUNT];
   double bins_min_db;
   double bins_max_db;
-  int freq_mismatch_count; /* counts consecutive status cycles with freq mismatch */
   double spectrum_base;
   double spectrum_step;
   double shift; /* per-session post-detection audio frequency shift, Hz */
-  unsigned long last_client_command_ms; /* monotonic ms when local web client last issued freq/mode */
-  unsigned long poll_not_before_ms; /* hold status polls briefly after a mode command */
+  unsigned long last_client_command_ms; /* monotonic ms of last local web client command (for reattach liveness) */
+  unsigned long startup_quiet_until_ms; /* suppress dummy init_control defaults until client sends initial F: (or timeout) */
   unsigned long last_filter_edge_command_ms;
-  unsigned long reattach_time_ms; /* monotonic ms when a websocket was reattached to this session */
   unsigned long spectrum_restart_quiet_until_ms; /* monitor cooldown until this ms */
   unsigned long last_spectrum_recv_ms; /* monotonic ms when last spectrum TLV received */
   bool spectrum_requested_by_client; /* true if client requested spectrum */
   int spectrum_restart_attempts;    /* number of restart attempts made */
   unsigned long last_spectrum_restart_ms; /* monotonic ms of last restart attempt */
-  /* If the client recently commanded a mode change leaving CWU/CWL, this
-     flag records that event so we can adopt the backend frequency when the
-     backend clears the CW shift. `left_cw_time_ms` is the monotonic time in
-     milliseconds when the client requested the change; `left_cw_prev_preset`
-     stores the previous preset name (e.g., "cwu"/"cwl"). */
-  int left_cw_pending;
-  unsigned long left_cw_time_ms;
-  char left_cw_prev_preset[8];
-  /* If the client recently toggled between CWU and CWL (flip), mark a
-     short-lived pending flag so the status packet handler can adopt the
-     backend frequency when the backend shifts the carrier by the expected
-     doubled-shift amount. */
-  int cw_flip_pending;
-  unsigned long cw_flip_time_ms;
-  char cw_flip_prev_preset[8];
   bool opus_active; /* true when client has requested Opus encoding */
   /* Outgoing websocket queue and writer thread */
   struct ws_msg *out_head;
@@ -827,6 +817,7 @@ static onion_connection_status handle_ws_message(struct session *sp, char *tmp) 
           char *low = strtok_r(NULL, ":", &saveptr);
           char *high = strtok_r(NULL, ":", &saveptr);
           if (low != NULL && high != NULL) {
+            sp->last_client_command_ms = now_ms();
             control_set_filter_edges_throttled(sp, low, high, false);
           }
         }
@@ -836,6 +827,7 @@ static onion_connection_status handle_ws_message(struct session *sp, char *tmp) 
           char *low = strtok_r(NULL, ":", &saveptr);
           char *high = strtok_r(NULL, ":", &saveptr);
           if (low != NULL && high != NULL) {
+            sp->last_client_command_ms = now_ms();
             control_set_filter_edges_throttled(sp, low, high, true);
           }
         }
@@ -875,6 +867,7 @@ static onion_connection_status handle_ws_message(struct session *sp, char *tmp) 
         {
           char *rate = strtok_r(NULL, ":", &saveptr);
           if (rate != NULL) {
+            sp->last_client_command_ms = now_ms();
             control_set_samprate(sp, rate);
           }
         }
@@ -884,6 +877,7 @@ static onion_connection_status handle_ws_message(struct session *sp, char *tmp) 
         {
           char *idx = strtok_r(NULL, ":", &saveptr);
           if (idx != NULL) {
+            sp->last_client_command_ms = now_ms();
             control_set_filter2(sp, idx);
           }
         }
@@ -914,46 +908,18 @@ static onion_connection_status handle_ws_message(struct session *sp, char *tmp) 
           }
         }
         check_frequency(sp);
+        sp->startup_quiet_until_ms = 0;
         sp->last_client_command_ms = now_ms();
         control_set_frequency(sp,&tmp[2]);
         break;
       case 'M':
       case 'm':
-        {
-          char prev_requested[32];
-          strlcpy(prev_requested, sp->requested_preset, sizeof(prev_requested));
-          char *new_preset = &tmp[2];
-          if ((strncasecmp(prev_requested, "cwu", 3) == 0 || strncasecmp(prev_requested, "cwl", 3) == 0)
-              && !(strncasecmp(new_preset, "cwu", 3) == 0 || strncasecmp(new_preset, "cwl", 3) == 0)) {
-            sp->left_cw_pending = 1;
-            sp->left_cw_time_ms = now_ms();
-            strlcpy(sp->left_cw_prev_preset, prev_requested, sizeof(sp->left_cw_prev_preset));
-            if (verbose)
-              fprintf(stderr, "SSRC %u: marked recent CW->non-CW preset change (prev=%s)\n", sp->ssrc, prev_requested);
-          }
-          else if ((strncasecmp(prev_requested, "cwu", 3) == 0 || strncasecmp(prev_requested, "cwl", 3) == 0)
-                   && (strncasecmp(new_preset, "cwu", 3) == 0 || strncasecmp(new_preset, "cwl", 3) == 0)
-                   && strncasecmp(prev_requested, new_preset, 3) != 0) {
-            sp->cw_flip_pending = 1;
-            sp->cw_flip_time_ms = now_ms();
-            strlcpy(sp->cw_flip_prev_preset, prev_requested, sizeof(sp->cw_flip_prev_preset));
-            if (verbose)
-              fprintf(stderr, "SSRC %u: marked recent CW flip preset change (prev=%s new=%s)\n", sp->ssrc, prev_requested, new_preset);
-          }
-        }
         sp->last_client_command_ms = now_ms();
-        sp->last_mode_command_ms = now_ms();
-        {
-          unsigned long poll_interval_ms = (sp->spectrum_poll_us + 999U) / 1000U;
-          if (poll_interval_ms == 0)
-            poll_interval_ms = 1;
-          sp->poll_not_before_ms = now_ms() + poll_interval_ms;
-        }
-        sp->mode_command_retries = 0;
         control_set_mode(sp,&tmp[2]);
         break;
       case 'T':
       case 't':
+        sp->last_client_command_ms = now_ms();
         control_set_shift(sp, &tmp[2]);
         break;
       /* 'P' (adopt-on-mismatch) messages removed: adoption is now server-driven */
@@ -1012,27 +978,6 @@ static onion_connection_status handle_ws_message(struct session *sp, char *tmp) 
             zoom_to(sp,zoom_level);
             pthread_mutex_unlock(&sp->spectrum_mutex);
             check_frequency(sp);
-          }
-        }
-        break;
-      case 'C':
-      case 'c':
-        {
-          /* Expect format: C:<clientId>:<seq>:<payload...> */
-          char *client = strtok_r(NULL, ":", &saveptr);
-          char *seq = strtok_r(NULL, ":", &saveptr);
-          char *payload = saveptr; /* rest of string */
-          if (client != NULL && seq != NULL && payload != NULL && *payload != '\0') {
-            /* Process the inner payload as a separate message (use a copy to avoid tokenizer conflicts) */
-            char *payload_copy = strdup(payload);
-            if (payload_copy) {
-              handle_ws_message(sp, payload_copy);
-              free(payload_copy);
-            }
-            /* Send ACK back to the originating websocket */
-            char ackbuf[256];
-            snprintf(ackbuf, sizeof(ackbuf), "ACK:%s:%s", client, seq);
-            send_ws_text_to_session(sp, ackbuf);
           }
         }
         break;
@@ -1847,16 +1792,8 @@ onion_connection_status home(void *data, onion_request * req,
           existing->ws_fd = wsfd;
         }
       } while(0);
-      pthread_mutex_unlock(&session_mutex);
-      /* Mark this session as having a recent client interaction so the
-        server will not immediately adopt backend-reported presets on
-        reconnect. This prevents unwanted mode switches when clients
-        briefly disconnect and reconnect. */
       existing->last_client_command_ms = now_ms();
-      /* Also record explicit reattach time so adoption logic can treat
-         recent reattaches as recent client activity even if other
-         timestamps are stale. */
-      existing->reattach_time_ms = now_ms();
+      pthread_mutex_unlock(&session_mutex);
       fprintf(stderr, "%s: reattaching websocket ws=%p to existing SSRC=%u client=%s\n", __FUNCTION__, (void *)ws, existing->ssrc, existing->client);
       onion_websocket_set_callback(ws, websocket_cb);
       return OCS_WEBSOCKET;
@@ -2241,8 +2178,24 @@ It also resets the frontend frequency and intermediate frequency (IF) values to 
 that these values are not currently set. Finally, the function returns a success code (`EX_OK`). This setup ensures
 that the session is properly configured and ready for further control operations.
 */
+static void pending_cmd_arm(struct session *sp, enum pending_cmd_id id,
+                            uint32_t tag, unsigned long sent_ms,
+                            const char *arg1, const char *arg2,
+                            bool is_retry) {
+  struct pending_cmd *pc = &sp->pending_cmds[id];
+  if (!is_retry) {
+    pc->retries = 0;
+    strlcpy(pc->arg1, arg1 ? arg1 : "", sizeof(pc->arg1));
+    strlcpy(pc->arg2, arg2 ? arg2 : "", sizeof(pc->arg2));
+  }
+  pc->tag = tag;
+  pc->sent_ms = sent_ms;
+  pc->pending = true;
+}
+
 int init_control(struct session *sp) {
   uint32_t sent_tag = 0;
+  const char *init_preset = (sp->requested_preset[0] != '\0') ? sp->requested_preset : "am";
 
 //fprintf(stderr,"%s: Ssrc=%d\n",__FUNCTION__,sp->ssrc);
   // send a frequency to start with
@@ -2254,16 +2207,18 @@ int init_control(struct session *sp) {
   encode_double(&bp,RADIO_FREQUENCY,10000000);
   sent_tag = arc4random();
   encode_int(&bp,COMMAND_TAG,sent_tag); // Append a command tag
-  encode_string(&bp,PRESET,"am",strlen("am"));
+  encode_string(&bp,PRESET,init_preset,strlen(init_preset));
   if(Data_dest_socket.ss_family != 0)
     encode_socket(&bp,OUTPUT_DATA_DEST_SOCKET,&Data_dest_socket);
   encode_eol(&bp);
   int command_len = bp - cmdbuffer;
   pthread_mutex_lock(&ctl_mutex);
+  unsigned long const sent_ms = now_ms();
   if(send(Ctl_fd, cmdbuffer, command_len, 0) != command_len){
     fprintf(stderr,"command send error: %s\n",strerror(errno));
   } else {
-    sp->last_mode_command_ms = now_ms();
+    sp->startup_quiet_until_ms = sent_ms + 1000UL;
+    pending_cmd_arm(sp, CMD_MODE, sent_tag, sent_ms, init_preset, NULL, false);
     usleep(CONTROL_USLEEP_US);
   }
   pthread_mutex_unlock(&ctl_mutex);
@@ -2317,12 +2272,12 @@ Finally, the mutex is unlocked, allowing other threads to access the control soc
 Overall, this function safely constructs and sends a frequency-setting command for a session, handling
 string parsing, buffer management, and thread synchronization.
 */
-void control_set_frequency(struct session *sp,char *str) {
+static void control_set_frequency_ex(struct session *sp, char *str, bool is_retry) {
   uint8_t cmdbuffer[PKTSIZE];
   uint8_t *bp = cmdbuffer;
   double f;
 
-  if(strlen(str) > 0){
+  if(str && strlen(str) > 0){
     uint32_t const tag = arc4random();
     *bp++ = CMD; // Command
     f = fabs(strtod(str,0) * 1000.0);    // convert from kHz to Hz
@@ -2335,23 +2290,23 @@ void control_set_frequency(struct session *sp,char *str) {
     encode_eol(&bp);
     int const command_len = bp - cmdbuffer;
     pthread_mutex_lock(&ctl_mutex);
+    unsigned long const sent_ms = now_ms();
     if(send(Ctl_fd, cmdbuffer, command_len, 0) != command_len){
       fprintf(stderr,"command send error: %s\n",strerror(errno));
-      sp->frequency_command_pending = false;
+      sp->pending_cmds[CMD_FREQ].pending = false;
     } else {
-      if (!sp->frequency_command_retrying)
-        sp->frequency_command_retries = 0;
-      sp->pending_frequency_tag = tag;
-      sp->frequency_command_sent_ms = now_ms();
-      sp->frequency_command_pending = true;
+      pending_cmd_arm(sp, CMD_FREQ, tag, sent_ms, str, NULL, is_retry);
       unsigned long elapsed_ms = poll_start_ms ? (now_ms() - poll_start_ms) : 0UL;
       if (verbose && debug_send) fprintf(stderr, "%s: +%lums: sending RADIO_FREQUENCY=%.0f Hz for ssrc=%u\n", __FUNCTION__, elapsed_ms, f, (unsigned)sp->ssrc);
       /* allow backend a short time to process this command before sending another */
       usleep(CONTROL_USLEEP_US/2);
-      //if (verbose && debug_send) fprintf(stderr, "%s: +%lums: send OK\n", __FUNCTION__, elapsed_ms);
     }
     pthread_mutex_unlock(&ctl_mutex);
   }
+}
+
+void control_set_frequency(struct session *sp,char *str) {
+  control_set_frequency_ex(sp, str, false);
 }
 
 /*
@@ -2365,28 +2320,36 @@ void control_set_frequency(struct session *sp,char *str) {
   - Note: the session's `sp->shift` is updated by incoming status packets; this function
     does not modify `sp->shift` so the backend remains the authoritative source.
 */
-void control_set_shift(struct session *sp,char *str) {
+static void control_set_shift_ex(struct session *sp, char *str, bool is_retry) {
   uint8_t cmdbuffer[PKTSIZE];
   uint8_t *bp = cmdbuffer;
   double s;
 
-  if(strlen(str) > 0){
+  if(str && strlen(str) > 0){
+    uint32_t const tag = arc4random();
     *bp++ = CMD; // Command
     s = strtod(str, NULL); // shift in Hz
     encode_int(&bp,OUTPUT_SSRC,sp->ssrc); // Specific SSRC
     encode_int(&bp,LIFETIME,DEFAULT_CHANNEL_LIFETIME); /* refresh lifetime (seconds) */
-    encode_int(&bp,COMMAND_TAG,arc4random()); // Append a command tag
+    encode_int(&bp,COMMAND_TAG,tag); // Append a command tag
     encode_double(&bp,SHIFT_FREQUENCY,s);
     encode_eol(&bp);
     int const command_len = bp - cmdbuffer;
     pthread_mutex_lock(&ctl_mutex);
+    unsigned long const sent_ms = now_ms();
     if(send(Ctl_fd, cmdbuffer, command_len, 0) != command_len){
       fprintf(stderr,"command send error: %s\n",strerror(errno));
+      sp->pending_cmds[CMD_SHIFT].pending = false;
     } else {
+      pending_cmd_arm(sp, CMD_SHIFT, tag, sent_ms, str, NULL, is_retry);
       usleep(CONTROL_USLEEP_US);
     }
     pthread_mutex_unlock(&ctl_mutex);
   }
+}
+
+void control_set_shift(struct session *sp,char *str) {
+  control_set_shift_ex(sp, str, false);
 }
 
 /* Send filter edge settings (low and high) to the control socket for this session.
@@ -2404,7 +2367,7 @@ static void control_set_filter_edges_throttled(struct session *sp, char *low_str
   control_set_filter_edges(sp, low_str, high_str);
 }
 
-void control_set_filter_edges(struct session *sp, char *low_str, char *high_str) {
+static void control_set_filter_edges_ex(struct session *sp, char *low_str, char *high_str, bool is_retry) {
   uint8_t cmdbuffer[PKTSIZE];
   uint8_t *bp = cmdbuffer;
   double lowf = 0.0;
@@ -2415,10 +2378,11 @@ void control_set_filter_edges(struct session *sp, char *low_str, char *high_str)
   if (high_str && strlen(high_str) > 0)
     highf = strtod(high_str, NULL);
 
+  uint32_t const tag = arc4random();
   *bp++ = CMD; // Command
   encode_int(&bp, OUTPUT_SSRC, sp->ssrc);
   encode_int(&bp, LIFETIME, DEFAULT_CHANNEL_LIFETIME); /* refresh lifetime (seconds) */
-  encode_int(&bp, COMMAND_TAG, arc4random());
+  encode_int(&bp, COMMAND_TAG, tag);
   /* Encode LOW_EDGE then HIGH_EDGE as floats */
   encode_float(&bp, LOW_EDGE, lowf);
   encode_float(&bp, HIGH_EDGE, highf);
@@ -2430,14 +2394,20 @@ void control_set_filter_edges(struct session *sp, char *low_str, char *high_str)
     unsigned long elapsed_ms = poll_start_ms ? (now_ms() - poll_start_ms) : 0UL;
     fprintf(stderr, "%s: +%lums: sending filter edges low=%f high=%f\n", __FUNCTION__, elapsed_ms, lowf, highf);
   }
+  unsigned long const sent_ms = now_ms();
   if (send(Ctl_fd, cmdbuffer, command_len, 0) != command_len) {
     fprintf(stderr, "%s: command send error: %s\n", __FUNCTION__, strerror(errno));
+    sp->pending_cmds[CMD_EDGES].pending = false;
     usleep(CONTROL_USLEEP_US);
   } else {
-    //if (verbose) fprintf(stderr, "%s: send OK\n", __FUNCTION__);
+    pending_cmd_arm(sp, CMD_EDGES, tag, sent_ms, low_str, high_str, is_retry);
     usleep(CONTROL_USLEEP_US);
   }
   pthread_mutex_unlock(&ctl_mutex);
+}
+
+void control_set_filter_edges(struct session *sp, char *low_str, char *high_str) {
+  control_set_filter_edges_ex(sp, low_str, high_str, false);
 }
 
 /* Send spectrum averaging value (integer) to control socket for this session */
@@ -2571,11 +2541,11 @@ purposes. If the `send` operation fails to transmit the entire command, an error
 Finally, the mutex is unlocked, allowing other threads to access the control socket.
 This approach ensures that mode changes are communicated reliably and safely in a concurrent environment.
 */
-void control_set_mode(struct session *sp,char *str) {
+static void control_set_mode_ex(struct session *sp, char *str, bool is_retry) {
   uint8_t cmdbuffer[PKTSIZE];
   uint8_t *bp = cmdbuffer;
 
-  if(strlen(str) > 0) {
+  if(str && strlen(str) > 0) {
     uint32_t const tag = arc4random();
     *bp++ = CMD; // Command
     encode_int(&bp,OUTPUT_SSRC,sp->ssrc); // Specific SSRC
@@ -2595,21 +2565,22 @@ void control_set_mode(struct session *sp,char *str) {
     int const command_len = bp - cmdbuffer;
     pthread_mutex_lock(&ctl_mutex);
     strlcpy(sp->requested_preset,str,sizeof(sp->requested_preset));
+    unsigned long const sent_ms = now_ms();
     if(send(Ctl_fd, cmdbuffer, command_len, 0) != command_len){
       fprintf(stderr,"command send error: %s\n",strerror(errno));
-      sp->mode_command_pending = false;
+      sp->pending_cmds[CMD_MODE].pending = false;
     } else {
-      strlcpy(sp->pending_mode, str, sizeof(sp->pending_mode));
-      sp->pending_mode_tag = tag;
-      sp->mode_command_sent_ms = now_ms();
-      sp->mode_command_pending = true;
+      pending_cmd_arm(sp, CMD_MODE, tag, sent_ms, str, NULL, is_retry);
       unsigned long elapsed_ms = poll_start_ms ? (now_ms() - poll_start_ms) : 0UL;
       if (debug_mode) fprintf(stderr, "%s: +%lums: sending PRESET='%s' for ssrc=%u\n", __FUNCTION__, elapsed_ms, str, (unsigned)sp->ssrc);
       usleep(CONTROL_USLEEP_US);
-      //if (verbose && debug_send) fprintf(stderr, "%s: +%lums: send OK\n", __FUNCTION__, elapsed_ms);
     }
     pthread_mutex_unlock(&ctl_mutex);
   }
+}
+
+void control_set_mode(struct session *sp,char *str) {
+  control_set_mode_ex(sp, str, false);
 }
 
 
@@ -2662,7 +2633,7 @@ void control_set_encoding(struct session *sp, bool use_opus) {
 // The backend (radio_status.c) validates the rate, rejects it if illegal for
 // the current encoding (e.g. non-Opus-legal rates when Opus is active), and
 // restarts the demodulator to recompute filters when the rate actually changes.
-void control_set_samprate(struct session *sp, char *str) {
+static void control_set_samprate_ex(struct session *sp, char *str, bool is_retry) {
   uint8_t cmdbuffer[PKTSIZE];
   uint8_t *bp = cmdbuffer;
   if(str == NULL || strlen(str) == 0)
@@ -2671,18 +2642,22 @@ void control_set_samprate(struct session *sp, char *str) {
   long const rate = strtol(str,&endptr,10);
   if(str == endptr || rate <= 0)
     return;
+  uint32_t const tag = arc4random();
   *bp++ = CMD;
   encode_int(&bp,OUTPUT_SSRC,sp->ssrc);
   encode_int(&bp,LIFETIME,DEFAULT_CHANNEL_LIFETIME);
-  encode_int(&bp,COMMAND_TAG,arc4random());
+  encode_int(&bp,COMMAND_TAG,tag);
   encode_int(&bp,OUTPUT_SAMPRATE,(int)rate);
   encode_eol(&bp);
   int const command_len = bp - cmdbuffer;
   pthread_mutex_lock(&ctl_mutex);
+  unsigned long const sent_ms = now_ms();
   if(send(Ctl_fd, cmdbuffer, command_len, 0) != command_len){
     fprintf(stderr,"command send error: %s\n",strerror(errno));
+    sp->pending_cmds[CMD_SAMPRATE].pending = false;
     usleep(CONTROL_USLEEP_US);
   } else {
+    pending_cmd_arm(sp, CMD_SAMPRATE, tag, sent_ms, str, NULL, is_retry);
     if (verbose)
       fprintf(stderr, "%s: requested samprate %ld for ssrc=%u\n", __FUNCTION__, rate, (unsigned)sp->ssrc);
     usleep(CONTROL_USLEEP_US);
@@ -2690,10 +2665,14 @@ void control_set_samprate(struct session *sp, char *str) {
   pthread_mutex_unlock(&ctl_mutex);
 }
 
+void control_set_samprate(struct session *sp, char *str) {
+  control_set_samprate_ex(sp, str, false);
+}
+
 // Send a request to change the FILTER2 blocking index for a session (0 = off,
 // 1-10 = concatenated post-filter sharpness presets normally chosen via
 // presets.conf). The backend rebuilds the second filter when this changes.
-void control_set_filter2(struct session *sp, char *str) {
+static void control_set_filter2_ex(struct session *sp, char *str, bool is_retry) {
   uint8_t cmdbuffer[PKTSIZE];
   uint8_t *bp = cmdbuffer;
   if(str == NULL || strlen(str) == 0)
@@ -2702,22 +2681,30 @@ void control_set_filter2(struct session *sp, char *str) {
   long const idx = strtol(str,&endptr,10);
   if(str == endptr || idx < 0 || idx > 10)
     return;
+  uint32_t const tag = arc4random();
   *bp++ = CMD;
   encode_int(&bp,OUTPUT_SSRC,sp->ssrc);
   encode_int(&bp,LIFETIME,DEFAULT_CHANNEL_LIFETIME);
-  encode_int(&bp,COMMAND_TAG,arc4random());
+  encode_int(&bp,COMMAND_TAG,tag);
   encode_int(&bp,FILTER2,(int)idx);
   encode_eol(&bp);
   int const command_len = bp - cmdbuffer;
   pthread_mutex_lock(&ctl_mutex);
+  unsigned long const sent_ms = now_ms();
   if(send(Ctl_fd, cmdbuffer, command_len, 0) != command_len){
     fprintf(stderr,"command send error: %s\n",strerror(errno));
+    sp->pending_cmds[CMD_FILTER2].pending = false;
   } else {
+    pending_cmd_arm(sp, CMD_FILTER2, tag, sent_ms, str, NULL, is_retry);
     if (verbose)
       fprintf(stderr, "%s: requested filter2=%ld for ssrc=%u\n", __FUNCTION__, idx, (unsigned)sp->ssrc);
     usleep(CONTROL_USLEEP_US);
   }
   pthread_mutex_unlock(&ctl_mutex);
+}
+
+void control_set_filter2(struct session *sp, char *str) {
+  control_set_filter2_ex(sp, str, false);
 }
 
 void stop_spectrum_stream(struct session *sp) {
@@ -2856,8 +2843,6 @@ static void control_poll_ssrc(uint32_t ssrc) {
 
 void control_poll(struct session *sp) {
   if (sp == NULL) return;
-  if (sp->poll_not_before_ms != 0 && now_ms() < sp->poll_not_before_ms)
-    return;
   control_poll_ssrc(sp->ssrc);
 }
 
@@ -2897,10 +2882,7 @@ static void *lifetime_refresh_thread(void *arg) {
   const useconds_t loop_sleep_us = 1000000; /* 1s cadence */
   unsigned elapsed_ms = 0;
   for (;;) {
-    struct poll_target {
-      uint32_t ssrc;
-      unsigned long poll_not_before_ms;
-    } targets[MAX_SESSIONS];
+    uint32_t targets[MAX_SESSIONS];
     int nssrc = 0;
     usleep(loop_sleep_us);
     pthread_mutex_lock(&session_mutex);
@@ -2908,9 +2890,7 @@ static void *lifetime_refresh_thread(void *arg) {
     while (sp != NULL) {
       // Snapshot SSRCs for active websocket sessions; do control sends after unlocking session_mutex.
       if (sp->ws != NULL && nssrc < MAX_SESSIONS) {
-        targets[nssrc].ssrc = sp->ssrc;
-        targets[nssrc].poll_not_before_ms = sp->poll_not_before_ms;
-        nssrc++;
+        targets[nssrc++] = sp->ssrc;
       }
       sp = sp->next;
     }
@@ -2919,8 +2899,7 @@ static void *lifetime_refresh_thread(void *arg) {
     for (int i = 0; i < nssrc; i++) {
       /* Keep status flowing even when spectrum thread is paused/stopped so UI
          informational fields (A/D, N0, RX rate, uptime, etc) continue to update. */
-      if (targets[i].poll_not_before_ms == 0 || now_ms() >= targets[i].poll_not_before_ms)
-        control_poll_ssrc(targets[i].ssrc);
+      control_poll_ssrc(targets[i]);
       if (elapsed_ms >= refresh_interval_ms) {
         /* Also refresh spectrum SSRC lifetime when client has requested spectrum.
            This keeps the +1 channel from expiring during long-running sessions. */
@@ -2928,7 +2907,7 @@ static void *lifetime_refresh_thread(void *arg) {
         struct session *s = sessions;
         bool refresh_spectrum = false;
         while (s != NULL) {
-          if (s->ssrc == targets[i].ssrc) {
+          if (s->ssrc == targets[i]) {
             refresh_spectrum = s->spectrum_requested_by_client;
             break;
           }
@@ -2936,11 +2915,11 @@ static void *lifetime_refresh_thread(void *arg) {
         }
         pthread_mutex_unlock(&session_mutex);
         if (refresh_spectrum) {
-          control_refresh_lifetime_ssrc(targets[i].ssrc + 1);
+          control_refresh_lifetime_ssrc(targets[i] + 1);
         }
       }
       if (elapsed_ms >= refresh_interval_ms) {
-        control_refresh_lifetime_ssrc(targets[i].ssrc);
+        control_refresh_lifetime_ssrc(targets[i]);
       }
     }
 
@@ -3327,9 +3306,15 @@ void set_realtime(void){
 /* Forward declarations for helpers used by ctrl_thread (helpers defined later) */
 static ssize_t recv_status_packet(uint8_t *buffer, size_t buflen, uint32_t *out_ssrc);
 static void process_spectrum_packet(struct session *sp, uint8_t *buffer, int rx_length);
-static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_length, double *last_sent_backend_frequency);
+static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_length, uint64_t pkt_seq);
 static bool tlv_has_type(uint8_t const *buf, int len, enum status_type want);
-static bool tag_cache_seen(uint32_t tag, unsigned long since_ms);
+
+enum tag_status {
+  TAG_NOT_SEEN = 0,
+  TAG_SEEN_LATER, /* seen by status_reader_thread in a newer queued packet (seq > pkt_seq) */
+  TAG_CONFIRMED   /* seen in this packet or an earlier one (seq <= pkt_seq) */
+};
+static enum tag_status tag_cache_lookup(uint32_t tag, unsigned long since_ms, uint64_t pkt_seq);
 
 /* ---- BEGIN TAG CACHE / STATUS QUEUE ----
  * radiod always echoes COMMAND_TAG back in the status update generated for
@@ -3343,39 +3328,48 @@ static bool tag_cache_seen(uint32_t tag, unsigned long since_ms);
  * To fix this, a dedicated reader thread does nothing but recvfrom() and a
  * cheap tag-only scan of each packet, so it can keep up with the socket
  * regardless of how busy the rest of the pipeline is. Every tag it sees is
- * mirrored into a small ring buffer immediately. The full packet is then
- * handed off to ctrl_thread (now a consumer) for the existing processing. */
+ * mirrored into a small ring buffer immediately, tagged with a monotonic
+ * packet sequence number (`seq`) matching the entry enqueued for ctrl_thread.
+ * This lets ctrl_thread distinguish a tag already reached (`seq <= pkt_seq`)
+ * from one sitting in a newer queued packet (`seq > pkt_seq`), so an older
+ * queued packet never clears a pending command prematurely or triggers a
+ * spurious retry. */
 #define TAG_CACHE_SIZE 128
 struct tag_cache_entry {
   uint32_t tag;
   unsigned long seen_ms;
+  uint64_t seq;
   bool valid;
 };
 static struct tag_cache_entry tag_cache[TAG_CACHE_SIZE];
 static int tag_cache_idx = 0;
 static pthread_mutex_t tag_cache_mutex = PTHREAD_MUTEX_INITIALIZER;
 
-static void tag_cache_add(uint32_t tag, unsigned long seen_ms) {
+static void tag_cache_add(uint32_t tag, unsigned long seen_ms, uint64_t seq) {
   pthread_mutex_lock(&tag_cache_mutex);
   tag_cache[tag_cache_idx].tag = tag;
   tag_cache[tag_cache_idx].seen_ms = seen_ms;
+  tag_cache[tag_cache_idx].seq = seq;
   tag_cache[tag_cache_idx].valid = true;
   tag_cache_idx = (tag_cache_idx + 1) % TAG_CACHE_SIZE;
   pthread_mutex_unlock(&tag_cache_mutex);
 }
 
-/* Returns true if `tag` was mirrored at or after `since_ms`. */
-static bool tag_cache_seen(uint32_t tag, unsigned long since_ms) {
-  bool found = false;
+/* Check whether `tag` was mirrored at or after `since_ms` relative to `pkt_seq`. */
+static enum tag_status tag_cache_lookup(uint32_t tag, unsigned long since_ms, uint64_t pkt_seq) {
+  enum tag_status status = TAG_NOT_SEEN;
   pthread_mutex_lock(&tag_cache_mutex);
   for (int i = 0; i < TAG_CACHE_SIZE; i++) {
     if (tag_cache[i].valid && tag_cache[i].tag == tag && tag_cache[i].seen_ms >= since_ms) {
-      found = true;
-      break;
+      if (tag_cache[i].seq <= pkt_seq) {
+        status = TAG_CONFIRMED;
+        break;
+      }
+      status = TAG_SEEN_LATER;
     }
   }
   pthread_mutex_unlock(&tag_cache_mutex);
-  return found;
+  return status;
 }
 
 /* Cheap TLV scan for just COMMAND_TAG, mirroring the walk in decode_radio_status()
@@ -3418,6 +3412,7 @@ struct status_queue_entry {
   uint8_t buffer[PKTSIZE / sizeof(float)];
   int rx_length;
   uint32_t ssrc;
+  uint64_t seq;
 };
 static struct status_queue_entry status_queue[STATUS_QUEUE_SIZE];
 static int status_queue_head = 0; /* next slot to write */
@@ -3469,6 +3464,7 @@ multiple clients, supporting features like dynamic scaling, error correction, an
  * COMMAND_TAG radiod echoes back, even under load. */
 static void *status_reader_thread(void *arg)
 {
+  static uint64_t status_pkt_seq = 0;
   uint8_t buffer[PKTSIZE / sizeof(float)];
 
   while (1) {
@@ -3480,10 +3476,11 @@ static void *status_reader_thread(void *arg)
       continue;
     }
 
+    uint64_t pkt_seq = ++status_pkt_seq;
     if (rx_length > 2 && (enum pkt_type)buffer[0] == STATUS) {
       uint32_t tag;
       if (peek_command_tag(buffer + 1, (int)rx_length - 1, &tag))
-        tag_cache_add(tag, now_ms());
+        tag_cache_add(tag, now_ms(), pkt_seq);
     }
 
     pthread_mutex_lock(&status_queue_mutex);
@@ -3501,6 +3498,7 @@ static void *status_reader_thread(void *arg)
     memcpy(e->buffer, buffer, (size_t)rx_length);
     e->rx_length = (int)rx_length;
     e->ssrc = ssrc;
+    e->seq = pkt_seq;
     status_queue_head = (status_queue_head + 1) % STATUS_QUEUE_SIZE;
     status_queue_count++;
     pthread_cond_signal(&status_queue_cond);
@@ -3511,7 +3509,6 @@ static void *status_reader_thread(void *arg)
 
 void *ctrl_thread(void *arg)
 {
-  static double last_sent_backend_frequency = 0.0;
   uint8_t buffer[PKTSIZE / sizeof(float)];
 
   if (run_with_realtime)
@@ -3519,6 +3516,7 @@ void *ctrl_thread(void *arg)
 
   while (1) {
     uint32_t ssrc = 0;
+    uint64_t pkt_seq = 0;
     int rx_length;
 
     pthread_mutex_lock(&status_queue_mutex);
@@ -3527,6 +3525,7 @@ void *ctrl_thread(void *arg)
     struct status_queue_entry *e = &status_queue[status_queue_tail];
     rx_length = e->rx_length;
     ssrc = e->ssrc;
+    pkt_seq = e->seq;
     memcpy(buffer, e->buffer, (size_t)rx_length);
     status_queue_tail = (status_queue_tail + 1) % STATUS_QUEUE_SIZE;
     status_queue_count--;
@@ -3562,7 +3561,7 @@ void *ctrl_thread(void *arg)
         } else {
           if (debugSSRC)
             fprintf(stderr, "ctrl_thread: status packet ssrc=%u -> session ssrc=%u sp=%p\n", ssrc, sp->ssrc, (void *)sp);
-          process_status_packet(sp, buffer, (int)rx_length, &last_sent_backend_frequency);
+          process_status_packet(sp, buffer, (int)rx_length, pkt_seq);
           pthread_mutex_unlock(&session_mutex);
         }
       } else {
@@ -3977,165 +3976,113 @@ static void process_spectrum_packet(struct session *sp, uint8_t *buffer, int rx_
     5) Build a status RTP payload (baseband power, filter edges, optional description)
       and send it to the browser via `send_ws_binary_to_session()`.
   - Notes:
-    * `last_sent_backend_frequency` is used to avoid redundant BFREQ notifications.
+    * `sp->last_sent_backend_frequency` is used per session to avoid redundant BFREQ notifications.
     * The function relies on helper wrappers (send_ws_*) to perform websocket I/O
       with proper locking.
 */
+static void pending_cmd_resend(struct session *sp, enum pending_cmd_id id) {
+  struct pending_cmd *pc = &sp->pending_cmds[id];
+  switch (id) {
+    case CMD_MODE:     control_set_mode_ex(sp, pc->arg1, true); break;
+    case CMD_FREQ:     control_set_frequency_ex(sp, pc->arg1, true); break;
+    case CMD_SHIFT:    control_set_shift_ex(sp, pc->arg1, true); break;
+    case CMD_EDGES:    control_set_filter_edges_ex(sp, pc->arg1, pc->arg2, true); break;
+    case CMD_SAMPRATE: control_set_samprate_ex(sp, pc->arg1, true); break;
+    case CMD_FILTER2:  control_set_filter2_ex(sp, pc->arg1, true); break;
+    default: break;
+  }
+}
+
+static void pending_cmd_process_all(struct session *sp, uint64_t pkt_seq) {
+  static const struct {
+    const char *name;
+    unsigned long timeout_ms;
+    int max_retries;
+  } cfg[CMD_COUNT] = {
+    [CMD_MODE]     = { "mode",      MODE_COMMAND_TIMEOUT_MS,  MODE_COMMAND_MAX_RETRIES },
+    [CMD_FREQ]     = { "frequency", TAG_COMMAND_TIMEOUT_MS,   FREQUENCY_COMMAND_MAX_RETRIES },
+    [CMD_SHIFT]    = { "shift",     PARAM_COMMAND_TIMEOUT_MS, PARAM_COMMAND_MAX_RETRIES },
+    [CMD_EDGES]    = { "edges",     PARAM_COMMAND_TIMEOUT_MS, PARAM_COMMAND_MAX_RETRIES },
+    [CMD_SAMPRATE] = { "samprate",  PARAM_COMMAND_TIMEOUT_MS, PARAM_COMMAND_MAX_RETRIES },
+    [CMD_FILTER2]  = { "filter2",   PARAM_COMMAND_TIMEOUT_MS, PARAM_COMMAND_MAX_RETRIES },
+  };
+
+  unsigned long const now = now_ms();
+  for (int id = 0; id < CMD_COUNT; id++) {
+    struct pending_cmd *pc = &sp->pending_cmds[id];
+    if (!pc->pending)
+      continue;
+    bool const log = debug_tag || (id == CMD_MODE && debug_mode);
+    enum tag_status st = tag_cache_lookup(pc->tag, pc->sent_ms, pkt_seq);
+    if (st == TAG_CONFIRMED) {
+      if (log)
+        fprintf(stderr, "SSRC %u: %s command tag %u confirmed\n",
+                sp->ssrc, cfg[id].name, pc->tag);
+      pc->pending = false;
+      pc->retries = 0;
+    } else if (st == TAG_NOT_SEEN && now - pc->sent_ms >= cfg[id].timeout_ms) {
+      if (pc->retries < cfg[id].max_retries) {
+        pc->retries++;
+        if (log)
+          fprintf(stderr, "SSRC %u: %s command tag %u not observed, retry %d/%d\n",
+                  sp->ssrc, cfg[id].name, pc->tag, pc->retries, cfg[id].max_retries);
+        pending_cmd_resend(sp, (enum pending_cmd_id)id);
+      } else {
+        pc->pending = false;
+        if (log)
+          fprintf(stderr, "SSRC %u: %s command retries exhausted (%s)\n",
+                  sp->ssrc, cfg[id].name, pc->arg1);
+      }
+    }
+    /* TAG_SEEN_LATER: confirming packet is already queued ahead of pkt_seq;
+       keep pc->pending = true for this stale packet and do not resend. */
+  }
+}
+
 static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_length,
-                       double *last_sent_backend_frequency)
+                                  uint64_t pkt_seq)
 {
   uint8_t output_buffer[PKTSIZE];
-  /* Detect whether this status packet contains an explicit SHIFT_FREQUENCY TLV */
+  /* Detect whether this status packet contains an explicit SHIFT_FREQUENCY TLV,
+     and clear per-packet fields on shared `Channel` so omitted TLVs never leak
+     across sessions. */
   bool have_shift = tlv_has_type(buffer + 1, rx_length - 1, SHIFT_FREQUENCY);
+  Channel.preset[0] = '\0';
+  Channel.tune.freq = NAN;
   decode_radio_status(&Frontend, &Channel, buffer + 1, rx_length - 1);
 
-  /* PRESET is write-only on the nopreset backend. Use the echoed command tag
-     to confirm mode changes and retry a lost mode command a bounded number of times.
-     Consult the tag cache (mirrored by status_reader_thread as soon as any status
-     packet arrives) rather than only this session's just-decoded Channel.status.tag,
-     since the confirming status packet may belong to a different session/ssrc and
-     the single shared Channel struct only reflects the most recently decoded one. */
-  if (sp->mode_command_pending) {
-    if (tag_cache_seen(sp->pending_mode_tag, sp->mode_command_sent_ms)) {
-      sp->mode_command_pending = false;
-      sp->mode_command_retries = 0;
-      if (debug_mode || debug_tag)
-        fprintf(stderr, "SSRC %u: mode command tag %u confirmed\n",
-                sp->ssrc, sp->pending_mode_tag);
-    } else if (now_ms() - sp->mode_command_sent_ms >= MODE_COMMAND_TIMEOUT_MS) {
-      if (sp->mode_command_retries < MODE_COMMAND_MAX_RETRIES) {
-        sp->mode_command_retries++;
-        if (debug_mode || debug_tag)
-          fprintf(stderr, "SSRC %u: mode command tag %u not observed, retry %d/%d\n",
-                  sp->ssrc, sp->pending_mode_tag, sp->mode_command_retries,
-                  MODE_COMMAND_MAX_RETRIES);
-        control_set_mode(sp, sp->pending_mode);
-      } else {
-        sp->mode_command_pending = false;
-        if (debug_mode || debug_tag)
-          fprintf(stderr, "SSRC %u: mode command retries exhausted for '%s'\n",
-                  sp->ssrc, sp->pending_mode);
-      }
-    }
+  /* Advance tag-confirmed command state and drive bounded UDP retries. */
+  pending_cmd_process_all(sp, pkt_seq);
+
+  /* Suppress dummy init_control() 10 MHz / initial preset status until the
+     browser sends its initial F: (or the 1 s startup fallback expires). */
+  bool const startup_quiet = (sp->startup_quiet_until_ms != 0 && now_ms() < sp->startup_quiet_until_ms);
+  if (!startup_quiet)
+    sp->startup_quiet_until_ms = 0;
+
+  /* A pending mode (PRESET) command can change preset, frequency (CW shift),
+     shift, filter edges, sample rate, and filter2 on radiod; suppress stale
+     pre-command status for affected parameters until its tag is confirmed. */
+  bool const mode_in_flight     = startup_quiet || sp->pending_cmds[CMD_MODE].pending;
+  bool const freq_in_flight     = mode_in_flight || sp->pending_cmds[CMD_FREQ].pending;
+  bool const shift_in_flight    = mode_in_flight || sp->pending_cmds[CMD_SHIFT].pending;
+  bool const edges_in_flight    = mode_in_flight || sp->pending_cmds[CMD_EDGES].pending;
+  bool const samprate_in_flight = mode_in_flight || sp->pending_cmds[CMD_SAMPRATE].pending;
+  bool const filter2_in_flight  = mode_in_flight || sp->pending_cmds[CMD_FILTER2].pending;
+
+  /* Keep session state synced with authoritative backend status once settled. */
+  if (!mode_in_flight && Channel.preset[0] != '\0'
+      && strcasecmp(sp->requested_preset, Channel.preset) != 0) {
+    strlcpy(sp->requested_preset, Channel.preset, sizeof(sp->requested_preset));
+    if (debug_tag || debug_mode)
+      fprintf(stderr, "SSRC %u: adopting backend mode '%s'\n", sp->ssrc, Channel.preset);
   }
 
-  if (!sp->mode_command_pending && Channel.preset[0] != '\0') {
-    unsigned long now = now_ms();
-    bool mode_window_expired = sp->last_mode_command_ms == 0
-                            || now - sp->last_mode_command_ms > MODE_ADOPTION_WINDOW_MS;
-    if (mode_window_expired
-        && strcasecmp(sp->requested_preset, Channel.preset) != 0) {
-      strlcpy(sp->requested_preset, Channel.preset, sizeof(sp->requested_preset));
-      if (debug_tag)
-        fprintf(stderr, "SSRC %u: adopting backend mode '%s' after %lums\n",
-                sp->ssrc, Channel.preset,
-                sp->last_mode_command_ms ? now - sp->last_mode_command_ms : 0UL);
-      char mode_msg[sizeof(Channel.preset) + 3];
-      snprintf(mode_msg, sizeof(mode_msg), "M:%s", Channel.preset);
-      send_ws_text_to_session(sp, mode_msg);
-    }
-  }
-
-  if (sp->frequency_command_pending) {
-    if (tag_cache_seen(sp->pending_frequency_tag, sp->frequency_command_sent_ms)) {
-      sp->frequency_command_pending = false;
-      sp->frequency_command_retries = 0;
-      if (debug_tag)
-        fprintf(stderr, "SSRC %u: frequency command tag %u confirmed\n",
-                sp->ssrc, sp->pending_frequency_tag);
-    } else if (now_ms() - sp->frequency_command_sent_ms >= TAG_COMMAND_TIMEOUT_MS) {
-      if (sp->frequency_command_retries < FREQUENCY_COMMAND_MAX_RETRIES) {
-        char freq_msg[64];
-        sp->frequency_command_retries++;
-        if (debug_tag)
-          fprintf(stderr, "SSRC %u: frequency command tag %u not observed, retry %d/%d\n",
-                  sp->ssrc, sp->pending_frequency_tag, sp->frequency_command_retries,
-                  FREQUENCY_COMMAND_MAX_RETRIES);
-        snprintf(freq_msg, sizeof(freq_msg), "%.3f", sp->frequency * 0.001);
-        sp->frequency_command_retrying = true;
-        control_set_frequency(sp, freq_msg);
-        sp->frequency_command_retrying = false;
-      } else {
-        sp->frequency_command_pending = false;
-        if (debug_tag)
-          fprintf(stderr, "SSRC %u: frequency command retries exhausted\n", sp->ssrc);
-      }
-    }
-  }
-
-  if (have_shift) {
-    double new_shift = Channel.tune.shift;
-    double old_shift = sp->shift;
-    if (isnan(sp->shift) || sp->shift != new_shift) {
-      sp->shift = new_shift;
+  if (have_shift && !shift_in_flight && isfinite(Channel.tune.shift)) {
+    if (isnan(sp->shift) || sp->shift != Channel.tune.shift) {
+      sp->shift = Channel.tune.shift;
       if (verbose)
-        fprintf(stderr, "SSRC %u: received shift %.6f Hz\n", sp->ssrc, new_shift);
-      /* Always notify web client that backend reports a new per-session
-         shift value. Do not gate SHIFT notifications on adoptOnParameterMismatch. */
-      {
-        char shift_msg[64];
-        snprintf(shift_msg, sizeof(shift_msg), "SHIFT:%.3f", new_shift);
-        send_ws_text_to_session(sp, shift_msg);
-      }
-
-      /* Special-case: if this session recently requested a mode change
-         leaving CWU/CWL and the backend has just cleared the CW shift,
-         immediately adopt the backend un-shifted tuned frequency so the
-         session does not remain tuned to the (now invalid) shifted value.
-         This bypasses adoptOnParameterMismatch for the specific CW->non-CW
-         transition. */
-      if (sp->left_cw_pending) {
-        const double SHIFT_CLEAR_EPS_HZ = 0.5;
-        unsigned long now = now_ms();
-        if (!isnan(old_shift) && fabs(old_shift) > SHIFT_CLEAR_EPS_HZ && fabs(new_shift) <= SHIFT_CLEAR_EPS_HZ) {
-          /* radiod (nopreset branch) no longer echoes PRESET in status, so we can't
-             re-verify against the backend; sp->requested_preset (set locally when
-             the client's mode command was sent) is already known non-CW here. */
-          /* reasonable time window: 5 seconds */
-          if (now - sp->left_cw_time_ms <= 5000UL) {
-            if (verbose)
-              fprintf(stderr, "SSRC %u: adopting polled freq %.3f kHz due to recent CW->non-CW mode change (shift=%.3f Hz)\n",
-                      sp->ssrc, Channel.tune.freq * 0.001, new_shift);
-            sp->frequency = (uint32_t)lround(Channel.tune.freq);
-            char freq_msg[64];
-            snprintf(freq_msg, sizeof(freq_msg), "BFREQ:%.3f", Channel.tune.freq);
-            send_ws_text_to_session(sp, freq_msg);
-            *last_sent_backend_frequency = Channel.tune.freq;
-            sp->left_cw_pending = 0;
-          }
-        }
-      }
-
-      /* Special-case: if this session recently toggled between CWU and CWL
-         (flip), the backend will move the carrier by the sum/difference of
-         the two shift values (effectively double the shift). Accept that
-         backend frequency immediately if it matches the expected flip delta. */
-      if (sp->cw_flip_pending) {
-        const double SHIFT_FLIP_EPS_HZ = 0.5;
-        unsigned long now = now_ms();
-        if (!isnan(old_shift) && !isnan(new_shift)) {
-          double flip_delta = fabs(old_shift - new_shift);
-          double freq_diff = fabs(Channel.tune.freq - (double)sp->frequency);
-          /* reasonable time window: 5 seconds */
-          if (now - sp->cw_flip_time_ms <= 5000UL && fabs(freq_diff - flip_delta) <= SHIFT_FLIP_EPS_HZ) {
-            if (verbose)
-              fprintf(stderr, "SSRC %u: adopting polled freq %.3f kHz due to CWU/CWL flip (flip_delta=%.3f Hz)\n",
-                      sp->ssrc, Channel.tune.freq * 0.001, flip_delta);
-            sp->frequency = (uint32_t)lround(Channel.tune.freq);
-            char freq_msg[64];
-            snprintf(freq_msg, sizeof(freq_msg), "BFREQ:%.3f", Channel.tune.freq);
-            send_ws_text_to_session(sp, freq_msg);
-            *last_sent_backend_frequency = Channel.tune.freq;
-            sp->cw_flip_pending = 0;
-            sp->freq_mismatch_count = 0;
-          } else if (now - sp->cw_flip_time_ms > 5000UL) {
-            /* timeout window expired */
-            sp->cw_flip_pending = 0;
-          }
-        } else {
-          sp->cw_flip_pending = 0;
-        }
-      }
+        fprintf(stderr, "SSRC %u: received shift %.6f Hz\n", sp->ssrc, sp->shift);
     }
   }
 
@@ -4143,109 +4090,13 @@ static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_le
   if (0 == extract_noise(&n0, buffer + 1, rx_length - 1, sp))
     sp->noise_density_audio = n0;
 
-  /* A missing PRESET is unknown; never treat it as a mode mismatch. */
-
-  /* Backend frequency change -> notify client (tolerant comparison)
-     Use a small tolerance to prevent tiny floating-point differences from
-     causing repeated notifications or false mismatch detection. */
-  {
-    const double FREQ_EPS_HZ = 0.5; /* 0.5 Hz tolerance */
-    bool backend_changed = isnan(*last_sent_backend_frequency) ||
-                           (fabs(*last_sent_backend_frequency - Channel.tune.freq) > FREQ_EPS_HZ);
-      if (backend_changed) {
-      /* Always notify client of backend frequency changes; server state is authoritative. */
-      current_backend_frequency = Channel.tune.freq;
-      char freq_msg[64];
-      snprintf(freq_msg, sizeof(freq_msg), "BFREQ:%.3f", current_backend_frequency);
-      send_ws_text_to_session(sp, freq_msg);
-      *last_sent_backend_frequency = Channel.tune.freq;
-    }
-  }
-
-  /* Frequency mismatch handling (adopt/resend logic) with tolerant comparison */
-  {
-    const int MAX_FREQ_MISMATCH = 5;
-    const double FREQ_EPS_HZ = 0.5; /* same tolerance used above */
-    double backend_freq = Channel.tune.freq;
-    double session_freq = (double)sp->frequency;
-    double diff = fabs(backend_freq - session_freq);
-
-    if (diff <= FREQ_EPS_HZ) {
-      /* Considered matched */
-      if (sp->freq_mismatch_count != 0) {
-        int prev_count = sp->freq_mismatch_count;
-        if (verbose && debug_send) {
-          unsigned long elapsed_ms = poll_start_ms ? (now_ms() - poll_start_ms) : 0UL;
-          fprintf(stderr, "%s: +%lums: SSRC %u: frequency mismatch satisfied: session %.3f kHz vs backend %.3f kHz (cleared after %d mismatches)\n",
-                  __FUNCTION__, elapsed_ms, sp->ssrc, 0.001 * sp->frequency, 0.001 * Channel.tune.freq, prev_count);
-        }
-        sp->freq_mismatch_count = 0;
-      }
-    } else {
-      /* Special-case: in CWU or CWL mode the backend reports the carrier
-         moved by the CW shift; if the frequency difference equals the
-         per-session `shift`, adopt immediately regardless of
-         `adoptOnParameterMismatch`. This avoids spurious mismatch churn
-         when a CW preset adjusts the carrier by the audio shift amount. */
-      if ((strncasecmp(sp->requested_preset, "cwu", 3) == 0 || strncasecmp(sp->requested_preset, "cwl", 3) == 0)
-          && !isnan(sp->shift)
-          && fabs(diff - fabs(sp->shift)) <= FREQ_EPS_HZ) {
-        if (verbose && debug_send) {
-          unsigned long elapsed_ms = poll_start_ms ? (now_ms() - poll_start_ms) : 0UL;
-          fprintf(stderr, "%s: +%lums: SSRC %u: adopting polled freq %.3f kHz due to CWU/CWL shift match (shift=%.3f Hz)\n",
-            __FUNCTION__, elapsed_ms, sp->ssrc, Channel.tune.freq * 0.001, sp->shift);
-        }
-        sp->frequency = (uint32_t)lround(Channel.tune.freq);
-        char freq_msg[64];
-        snprintf(freq_msg, sizeof(freq_msg), "BFREQ:%.3f", Channel.tune.freq);
-        send_ws_text_to_session(sp, freq_msg);
-        *last_sent_backend_frequency = Channel.tune.freq;
-        sp->freq_mismatch_count = 0;
-      } else {
-        const unsigned long CLIENT_CMD_WINDOW_MS = 5000UL;
-        unsigned long now = now_ms();
-        bool client_recent = ((sp->last_client_command_ms != 0) && (now - sp->last_client_command_ms <= CLIENT_CMD_WINDOW_MS))
-                 || ((sp->reattach_time_ms != 0) && (now - sp->reattach_time_ms <= CLIENT_CMD_WINDOW_MS));
-
-        if (!client_recent) {
-          /* No recent local client command: adopt backend frequency and notify client. */
-          if (verbose && debug_send) {
-            unsigned long elapsed_ms = poll_start_ms ? (now_ms() - poll_start_ms) : 0UL;
-            fprintf(stderr, "%s: +%lums: SSRC %u: adopting polled freq %.3f kHz (no recent local command)\n",
-                    __FUNCTION__, elapsed_ms, sp->ssrc, Channel.tune.freq * 0.001);
-          }
-          sp->frequency = (uint32_t)lround(Channel.tune.freq);
-          char freq_msg[64];
-          snprintf(freq_msg, sizeof(freq_msg), "BFREQ_FORCE:%.3f", Channel.tune.freq);
-          send_ws_text_to_session(sp, freq_msg);
-          /* Keep last_sent_backend_frequency in sync when we actually notify */
-          *last_sent_backend_frequency = Channel.tune.freq;
-          sp->freq_mismatch_count = 0;
-          sp->last_client_command_ms = 0;
-        } else {
-          sp->freq_mismatch_count++;
-          if(verbose && debug_send) {
-            unsigned long elapsed_ms = poll_start_ms ? (now_ms() - poll_start_ms) : 0UL;
-            fprintf(stderr, "%s: +%lums: SSRC %u: frequency mismatch: session %.3f kHz vs backend %.3f kHz (diff=%.3f Hz, mismatch count %d/%d)\n",
-              __FUNCTION__, elapsed_ms, sp->ssrc, 0.001 * sp->frequency, 0.001 * Channel.tune.freq, diff, sp->freq_mismatch_count, MAX_FREQ_MISMATCH);
-          }
-          if (sp->freq_mismatch_count >= MAX_FREQ_MISMATCH && !sp->frequency_command_pending) {
-            /* After repeated mismatches reassert our requested frequency by
-               resending it to the backend rather than adopting the polled value. */
-            if (verbose && debug_send) {
-              unsigned long elapsed_ms = poll_start_ms ? (now_ms() - poll_start_ms) : 0UL;
-              fprintf(stderr, "%s: +%lums: SSRC %u: resending requested freq %.3f kHz after %d mismatches\n",
-                      __FUNCTION__, elapsed_ms, sp->ssrc, sp->frequency * 0.001, MAX_FREQ_MISMATCH);
-            }
-            {
-              char freq_msg[64];
-              snprintf(freq_msg, sizeof(freq_msg), "%.3f", sp->frequency * 0.001);
-              control_set_frequency(sp, freq_msg);
-            }
-            sp->freq_mismatch_count = 0;
-          }
-        }
-      }
+  if (!freq_in_flight && isfinite(Channel.tune.freq)) {
+    const double FREQ_EPS_HZ = 0.5;
+    if (fabs(Channel.tune.freq - (double)sp->frequency) > FREQ_EPS_HZ) {
+      if (verbose || debug_tag)
+        fprintf(stderr, "SSRC %u: adopting backend freq %.3f kHz (was %.3f kHz)\n",
+                sp->ssrc, Channel.tune.freq * 0.001, sp->frequency * 0.001);
+      sp->frequency = (uint32_t)lround(Channel.tune.freq);
     }
   }
 
@@ -4263,12 +4114,22 @@ static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_le
   rtp.seq = rtp_seq++;
   uint8_t *bp = (uint8_t *)hton_rtp((char *)output_buffer, &rtp);
   encode_float(&bp, BASEBAND_POWER, Channel.sig.bb_power);
-  encode_float(&bp, LOW_EDGE, Channel.filter.min_IF);
-  encode_float(&bp, HIGH_EDGE, Channel.filter.max_IF);
-  encode_int(&bp, OUTPUT_SAMPRATE, Channel.output.samprate);
+  if (!freq_in_flight && isfinite(Channel.tune.freq))
+    encode_double(&bp, RADIO_FREQUENCY, Channel.tune.freq);
+  if (have_shift && !shift_in_flight && isfinite(Channel.tune.shift))
+    encode_double(&bp, SHIFT_FREQUENCY, Channel.tune.shift);
+  if (!mode_in_flight && Channel.preset[0] != '\0')
+    encode_string(&bp, PRESET, Channel.preset, strlen(Channel.preset));
+  if (!edges_in_flight) {
+    encode_float(&bp, LOW_EDGE, Channel.filter.min_IF);
+    encode_float(&bp, HIGH_EDGE, Channel.filter.max_IF);
+  }
+  if (!samprate_in_flight)
+    encode_int(&bp, OUTPUT_SAMPRATE, Channel.output.samprate);
   encode_int(&bp, OUTPUT_CHANNELS, Channel.output.channels);
   encode_int(&bp, OUTPUT_ENCODING, Channel.output.encoding);
-  encode_int(&bp, FILTER2, Channel.filter2.blocking);
+  if (!filter2_in_flight)
+    encode_int(&bp, FILTER2, Channel.filter2.blocking);
   encode_int(&bp, FILTER_BLOCKSIZE, Frontend.L);
   if (!sp->once) {
     sp->once = true;

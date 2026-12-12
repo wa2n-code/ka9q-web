@@ -12,53 +12,6 @@
       let _lastWsMsgTs = 0;
       let _wsHeartbeatWatchdog = null;
       const WS_HEARTBEAT_TIMEOUT_MS = 3000; // force reconnect if no messages for 3s
-      // Client identifier and per-client sequence for reliable client->server control acks
-      // Backend must be updated to accept wrapped messages in the form:
-      //   C:<clientId>:<seq>:<payload>
-      // and to emit ack messages like:
-      //   ACK:<clientId>:<seq>
-      // This allows the client to avoid "parroting" server-driven updates
-      // and provides deterministic pending/ack handling.
-      let clientId = null;
-      try {
-        clientId = (window.localStorage && localStorage.getItem('ka9q_client_id')) || null;
-      } catch (e) { clientId = null; }
-      if (!clientId) {
-        clientId = ('c' + Math.random().toString(36).slice(2,10));
-        try { if (window.localStorage) localStorage.setItem('ka9q_client_id', clientId); } catch (e) {}
-      }
-      let _localSeq = 0;
-      function nextSeq() { _localSeq = (_localSeq + 1) >>> 0; return _localSeq; }
-      const _pendingAcks = new Map(); // seq -> { type, rawMsg, sentAt, retries }
-      const ACK_TIMEOUT_MS = 1000;
-      const ACK_MAX_RETRIES = 2;
-      function wrapControlMessage(cid, seq, raw) { return 'C:' + cid + ':' + seq.toString() + ':' + raw; }
-      function scheduleAckCheck(seq) {
-        try {
-          setTimeout(() => {
-            try {
-              const entry = _pendingAcks.get(seq);
-              if (!entry) return;
-              if (entry.retries >= ACK_MAX_RETRIES) {
-                console.warn('[radio.js] ack not received for seq', seq, 'giving up');
-                _pendingAcks.delete(seq);
-                return;
-              }
-              // attempt resend if websocket open
-              if (ws && ws.readyState === WebSocket.OPEN) {
-                try {
-                  const wrapped = wrapControlMessage(clientId, seq, entry.rawMsg);
-                  ws.send(wrapped);
-                  entry.retries += 1;
-                  entry.sentAt = Date.now();
-                  _pendingAcks.set(seq, entry);
-                  scheduleAckCheck(seq);
-                } catch (e) { console.warn('[radio.js] resend failed for seq', seq, e); }
-              }
-            } catch (e) { /* ignore */ }
-          }, ACK_TIMEOUT_MS);
-        } catch (e) {}
-      }
       // QuickBW debug overlay state
       let cwDebug = { lastSent: null, lastAck: null, wsState: -1 };
       // Simple in-file flag to enable/disable the on-screen debug overlay (non-persistent)
@@ -80,9 +33,6 @@
           ? 'Filter edge dragging is enabled'
           : 'Enable Drag before dragging a filter edge on the spectrum';
       };
-      // expected ack tracking for last sent edges
-      let expectedFilterAck = null; // { low, high, time, retries }
-      const EXPECTED_ACK_MAX_RETRIES = 3;
       let zoomTableSize = null; // Global variable to store the zoom table size
       var spectrum;
       let binWidthHz = 20001; // Change from 20000 Hz per bin fixes the zoom = 1 issue on load.  Must be different than a table entry!  WDR 7-3-2025
@@ -93,19 +43,22 @@
 
       // Variable to store the actual backend frequency as reported by the server
       var backendFrequencyHz = 0;
+      var backendFreqSeen = false;
       // Server-provided post-detection audio/CW shift (Hz)
       var shiftHz = 0;
-      // Previous shift value and time of last shift change
-      var prevShiftHz = NaN;
-      var lastShiftChangeMs = 0;
-      // Remember the last non-CW frequency so CWU/CWL switches can be
-      // calculated relative to the original un-shifted frequency.
-      var originalNonCWFreqHz = NaN;
-      // Track a recent mode change origin so we can adjust the immediate
-      // paired frequency send when leaving CWU/CWL (remove the CW shift)
-      var modeChangeFrom = null;
-      var modeChangePending = false;
-      const MODE_CHANGE_PENDING_MS = 5000; // ms to consider a paired mode->freq send
+      var backendShiftSeen = false;
+
+      // Decode a ka9q-radio status.c big-endian leading-zero-suppressed IEEE-754 double TLV.
+      function decodeTlvDouble(view, offset, len) {
+        if (len === 0) return 0.0;
+        const buf = new ArrayBuffer(8);
+        const u8 = new Uint8Array(buf);
+        const pad = Math.max(0, 8 - len);
+        for (let k = 0; k < len && (pad + k) < 8; k++) {
+          u8[pad + k] = view.getUint8(offset + k);
+        }
+        return new DataView(buf).getFloat64(0, false);
+      }
 
       function createCWDebugOverlay() {
         try {
@@ -139,8 +92,7 @@
           const s = cwDebug.lastSent ? `${cwDebug.lastSent.low}:${cwDebug.lastSent.high} @ ${new Date(cwDebug.lastSent.time).toLocaleTimeString()}` : 'none';
           const a = cwDebug.lastAck ? `${cwDebug.lastAck.low}:${cwDebug.lastAck.high} @ ${new Date(cwDebug.lastAck.time).toLocaleTimeString()}` : 'none';
           const wsst = (ws && ws.readyState != null) ? ws.readyState : cwDebug.wsState;
-          const wait = (expectedFilterAck && expectedFilterAck.retries !== undefined) ? ` waiting(retries=${expectedFilterAck.retries})` : '';
-          d.textContent = `ws:${wsst}${wait}\nlastSent: ${s}\nlastAck:  ${a}`;
+          d.textContent = `ws:${wsst}\nlastSent: ${s}\nlastAck:  ${a}`;
         } catch (e) {}
       }
       // Generic throttled/coalesced control sender to avoid overloading WS/backend
@@ -160,6 +112,10 @@
           // pending: type -> Array of { msg, when } (FIFO queue)
           pending:  new Map(),   // type -> [ { msg, when }, ... ]
           timers:   new Map()    // type -> timer id
+        };
+
+        window.resetControlState = function() {
+          _controlState.lastMsg.clear();
         };
 
         function _flushControl(type) {
@@ -184,36 +140,32 @@
           if (queue.length === 0) _controlState.pending.delete(type);
           else _controlState.pending.set(type, queue);
           const rawMsg = item.msg;
-          const seq = item.seq || nextSeq();
 
-          // If the pending message matches the most recently-sent message, skip
+          // If the pending drag/coalesced message matches the most recently-sent message, skip
           try {
-            const lastMsg = _controlState.lastMsg.get(type);
-            if (lastMsg && lastMsg === rawMsg) {
-              // schedule next queued send if any
-              if (_controlState.pending.has(type) && !_controlState.timers.has(type)) {
-                _controlState.timers.set(type, setTimeout(() => _flushControl(type), minGlobalIntervalMs));
+            if (type === 'freq' || type === 'edges') {
+              const lastMsg = _controlState.lastMsg.get(type);
+              if (lastMsg && lastMsg === rawMsg) {
+                if (_controlState.pending.has(type) && !_controlState.timers.has(type)) {
+                  _controlState.timers.set(type, setTimeout(() => _flushControl(type), minGlobalIntervalMs));
+                }
+                return;
               }
-              return;
             }
           } catch (e) {}
 
           if (ws && ws.readyState === WebSocket.OPEN) {
             try {
-              const wrapped = wrapControlMessage(clientId, seq, rawMsg);
-              ws.send(wrapped);
-              // record last message string (raw)
+              ws.send(rawMsg);
               try { _controlState.lastMsg.set(type, rawMsg); } catch (e) {}
               const sentAt = Date.now();
               _controlState.lastSend.set(type, sentAt);
               lastGlobalSend = sentAt;
-              // register pending ack for this seq (skip for interactive freq sends)
-              try { if (type !== 'freq') { _pendingAcks.set(seq, { type: type, rawMsg: rawMsg, sentAt: sentAt, retries: 0 }); scheduleAckCheck(seq); } } catch (e) {}
             } catch (e) {
               console.warn('sendControl flush failed for', type, e);
               // requeue at front and retry later
               const q = _controlState.pending.get(type) || [];
-              q.unshift({ msg: rawMsg, when: Date.now(), seq: seq });
+              q.unshift({ msg: rawMsg, when: Date.now() });
               _controlState.pending.set(type, q);
               if (!_controlState.timers.has(type)) {
                 _controlState.timers.set(type, setTimeout(() => _flushControl(type), DEFAULT_CONTROL_MIN_MS));
@@ -233,47 +185,6 @@
         window.sendControl = function sendControl(type, msg/*, minIntervalMs - ignored, use global */) {
           // Per-type minInterval is deprecated; use global spacing instead
           const minIntervalMs = minGlobalIntervalMs;
-          // Optional 4th argument: bypass programmatic-UI guard (boolean).
-          const bypassProgrammaticGuard = (arguments.length >= 4 && arguments[3] === true);
-          // If UI is being updated programmatically from server status, do not
-          // allow those programmatic changes to trigger control sends for
-          // frequency or mode — avoid feedback loops. Allow explicit bypass.
-          try {
-            if (!bypassProgrammaticGuard && suppressProgrammaticUI && (type === 'freq' || type === 'mode')) {
-              console.debug('[radio.js] sendControl suppressed by programmatic UI flag; type=', type, 'msg=', msg);
-              return;
-            }
-          } catch (e) { console.debug('[radio.js] sendControl guard error', e); }
-          // If we're sending a frequency immediately after changing mode from
-          // CWU/CWL to a non-CW mode, remove the CW `shiftHz` so the backend
-          // receives the un-shifted tuned frequency.
-          try {
-            if ((type === 'freq' || (typeof msg === 'string' && msg.startsWith('F:'))) && modeChangePending && modeChangeFrom) {
-              const curModeEl = document.getElementById('mode');
-              const curMode = curModeEl ? (curModeEl.value || '').toLowerCase() : '';
-              // Only adjust when we're leaving CW modes (prev was CW, now not CW)
-              if (curMode !== 'cwu' && curMode !== 'cwl' && (modeChangeFrom === 'cwu' || modeChangeFrom === 'cwl')) {
-                // parse kHz value from message
-                const khz = parseFloat(String(msg).replace(/^F:\s*/i, '').trim());
-                if (!Number.isNaN(khz) && Number.isFinite(khz)) {
-                  let freqHz = khz * 1000.0;
-                  if (modeChangeFrom === 'cwu') {
-                    freqHz = freqHz - shiftHz; // displayed was shifted up; send un-shifted
-                  } else if (modeChangeFrom === 'cwl') {
-                    freqHz = freqHz + shiftHz; // displayed was shifted down; send un-shifted
-                  }
-                  // Replace message with corrected frequency (kHz with 3 decimals)
-                  msg = 'F:' + (freqHz / 1000.0).toFixed(3);
-                  console.debug('[radio.js] adjusted freq to remove CW shift:', modeChangeFrom, 'shiftHz=', shiftHz, '->', msg);
-                  // consume the pending flag so only the paired send is adjusted
-                  modeChangePending = false;
-                  modeChangeFrom = null;
-                }
-              }
-            }
-          } catch (e) { console.debug('[radio.js] sendControl CW-adjust error', e); }
-          // assign sequence and capture the final raw message for dedupe/ack handling
-          const seq = (typeof nextSeq === 'function') ? nextSeq() : 0;
           const rawMsg = msg;
           const now = Date.now();
           const sinceGlobal = now - (lastGlobalSend || 0);
@@ -281,13 +192,10 @@
             // immediate send
             if (ws && ws.readyState === WebSocket.OPEN) {
               try {
-                  const wrapped = wrapControlMessage(clientId, seq, rawMsg);
-                  ws.send(wrapped);
+                  ws.send(rawMsg);
                   try { _controlState.lastMsg.set(type, rawMsg); } catch (e) {}
                   _controlState.lastSend.set(type, now);
                   lastGlobalSend = now;
-                  // register pending ack and schedule check (skip for interactive freq sends)
-                  try { if (type !== 'freq') { _pendingAcks.set(seq, { type: type, rawMsg: rawMsg, sentAt: now, retries: 0 }); scheduleAckCheck(seq); } } catch (e) {}
                   // If there are queued items for this type, handle scheduling.
                   try {
                     const q = _controlState.pending.get(type);
@@ -315,9 +223,9 @@
               let q = _controlState.pending.get(type) || [];
               if (type === 'freq' || type === 'edges') {
                 // For frequency and filter-edge changes, only keep the most recent queued value
-                q = [{ msg: rawMsg, when: now, seq: seq }];
+                q = [{ msg: rawMsg, when: now }];
               } else {
-                q.push({ msg: rawMsg, when: now, seq: seq });
+                q.push({ msg: rawMsg, when: now });
               }
               _controlState.pending.set(type, q);
               
@@ -332,9 +240,9 @@
           try {
             let q = _controlState.pending.get(type) || [];
             if (type === 'freq' || type === 'edges') {
-              q = [{ msg: rawMsg, when: now, seq: seq }];
+              q = [{ msg: rawMsg, when: now }];
             } else {
-              q.push({ msg: rawMsg, when: now, seq: seq });
+              q.push({ msg: rawMsg, when: now });
             }
             _controlState.pending.set(type, q);
             if (!_controlState.timers.has(type)) {
@@ -351,28 +259,14 @@
           if (typeof spectrum === 'undefined' || !spectrum) return;
           const modeEl = document.getElementById('mode');
           const mode = modeEl ? (modeEl.value || '').toLowerCase() : '';
-          if (mode === 'cwu' || mode === 'cwl') {
-            // Prefer the local, client-side spectrum.frequency when we're in a
-            // stabilization window (shortly after a user action) or when the
-            // user is actively typing a frequency. Otherwise prefer the
-            // backend-confirmed `frequencyHz` so the marker follows the server.
-            const useLocal = (typeof suppressProgrammaticUpdatesUntil === 'number' && Date.now() < suppressProgrammaticUpdatesUntil) || !!userTypedFreq;
-            let tuned = 0;
-            if (useLocal) {
-              tuned = (spectrum && Number.isFinite(spectrum.frequency) && spectrum.frequency !== 0) ? spectrum.frequency : (frequencyHz || 0);
-            } else {
-              tuned = (frequencyHz && Number.isFinite(frequencyHz) && frequencyHz !== 0) ? frequencyHz : (spectrum && spectrum.frequency) || 0;
-            }
+          if ((mode === 'cwu' || mode === 'cwl') && Number.isFinite(shiftHz) && Math.abs(shiftHz) > 1.0) {
+            const tuned = (spectrum && Number.isFinite(spectrum.frequency) && spectrum.frequency !== 0)
+              ? spectrum.frequency
+              : (frequencyHz || 0);
             if (tuned && Number.isFinite(tuned) && tuned !== 0) {
-              // Only show the backend CW marker when adoption is enabled
-              // (either user enabled or the backend reports a non-zero shift).
-              if (adoptEnabled()) {
-                const offset = shiftHz; // Hz
-                const markerHz = tuned - offset; // For both CWU and CWL, the marker is at tuned frequency minus the shift
-                spectrum.backendMarkerHz = markerHz;
-                spectrum.backendMarkerActive = true;
-                return;
-              }
+              spectrum.backendMarkerHz = tuned - shiftHz;
+              spectrum.backendMarkerActive = true;
+              return;
             }
           }
           spectrum.backendMarkerActive = false;
@@ -590,37 +484,12 @@ let quickBWActive = false;
 let quickBWPrevEdges = null; // { low: number, high: number }
 // Suppress automatic sends when programmatically changing filter edge inputs
 let suppressEdgeAutoSend = false;
-// Suppress control sends when UI is updated programmatically from server status/BFREQ
-let suppressProgrammaticUI = false;
-// Adoption of backend parameter changes is determined solely by the backend-reported
-// post-detection audio/CW shift. If the backend shift exceeds a small tolerance,
-// we consider adoption enabled.
-
-// Helper: treat adoption as enabled when either the user has enabled
-// `adoptOnParameterMismatch` OR the backend reports a non-zero post-detection
-// audio/CW shift for this session. Use a small tolerance (1 Hz) to treat
-// near-zero shifts as zero.
-function adoptEnabled() {
-  return (Number.isFinite(shiftHz) && Math.abs(shiftHz) > 1.0);
-}
 // Keep Frequency Centered (KFC): when true, left-click frequency selection will
 // also send a zoom-center command so the tuned frequency is placed in the
 // center of the spectrum.
 // Expose Keep Frequency Centered on `window` so other modules (spectrum.js)
 // can read it. Default false.
 window.keepFreqCentered = false;
-// When non-zero and in the future, incoming programmatic updates (freq/mode)
-// should be ignored until this time to allow the backend to stabilize after
-// a user-initiated change.
-let suppressProgrammaticUpdatesUntil = 0;
-
-function blockProgrammaticUpdates(ms) {
-  try {
-    const until = Date.now() + (typeof ms === 'number' ? ms : 500);
-    if (until > suppressProgrammaticUpdatesUntil) suppressProgrammaticUpdatesUntil = until;
-    //console.debug('[radio.js] blocking programmatic updates until', new Date(suppressProgrammaticUpdatesUntil).toISOString());
-  } catch (e) { console.debug('[radio.js] blockProgrammaticUpdates error', e); }
-}
 function loadQuickBWPreset() {
   try {
     const v = (localStorage.getItem && localStorage.getItem('QuickBWPreset'));
@@ -726,9 +595,6 @@ function applyQuickBW() {
 // current rate (backendOutputSampleRate) via <select>.value.
 const SAMPLE_RATES = [8000, 12000, 16000, 24000, 48000];
 let sampleRateManuallySet = false;
-// Rate we most recently requested; suppresses stale backend echoes from
-// overwriting the tooltip/value before the backend catches up.
-let pendingSampleRate = null;
 
 function defaultSampleRateForMode(mode) {
   switch ((mode || '').toLowerCase()) {
@@ -750,13 +616,6 @@ function updateSampRateUI() {
     const sel = document.getElementById('samprate_select');
     const rate = (typeof backendOutputSampleRate === 'number' && backendOutputSampleRate > 0) ? backendOutputSampleRate : null;
     if (!sel || !rate || SAMPLE_RATES.indexOf(rate) === -1) return;
-    if (pendingSampleRate !== null) {
-      if (rate === pendingSampleRate) {
-        pendingSampleRate = null;
-      } else {
-        return; // backend hasn't applied the requested rate yet; don't show stale value
-      }
-    }
     if (document.activeElement !== sel) {
       const rateStr = String(rate);
       if (sel.value !== rateStr) sel.value = rateStr;
@@ -769,12 +628,11 @@ function updateSampRateUI() {
 function sendSampleRate(rate) {
   const r = Number(rate);
   if (!Number.isFinite(r) || SAMPLE_RATES.indexOf(r) === -1) return;
-  pendingSampleRate = r;
   try {
     const sel = document.getElementById('samprate_select');
     if (sel) sel.title = 'Audio sample rate: ' + (r / 1000) + ' kHz';
   } catch (e) { /* ignore */ }
-  try { sendControl('samprate', 'Y:' + r, undefined, true); } catch (e) { console.warn('Failed to send sample rate', e); }
+  try { sendControl('samprate', 'Y:' + r); } catch (e) { console.warn('Failed to send sample rate', e); }
 }
 
 // Clamp filter edges so they stay within +/- rate/2 (Nyquist) of a newly
@@ -864,21 +722,10 @@ function rebuildFilter2Labels() {
 }
 rebuildFilter2Labels();
 document.addEventListener('DOMContentLoaded', rebuildFilter2Labels);
-// Index we most recently requested; suppresses stale backend echoes from
-// overwriting the tooltip/value before the backend catches up.
-let pendingFilter2 = null;
-
 function updateFilter2UI() {
   try {
     const sel = document.getElementById('filter2_select');
     if (!sel || !Number.isFinite(backendFilter2) || !(backendFilter2 in FILTER2_LABELS)) return;
-    if (pendingFilter2 !== null) {
-      if (backendFilter2 === pendingFilter2) {
-        pendingFilter2 = null;
-      } else {
-        return; // backend hasn't applied the requested index yet; don't show stale value
-      }
-    }
     if (document.activeElement !== sel) {
       const idxStr = String(backendFilter2);
       if (sel.value !== idxStr) sel.value = idxStr;
@@ -891,12 +738,11 @@ function updateFilter2UI() {
 function sendFilter2(idx) {
   const i = Number(idx);
   if (!Number.isFinite(i) || !(i in FILTER2_LABELS)) return;
-  pendingFilter2 = i;
   try {
     const sel = document.getElementById('filter2_select');
     if (sel) sel.title = 'Secondary (sharper) post-filter: ' + FILTER2_LABELS[i];
   } catch (e) { /* ignore */ }
-  try { sendControl('filter2', 'X:' + i, undefined, true); } catch (e) { console.warn('Failed to send filter2', e); }
+  try { sendControl('filter2', 'X:' + i); } catch (e) { console.warn('Failed to send filter2', e); }
 }
 
 (function attachFilter2Control(){
@@ -925,12 +771,12 @@ function sendFilter2(idx) {
       }
 
       function on_ws_open(firstConnection) {
-          // Prevent server-driven programmatic UI writes for a short window
-          // while we force-send stored settings so the UI doesn't flash defaults.
-          try { blockProgrammaticUpdates(1500); } catch (e) {}
         // get the SSRC
         _lastWsMsgTs = Date.now();
         _lastWsOpenTs = Date.now();
+        backendFreqSeen = false;
+        backendShiftSeen = false;
+        try { if (typeof resetControlState === 'function') resetControlState(); } catch (e) {}
         if (ws && ws.readyState === WebSocket.OPEN) {
           /* Always force a known spectrum state on connect.
              1) Stop first to clear any stale server-side spectrum flags.
@@ -940,56 +786,40 @@ function sendFilter2(idx) {
             try { setTimeout(() => { if (ws && ws.readyState === WebSocket.OPEN) ws.send("S:"); }, 80); } catch (e) { console.warn('Failed to send S:', e); }
           }
         }
-        // Send current UI state (mode, frequency, zoom) to reduce race with server status/defaults
-        // Prefer localStorage preset over DOM value: the DOM may already show an incorrect mode
-        // pushed by the server during a previous failed reconnect cycle.
+        // Capture current UI / saved state and send immediately; sendControl()
+        // enforces 50 ms global spacing and the server holds off dummy init_control()
+        // status until our initial F: arrives and is tag-confirmed by radiod.
         try {
           const modeEl = document.getElementById('mode');
           const freqEl = document.getElementById('freq');
           const zoomEl = document.getElementById('zoom_level');
           const _savedPreset = window.localStorage ? localStorage.getItem('preset') : null;
           const modeToSend = _savedPreset || (modeEl && modeEl.value) || target_preset || 'am';
-          // Also restore the DOM to the saved preset now so subsequent reconnect reads are correct
           if (_savedPreset && modeEl && modeEl.value !== _savedPreset) { modeEl.value = _savedPreset; }
           const freqToSend = (freqEl && freqEl.value) ? parseFloat(freqEl.value) : (target_frequency/1000.0);
           const zoomToSend = (zoomEl && zoomEl.value) ? zoomEl.value : (target_zoom_level || 6);
-          try { sendControl('mode', 'M:' + modeToSend, undefined, true); } catch (e) { console.warn('Immediate mode send failed', e); }
-          // default spectrum display to current UI freq
+          try { sendControl('mode', 'M:' + modeToSend); } catch (e) { console.warn('Immediate mode send failed', e); }
           if (!isNaN(freqToSend)) {
             spectrum.setFrequency(1000.0 * Number(freqToSend));
+            try { sendControl('freq', 'F:' + Number(freqToSend).toFixed(3)); } catch (e) {}
+            try { sendControl('zoom', 'Z:' + String(zoomToSend)); } catch (e) {}
+            try { sendControl('zoom_center', 'Z:c:' + Number(freqToSend).toFixed(3)); } catch (e) {}
+          } else {
+            try { sendControl('zoom', 'Z:' + String(zoomToSend)); } catch (e) {}
           }
         } catch (e) { console.warn('Failed to read UI state for reconnect sends', e); }
         updateCWMarker();
-        // Stagger remaining initial control messages slightly to avoid overwhelming backend
-        // Force these reconnect-sends to bypass programmatic suppression so backend receives them
-        // Stagger reconnect sends: zoom, optional center, then frequency
+        // If audio was running prior to reconnect, restart it after initial
+        // mode/frequency commands have been sent so backend audio follows.
         try {
-          const zoomEl = document.getElementById('zoom_level');
-          const freqEl = document.getElementById('freq');
-          const zoomVal = (zoomEl && zoomEl.value) ? zoomEl.value : (target_zoom_level || 6);
-          const freqVal = (freqEl && freqEl.value) ? parseFloat(freqEl.value) : (target_frequency/1000.0);
-          setTimeout(() => { try { sendControl('zoom','Z:' + String(zoomVal), undefined, true); } catch (e) {} }, 60);
-          setTimeout(() => { try { if (!isNaN(freqVal)) sendControl('zoom_center','Z:c:' + (Number(freqVal)).toFixed(3), undefined, true); } catch (e) {} }, 120);
-          setTimeout(() => { try { if (!isNaN(freqVal)) sendControl('freq','F:' + (Number(freqVal) / 1.0).toFixed(3), undefined, true); } catch (e) {} }, 180);
-        } catch (e) {}
-        // Resend tuned frequency and, if audio was running prior to reconnect,
-        // perform a short stop/start to force the backend audio channel to
-        // match the UI-displayed tuned frequency.
-        try {
-          setTimeout(() => {
-            try {
-              if (ws && ws.readyState === WebSocket.OPEN) {
-                // Bypass programmatic-UI guard on these reconnect sends
-                try { const freqEl = document.getElementById('freq'); const freqVal = (freqEl && freqEl.value) ? parseFloat(freqEl.value) : (target_frequency/1000.0); if (!isNaN(freqVal)) sendControl('freq','F:' + (Number(freqVal) / 1.0).toFixed(3), undefined, true); } catch (e) {}
-                try { const freqEl2 = document.getElementById('freq'); const freqVal2 = (freqEl2 && freqEl2.value) ? parseFloat(freqEl2.value) : (target_frequency/1000.0); if (!isNaN(freqVal2)) sendControl('zoom_center','Z:c:' + (Number(freqVal2)).toFixed(3), undefined, true); } catch (e) {}
-              }
-              const btn = document.getElementById("audio_button");
-              if (!firstConnection && btn && btn.value === "STOP") {
-                // audio was running before reconnect — restart it to ensure
-                // backend audio channel follows the tuned frequency
+          const btn = document.getElementById("audio_button");
+          if (!firstConnection && btn && btn.value === "STOP") {
+            const reconnectSocket = ws;
+            setTimeout(() => {
+              try {
+                if (btn.value !== "STOP" || ws !== reconnectSocket || ws.readyState !== WebSocket.OPEN) return;
                 try { sendControl('audio', "A:STOP:" + ssrc.toString(), 50); } catch (e) {}
                 const usePcm = document.getElementById('pcm_checkbox') && document.getElementById('pcm_checkbox').checked;
-                const reconnectSocket = ws;
                 setTimeout(async () => {
                   try {
                     const modeEl = document.getElementById('mode');
@@ -1001,7 +831,6 @@ function sendFilter2(idx) {
                       try { sendControl('audio', "O:PCM:" + ssrc.toString(), 50); } catch (e) {}
                       try { sendControl('audio', "A:START:" + ssrc.toString(), 50); } catch (e) {}
                     } else {
-                      // ensure decoder ready then request Opus + start
                       if (!await initOpusDecoder()) return;
                       if (btn.value !== "STOP" || ws !== reconnectSocket || ws.readyState !== WebSocket.OPEN) return;
                       try { sendControl('audio', "O:OPUS:" + ssrc.toString(), 50); } catch (e) {}
@@ -1009,9 +838,9 @@ function sendFilter2(idx) {
                     }
                   } catch (e) {}
                 }, 150);
-              }
-            } catch (e) {}
-          }, 420);
+              } catch (e) {}
+            }, 300);
+          }
         } catch (e) {}
         // start heartbeat watchdog to detect silent-but-open websocket (server stuck)
         try {
@@ -1154,13 +983,7 @@ function sendFilter2(idx) {
       }
 
       // Send post-detection audio shift (Hz) to backend
-      // Only send when explicitly requested by the user (bypassProgrammaticGuard=true).
-      function sendShift(bypassProgrammaticGuard = false) {
-        // Prevent parroting server-driven updates back to the server
-        if (!bypassProgrammaticGuard && suppressProgrammaticUI) {
-          console.debug('[radio.js] sendShift suppressed by programmatic UI flag');
-          return;
-        }
+      function sendShift() {
         const el = document.getElementById('shiftInput');
         if (!el) return;
         const v = parseFloat(el.value);
@@ -1370,34 +1193,6 @@ function sendFilter2(idx) {
             sendControl('edges', payload);
             // update debug overlay state (record attempt)
             try { cwDebug.lastSent = { low: lowInt, high: highInt, time: Date.now() }; cwDebug.wsState = ws.readyState; updateCWDebugOverlay(); } catch (e) {}
-            //console.log('Sent filter edges:', low, high);
-            // expect ack from server; set up one-time retry
-            try {
-              expectedFilterAck = { low: lowInt, high: highInt, time: Date.now(), retries: 0 };
-              // schedule check
-              setTimeout(() => {
-                try {
-                  // if ack arrived with matching low/high, clear expected
-                  if (expectedFilterAck && cwDebug.lastAck && Number(cwDebug.lastAck.low) === Number(expectedFilterAck.low) && Number(cwDebug.lastAck.high) === Number(expectedFilterAck.high)) {
-                    expectedFilterAck = null;
-                    updateCWDebugOverlay();
-                    return;
-                  }
-                  // otherwise resend once
-                    if (expectedFilterAck && expectedFilterAck.retries === 0) {
-                    expectedFilterAck.retries = 1;
-                    //console.log('[sendFilterEdges] No ack within timeout, retrying send for', expectedFilterAck.low, expectedFilterAck.high);
-                      if (ws && ws.readyState === WebSocket.OPEN) {
-                      sendControl('edges', 'e:' + Math.round(expectedFilterAck.low).toString() + ':' + Math.round(expectedFilterAck.high).toString());
-                      cwDebug.lastSent = { low: expectedFilterAck.low, high: expectedFilterAck.high, time: Date.now() };
-                      updateCWDebugOverlay();
-                    }
-                    // allow more time for ack; clear after another timeout
-                    setTimeout(() => { expectedFilterAck = null; updateCWDebugOverlay(); }, 2000);
-                  }
-                } catch (e) { console.error('expectedFilterAck check failed', e); }
-              }, 800);
-            } catch (e) {}
             edgeManualDirty = false;
             updateEdgeButtonState();
           } catch (e) {
@@ -1432,38 +1227,6 @@ function sendFilter2(idx) {
             }
           } catch (e) {}
           let args=temp.split(":");
-          // Handle server ACKs for clientId/seq protocol: ACK:<clientId>:<seq>
-          try {
-            if (args[0] === 'ACK' && args.length > 2) {
-              const ackCid = args[1];
-              const ackSeq = parseInt(args[2], 10);
-              if (ackCid === clientId && Number.isFinite(ackSeq)) {
-                try {
-                  const pend = _pendingAcks.get(ackSeq);
-                  if (pend) {
-                    _pendingAcks.delete(ackSeq);
-                    // update CW debug ack info for edges if available
-                    try {
-                      if (pend.type === 'edges') {
-                        const parts = (pend.rawMsg || '').split(':');
-                        if (parts.length >= 3) {
-                          const low = Math.round(Number(parts[1]) || 0);
-                          const high = Math.round(Number(parts[2]) || 0);
-                          cwDebug.lastAck = { low: low, high: high, time: Date.now() };
-                        }
-                      } else {
-                        cwDebug.lastAck = { low: null, high: null, time: Date.now() };
-                      }
-                      cwDebug.wsState = (ws && ws.readyState) || -1;
-                      updateCWDebugOverlay();
-                    } catch (e) {}
-                  }
-                } catch (e) {}
-              }
-              // ACK handled; return early
-              return;
-            }
-          } catch (e) {}
           if(args[0]=='S') { // get our ssrc
             ssrc=parseInt(args[1]);
             if (initialAudioStartPending && Number.isFinite(ssrc)) {
@@ -1473,197 +1236,6 @@ function sendFilter2(idx) {
                 audio_start_stop().catch(error => console.error('Automatic audio startup failed:', error));
               }
             }
-          }
-          // BFREQ: server-sent backend frequency in Hz (e.g., "BFREQ:470000.000")
-          // BFREQ_FORCE: server-forced backend frequency update (UI should always apply)
-          if ((args[0] === 'BFREQ' || args[0] === 'BFREQ_FORCE') && args.length > 1) {
-            const f_raw = parseFloat(args[1]);
-            if (Number.isFinite(f_raw)) {
-              // Backend (Channel.tune.freq) always reports Hz; a <1MHz/kHz
-              // heuristic here previously misinterpreted sub-1MHz Hz values as kHz.
-              const hz = Math.round(f_raw);
-              backendFrequencyHz = hz;
-              try {
-                const freqEl = document.getElementById('freq');
-                if (freqEl) {
-                  const now = Date.now();
-                  // Decide whether to update the frequency UI. We allow updates when:
-                  // - `adoptEnabled()` is true (normal adoption behavior), or
-                  // - a recent mode change / shift toggle indicates we should follow the backend
-                  //   (allow brief override window even when adoption is not enabled).
-                  let shouldUpdate = false;
-                  if (adoptEnabled()) {
-                    if (now < suppressProgrammaticUpdatesUntil) {
-                      let allow = false;
-                      try {
-                        if (modeChangePending) allow = true;
-                        else if (lastShiftChangeMs) {
-                          if ((now - lastShiftChangeMs) <= MODE_CHANGE_PENDING_MS) {
-                            try {
-                              const prevNonZero = !Number.isNaN(prevShiftHz) && Math.abs(prevShiftHz) > 1.0;
-                              const prevZero = Number.isNaN(prevShiftHz) || Math.abs(prevShiftHz) <= 1.0;
-                              const nowNonZero = Math.abs(shiftHz) > 1.0;
-                              const nowZero = Math.abs(shiftHz) <= 1.0;
-                              // Allow when shift was just cleared OR just set (entering or leaving CW)
-                              if ((prevNonZero && nowZero) || (prevZero && nowNonZero)) allow = true;
-                            } catch (e) { /* ignore */ }
-                          }
-                        }
-                      } catch (e) { /* ignore */ }
-                      if (allow) shouldUpdate = true;
-                    } else {
-                      shouldUpdate = true;
-                    }
-                  } else {
-                    // Adoption disabled: still allow a short window to accept a
-                    // backend-driven frequency when a CW shift was just cleared
-                    // (so the tuned frequency moved by the shift amount back to
-                    // the un-shifted carrier).
-                    if (modeChangePending) shouldUpdate = true;
-                    else if (lastShiftChangeMs && ((now - lastShiftChangeMs) <= MODE_CHANGE_PENDING_MS)) {
-                      const prevNonZero = !Number.isNaN(prevShiftHz) && Math.abs(prevShiftHz) > 1.0;
-                      const nowZero = Math.abs(shiftHz) <= 1.0;
-                      if (prevNonZero && nowZero) shouldUpdate = true;
-                    }
-                  }
-
-                  // If server sent a forced update, accept it regardless of adoptEnabled
-                  if (args[0] === 'BFREQ_FORCE') shouldUpdate = true;
-                  if (shouldUpdate) {
-                    suppressProgrammaticUI = true;
-                    freqEl.value = (hz / 1000.0).toFixed(3);
-                    setTimeout(() => { suppressProgrammaticUI = false; }, 200);
-                    // Keep local state in sync so visuals follow the reported backend frequency
-                    try {
-                      frequencyHz = hz;
-                    } catch (e) {}
-                    try {
-                      if (typeof spectrum !== 'undefined' && spectrum) {
-                        spectrum.setFrequency(hz);
-                        updateCWMarker();
-                        try {
-                          if (typeof spectrum.drawSpectrumWaterfall === 'function') {
-                            if (spectrum.bin_copy && spectrum.bin_copy.length) spectrum.drawSpectrumWaterfall(spectrum.bin_copy, false);
-                            else if (spectrum.binsAverage && spectrum.binsAverage.length) spectrum.drawSpectrumWaterfall(spectrum.binsAverage, false);
-                          }
-                        } catch (e) {}
-                        try { spectrum.checkFrequencyAndClearOverlays(hz); } catch (e) {}
-                      }
-                    } catch (e) {}
-                    console.log('[radio.js] BFREQ updated freq UI to', (hz / 1000.0).toFixed(3), 'backendFrequencyHz=', backendFrequencyHz);
-                    modeChangePending = false;
-                    modeChangeFrom = null;
-                  }
-                }
-              } catch (e) { /* console.debug('[radio.js] BFREQ handler failed to set freq UI', e); */ }
-            } else {
-              // console.debug('[radio.js] BFREQ parseFloat returned NaN for', args[1]);
-            }
-            return;
-          }
-
-          // SHIFT: server-sent per-session post-detection audio shift in Hz (e.g., "SHIFT:123.000")
-          if (args[0] === 'SHIFT' && args.length > 1) {
-            const s_raw = parseFloat(args[1]);
-            if (Number.isFinite(s_raw)) {
-              // Track previous shift and when it changed so BFREQ handling can
-              // decide whether to override any stabilization suppression.
-              const changed = (typeof shiftHz !== 'number') || (Math.abs(shiftHz - s_raw) > 0.0001);
-              prevShiftHz = (typeof shiftHz === 'number') ? shiftHz : NaN;
-              shiftHz = s_raw;
-              lastShiftChangeMs = Date.now();
-              try {
-                const si = document.getElementById('shiftInput');
-                if (si) {
-                //if (si && adoptOnParameterMismatch) {
-                  si.value = shiftHz.toFixed(0);
-                }
-              } catch (e) { /* ignore UI set errors */ }
-              try {
-                if (changed) updateCWMarker();
-              } catch (e) { console.debug('[radio.js] updateCWMarker failed', e); }
-              
-            } else {
-              console.debug('[radio.js] SHIFT parseFloat returned NaN for', args[1]);
-            }
-            return;
-          }
-          // (BFREQ messages ignored for marker placement)
-          // Mode change from server (e.g., "M:usb") - apply without echoing back
-          // M_FORCE: server-forced mode update (UI should always apply)
-          if ((args[0] === 'M' || args[0] === 'M_FORCE') && args.length > 1) {
-            try {
-              const modeVal = (args[1] || '').toLowerCase();
-              console.info('[radio.js] server mode message:', modeVal);
-              const modeEl = document.getElementById('mode');
-              if (modeEl) {
-                // Server mode messages were already gated by the backend window.
-                if (args[0] === 'M' || args[0] === 'M_FORCE') {
-                  // Prevent sending a mode command while we apply the server-driven change
-                  const prevSuppress = suppressProgrammaticUI;
-                  suppressProgrammaticUI = true;
-                  try {
-                    modeEl.value = modeVal;
-                    try { setMode(modeVal, false); } catch (e) { console.warn('Failed to apply server mode', e); }
-                    console.info('[radio.js] applied server mode to UI:', modeVal);
-                  } finally {
-                    suppressProgrammaticUI = prevSuppress;
-                  }
-                  // If a mode message arrives during the reconnect stabilization window and conflicts
-                  // with our stored preferred mode, the server lost our preset (e.g., after a
-                  // stuck-write session clean-up and double-reconnect).  Re-assert our mode
-                  // after a short delay so both UI and server converge back to what the user
-                  // had before the disconnect.  This applies to both M_FORCE and plain M: because
-                  // adoptEnabled() (shiftHz > 1) can cause plain M: updates to overwrite the UI.
-                  if (Date.now() < suppressProgrammaticUpdatesUntil) {
-                    try {
-                      const storedMode = window.localStorage ? localStorage.getItem('preset') : null;
-                      if (storedMode && storedMode !== modeVal) {
-                        console.info('[radio.js] server mode conflicts with stored mode during reconnect window; will re-assert', storedMode, 'in 500ms');
-                        setTimeout(() => {
-                          try {
-                            if (ws && ws.readyState === WebSocket.OPEN) {
-                              try {
-                                const mEl = document.getElementById('mode');
-                                if (mEl) {
-                                  suppressProgrammaticUI = true;
-                                  mEl.value = storedMode;
-                                  setTimeout(() => { suppressProgrammaticUI = false; }, 200);
-                                }
-                              } catch (e) {}
-                              sendControl('mode', 'M:' + storedMode, undefined, true);
-                              console.info('[radio.js] re-asserted stored mode after server conflict:', storedMode);
-                            }
-                          } catch (e) { console.warn('[radio.js] mode re-assertion after server conflict failed', e); }
-                        }, 500);
-                      }
-                    } catch (e) { console.warn('[radio.js] M_FORCE reconnect re-assert check failed', e); }
-                  }
-                } else {
-                  // console.debug('[radio.js] adopt disabled; skipping server mode UI update', modeVal);
-                }
-              } else {
-                console.warn('[radio.js] server mode received but mode element missing');
-              }
-            } catch (e) { console.debug('[radio.js] server mode handler failed', e); }
-          }
-          // Some servers may send a different token for mode/preset; handle 'PRES' or 'PRESET'
-          if (args[0].toLowerCase() === 'preset' && args.length > 1) {
-            try {
-              const modeVal = (args[1] || '').toLowerCase();
-              console.info('[radio.js] server preset message:', modeVal);
-              const modeEl = document.getElementById('mode');
-              if (modeEl) {
-                  if (!adoptEnabled()) {
-                    // console.debug('[radio.js] adopt disabled; skipping server preset UI update', modeVal);
-                  } else {
-                  const prevSuppress = suppressProgrammaticUI;
-                  suppressProgrammaticUI = true;
-                  try { modeEl.value = modeVal; try { setMode(modeVal, false); } catch (e) {} } finally { suppressProgrammaticUI = prevSuppress; }
-                  console.info('[radio.js] applied server preset to UI:', modeVal);
-                }
-              }
-            } catch (e) { console.debug('[radio.js] server preset handler failed', e); }
           }
         } else if(evt.data instanceof ArrayBuffer) {
           var data = evt.data;
@@ -1731,19 +1303,12 @@ function sendFilter2(idx) {
               }
 
 
+              // Skip 4-byte session frequency field in 0x7F header; authoritative
+              // tuned frequency updates arrive via 0x7E RADIO_FREQUENCY TLVs.
+              i = i + 4;
               n = view.getUint32(i);
               i=i+4;
               hz = ntohl(n);
-              if(frequencyHz!=hz) {
-                frequencyHz=hz;
-                update=1;
-              }
-              // Update backendFrequencyHz to reflect the actual backend frequency
-              backendFrequencyHz = hz;
-              //console.log("Backend frequency updated to: " + backendFrequencyHz + " Hz");
-              n = view.getUint32(i);
-              i=i+4;
-              hz = ntohl(n);;
               if(binWidthHz != hz) {
                 binWidthHz = hz;
                 update = 1;
@@ -1790,11 +1355,6 @@ function sendFilter2(idx) {
               if (!spectrum._leftDragging) {
                 spectrum.setCenterHz(centerHz);
               }
-              if (adoptEnabled()) {
-                spectrum.setFrequency(frequencyHz);
-              } else {
-                // console.debug('[radio.js] adopt disabled; skipping server-driven tuned frequency marker update');
-              }
               updateCWMarker();
               spectrum.setSpanHz(binWidthHz * binCount);
               spectrum.bins = binCount;
@@ -1825,23 +1385,6 @@ function sendFilter2(idx) {
                     } catch (e) { /* ignore UI set errors */ }
                 }
               } catch (e) { console.warn('Failed to update zoom control bounds', e); }
-              //console.log("Zoom level=",z_level);
-              try {
-                const freqEl = document.getElementById("freq");
-                if (freqEl) {
-                  // console.debug('[radio.js] spectrum update -> frequencyHz (Hz)=', frequencyHz);
-                  backendFrequencyHz = frequencyHz;
-                  if (!adoptEnabled()) {
-                    // console.debug('[radio.js] adopt disabled; skipping spectrum-driven freq UI write');
-                  } else if (Date.now() < suppressProgrammaticUpdatesUntil) {
-                    // console.debug('[radio.js] spectrum update skipped UI write until stabilization window expires');
-                  } else {
-                    suppressProgrammaticUI = true;
-                    freqEl.value = (frequencyHz / 1000.0).toFixed(3);
-                    setTimeout(() => { suppressProgrammaticUI = false; }, 200);
-                  }
-                }
-              } catch (e) { console.debug('[radio.js] spectrum update failed to set freq UI', e); }
               saveSettings();
               // Show bandwidth popup for the newly-applied zoom level (server-driven)
               try {
@@ -1873,9 +1416,13 @@ function sendFilter2(idx) {
             update_stats();
             break;
             case 0x7E: // Channel Data
-              while(i<data.byteLength) {
-                var v=view.getInt8(i++);
-                var l=view.getInt8(i++);
+              let statusPreset = null;
+              let statusFreqHz = null;
+              let statusShiftHz = null;
+              while(i + 2 <= data.byteLength) {
+                var v = view.getUint8(i++);
+                var l = view.getUint8(i++);
+                if (i + l > data.byteLength) break;
                 switch(v) {
                 case 4: // DESCRIPTION
                   dataBuffer = evt.data.slice(i,i+l);
@@ -1892,6 +1439,26 @@ function sendFilter2(idx) {
                   }
                   document.title = page_title;
                   i=i+l;
+                  break;
+                case 33: // RADIO_FREQUENCY (big-endian IEEE-754 double, Hz)
+                  {
+                    const f_raw = decodeTlvDouble(view, i, l);
+                    if (Number.isFinite(f_raw)) statusFreqHz = Math.round(f_raw);
+                  }
+                  i += l;
+                  break;
+                case 36: // SHIFT_FREQUENCY (big-endian IEEE-754 double, Hz)
+                  {
+                    const s_raw = decodeTlvDouble(view, i, l);
+                    if (Number.isFinite(s_raw)) statusShiftHz = s_raw;
+                  }
+                  i += l;
+                  break;
+                case 85: // PRESET (UTF-8 string)
+                  if (l > 0) {
+                    statusPreset = new TextDecoder("utf-8").decode(new Uint8Array(evt.data.slice(i, i + l))).toLowerCase();
+                  }
+                  i += l;
                   break;
                 case 39: // LOW_EDGE
                     dataBuffer = evt.data.slice(i,i+l);
@@ -2031,6 +1598,37 @@ function sendFilter2(idx) {
                     break;
                 }
               }
+              // Apply authoritative mode -> shift -> frequency in order so
+              // updateCWMarker() sees a consistent triple from the same packet.
+              if (statusPreset !== null) {
+                try {
+                  const modeEl = document.getElementById('mode');
+                  if (modeEl && (modeEl.value || '').toLowerCase() !== statusPreset) {
+                    applyModeUI(statusPreset);
+                  }
+                } catch (e) { console.debug('[radio.js] 0x7E PRESET apply failed', e); }
+              }
+              if (statusShiftHz !== null) {
+                const shiftChanged = !backendShiftSeen || Math.abs(shiftHz - statusShiftHz) > 0.0001;
+                shiftHz = statusShiftHz;
+                backendShiftSeen = true;
+                if (shiftChanged) {
+                  try {
+                    const si = document.getElementById('shiftInput');
+                    if (si && document.activeElement !== si) si.value = shiftHz.toFixed(0);
+                  } catch (e) {}
+                  try { updateCWMarker(); } catch (e) {}
+                }
+              }
+              if (statusFreqHz !== null) {
+                const freqChanged = !backendFreqSeen || backendFrequencyHz !== statusFreqHz;
+                backendFrequencyHz = statusFreqHz;
+                frequencyHz = statusFreqHz;
+                backendFreqSeen = true;
+                if (freqChanged) {
+                  applyFrequencyFromServer(statusFreqHz);
+                }
+              }
               // Update status display from status packet (runs even when spectrum is paused)
               try { update_stats(); } catch (e) {}
               try { ensurePcmPlayer(); } catch (e) {}
@@ -2048,32 +1646,8 @@ function sendFilter2(idx) {
                 console.warn('Failed to apply filter edges:', e);
               }
               try {
-                // record ack
+                // record ack for optional CW debug overlay
                 try { cwDebug.lastAck = { low: filter_low, high: filter_high, time: Date.now() }; updateCWDebugOverlay(); } catch (e) {}
-                // If we expected a different ack, attempt an immediate resend (bounded retries)
-                if (expectedFilterAck) {
-                  const expLow = Number(expectedFilterAck.low);
-                  const expHigh = Number(expectedFilterAck.high);
-                  if (expLow !== Number(filter_low) || expHigh !== Number(filter_high)) {
-                        if (expectedFilterAck.retries < EXPECTED_ACK_MAX_RETRIES) {
-                      expectedFilterAck.retries++;
-                      //console.log('[on_ws_message] ACK mismatch; resending expected edges', expectedFilterAck.low, expectedFilterAck.high, 'retry=', expectedFilterAck.retries);
-                        if (ws && ws.readyState === WebSocket.OPEN) {
-                        sendControl('edges', 'e:' + Math.round(expectedFilterAck.low).toString() + ':' + Math.round(expectedFilterAck.high).toString());
-                        cwDebug.lastSent = { low: expectedFilterAck.low, high: expectedFilterAck.high, time: Date.now() };
-                        updateCWDebugOverlay();
-                      }
-                    } else {
-                      // give up after max retries
-                      expectedFilterAck = null;
-                      updateCWDebugOverlay();
-                    }
-                  } else {
-                    // ack matches expected, clear
-                    expectedFilterAck = null;
-                    updateCWDebugOverlay();
-                  }
-                }
               } catch (e) {}
               break;
             // S16BE PCM audio types from the PT table:
@@ -2443,8 +2017,8 @@ function sendFilter2(idx) {
             try { document.getElementById('cursor').checked = spectrum.cursor_active; } catch (e) {}
             try { document.getElementById('pause').textContent = (spectrum.paused ? "Spectrum Run" : "Spectrum Pause"); } catch (e) {}
             try { document.getElementById('max_hold').textContent = (spectrum.maxHold ? "Turn hold off" : "Turn hold on"); } catch (e) {}
-            try { const sb = document.getElementById('sendShiftButton'); if (sb) sb.addEventListener('click', () => sendShift(true), false); } catch (e) {}
-            try { const si = document.getElementById('shiftInput'); if (si) si.addEventListener('keypress', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); sendShift(true); } }); } catch (e) {}
+            try { const sb = document.getElementById('sendShiftButton'); if (sb) sb.addEventListener('click', () => sendShift(), false); } catch (e) {}
+            try { const si = document.getElementById('shiftInput'); if (si) si.addEventListener('keypress', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); sendShift(); } }); } catch (e) {}
             try {
               const pEl = document.getElementById('panner_control');
               if (pEl && !pEl.dataset.pannerBound) {
@@ -2598,12 +2172,10 @@ function sendFilter2(idx) {
             return;
         }
         document.getElementById("freq").value = (value / 1000.0).toFixed(3);
-      // user-initiated freq change: block incoming programmatic updates briefly
-      if (!suppressProgrammaticUI) blockProgrammaticUpdates(600);
       // Suppress remote-driven redraws for a short window so our immediate
       // local redraw isn't overwritten by incoming data — only when KFC is enabled.
       try { if (typeof window.keepFreqCentered !== 'undefined' && window.keepFreqCentered) { if (typeof spectrum !== 'undefined') spectrum._suppressRemoteDrawUntil = Date.now() + (Number.isFinite(window.remoteDrawSuppressMs) ? window.remoteDrawSuppressMs : 300); } } catch (e) {}
-      sendControl('freq', "F:" + (value / 1000.0).toFixed(3), undefined, true);
+      sendControl('freq', "F:" + (value / 1000.0).toFixed(3));
       // Update local frequency first so overlays draw at the new tuned position
       spectrum.setFrequency(value);
       try {
@@ -2647,11 +2219,10 @@ function sendFilter2(idx) {
             return;
         }
         document.getElementById("freq").value = (value / 1000.0).toFixed(3);
-      if (!suppressProgrammaticUI) blockProgrammaticUpdates(600);
       // Suppress remote-driven redraws for a short window so our immediate
       // local redraw isn't overwritten by incoming data — only when KFC is enabled.
       try { if (typeof window.keepFreqCentered !== 'undefined' && window.keepFreqCentered) { if (typeof spectrum !== 'undefined') spectrum._suppressRemoteDrawUntil = Date.now() + (Number.isFinite(window.remoteDrawSuppressMs) ? window.remoteDrawSuppressMs : 300); } } catch (e) {}
-      sendControl('freq', "F:" + (value / 1000.0).toFixed(3), undefined, true);
+      sendControl('freq', "F:" + (value / 1000.0).toFixed(3));
       // Update local frequency first so overlays draw at the new tuned position
       spectrum.setFrequency(value);
       try {
@@ -2973,8 +2544,7 @@ function sendFilter2(idx) {
             asCount = 3; // set the autoscale counter to 17 between 100 kHz and 3 MHz
         }
         //console.log("setFrequencyW() f= ",f," waitToAutoscale=",waitToAutoscale,"freq diff = ",frequencyDifference, " asCount= ",asCount);
-        if (!suppressProgrammaticUI) blockProgrammaticUpdates(600);
-        sendControl('freq', "F:" + (f / 1000.0).toFixed(3), 50);
+        sendControl('freq', "F:" + (f / 1000.0).toFixed(3));
         // Update the local tuned frequency first so overlays render correctly
         spectrum.setFrequency(f);
         // If this was a user left-click and KFC is enabled, send a zoom-center
@@ -3032,11 +2602,8 @@ function sendFilter2(idx) {
       updateCWMarker();
       spectrum.checkFrequencyAndClearOverlays(f);
       setModeBasedOnFrequencyIfAllowed(freq);
-      // block programmatic updates briefly so incoming status updates don't
-      // collide with the new requested frequency
-      if (!suppressProgrammaticUI) blockProgrammaticUpdates(600);
       // Stagger frequency send slightly after any preceding paired send (mode)
-      setTimeout(() => { sendControl('freq', "F:" + (freq / 1000.0).toFixed(3), 50); }, COMMAND_SEND_SPACING_MS);
+      setTimeout(() => { sendControl('freq', "F:" + (freq / 1000.0).toFixed(3)); }, COMMAND_SEND_SPACING_MS);
       autoAutoscale(0, true);  // wait for autoscale
       saveSettings();
     }
@@ -3063,94 +2630,63 @@ function sendFilter2(idx) {
       }
     }
 
-    function setMode(selected_mode, forceSend = false) {
+    // Apply authoritative backend frequency to the UI without sending any
+    // control commands back to the server. Skips overwriting #freq while the
+    // user is actively typing in the box.
+    function applyFrequencyFromServer(hz) {
+      try {
+        const freqEl = document.getElementById('freq');
+        if (freqEl && !(document.activeElement === freqEl && userTypedFreq)) {
+          freqEl.value = (hz / 1000.0).toFixed(3);
+        }
+        if (typeof spectrum !== 'undefined' && spectrum) {
+          spectrum.setFrequency(hz);
+          updateCWMarker();
+          try {
+            if (typeof spectrum.drawSpectrumWaterfall === 'function') {
+              if (spectrum.bin_copy && spectrum.bin_copy.length) spectrum.drawSpectrumWaterfall(spectrum.bin_copy, false);
+              else if (spectrum.binsAverage && spectrum.binsAverage.length) spectrum.drawSpectrumWaterfall(spectrum.binsAverage, false);
+            }
+          } catch (e) {}
+          try { spectrum.checkFrequencyAndClearOverlays(hz); } catch (e) {}
+        }
+      } catch (e) { console.debug('[radio.js] applyFrequencyFromServer failed', e); }
+    }
+
+    // Apply authoritative backend mode to the UI only — never sends mode,
+    // sample rate, or filter edge commands back to the server.
+    function applyModeUI(selected_mode) {
+      const modeEl = document.getElementById('mode');
+      const sel = (selected_mode || '').toLowerCase();
+      if (quickBWActive && sel !== 'usb' && sel !== 'lsb') {
+        quickBWActive = false;
+        quickBWPrevEdges = null;
+      }
+      if (modeEl) modeEl.value = selected_mode;
+      try { ensurePcmPlayer(); } catch (e) {}
+      saveSettings();
+      setFilterEdgesForMode(selected_mode);
+      suppressEdgeAutoSend = false;
+      try { updateQuickBWButtonState(); } catch (e) {}
+      try { updateCWMarker(); } catch (e) {}
+    }
+
+    // User-initiated mode change: send M:<mode> to backend and update UI/sample-rate defaults.
+    function setMode(selected_mode) {
       // If QuickBW is active and the change is driven by frequency-based switching,
       // deactivate QuickBW and drop any saved edges so they won't be restored later.
       if (quickBWActive && switchModesByFrequency) {
         quickBWActive = false;
         quickBWPrevEdges = null;
-        // inhibit any auto-sends while applying mode defaults
         suppressEdgeAutoSend = true;
         try { updateQuickBWButtonState(); } catch (e) {}
       }
 
-      const modeEl = document.getElementById('mode');
-      const prevMode = modeEl ? (modeEl.value || '').toLowerCase() : '';
-      if (modeEl) modeEl.value = selected_mode;
-      if (forceSend || !suppressProgrammaticUI) {
-        blockProgrammaticUpdates(600);
-        // Pass `forceSend` as 4th argument to allow bypassing the programmatic
-        // UI guard inside sendControl when explicitly requested (e.g., recall).
-        sendControl('mode', "M:" + selected_mode, 100, !!forceSend);
-        const sel = (selected_mode || '').toLowerCase();
-        const wasCW = (prevMode === 'cwu' || prevMode === 'cwl');
-        const willBeCW = (sel === 'cwu' || sel === 'cwl');
-        try {
-          // Entering CW from non-CW: remember the original un-shifted frequency
-          if (!wasCW && willBeCW) {
-            try {
-              const freqEl = document.getElementById('freq');
-              let base = NaN;
-              if (freqEl) {
-                const v = parseFloat(freqEl.value);
-                if (Number.isFinite(v)) base = v * 1000.0;
-              }
-              if (!Number.isFinite(base)) {
-                base = (backendFrequencyHz && Number.isFinite(backendFrequencyHz) && backendFrequencyHz !== 0) ? backendFrequencyHz : frequencyHz;
-              }
-              originalNonCWFreqHz = base;
-              if (CW_DEBUG_OVERLAY) console.debug('[radio.js] remembered original non-CW freq', originalNonCWFreqHz);
-            } catch (e) { /* ignore */ }
-          }
-          // Leaving CW to non-CW: clear remembered base frequency
-          if (wasCW && !willBeCW) {
-            originalNonCWFreqHz = NaN;
-            // Mark pending CW->non-CW so paired sends adjust shift removal
-            modeChangeFrom = prevMode;
-            modeChangePending = true;
-            setTimeout(function(){ modeChangePending = false; modeChangeFrom = null; }, MODE_CHANGE_PENDING_MS);
-          }
-          // Switching between CWU <-> CWL: compute and send the correct
-          // frequency relative to the original non-CW frequency.
-          if (wasCW && willBeCW && (prevMode !== sel)) {
-            const baseHz = Number.isFinite(originalNonCWFreqHz) ? originalNonCWFreqHz : ((backendFrequencyHz && Number.isFinite(backendFrequencyHz) && backendFrequencyHz !== 0) ? backendFrequencyHz : frequencyHz);
-            const targetHz = baseHz + (sel === 'cwu' ? shiftHz : -shiftHz);
-            // Send paired frequency immediately after mode change, bypassing the programmatic guard
-            setTimeout(() => { try { sendControl('freq', "F:" + (targetHz / 1000.0).toFixed(3), 50, true); } catch (e) { console.debug('paired CW mode->freq send failed', e); } }, COMMAND_SEND_SPACING_MS);
-            // Update UI immediately so user sees the target
-            try {
-              const freqEl = document.getElementById('freq');
-              if (freqEl) {
-                suppressProgrammaticUI = true;
-                freqEl.value = (targetHz / 1000.0).toFixed(3);
-                setTimeout(() => { suppressProgrammaticUI = false; }, 200);
-              }
-              spectrum.setFrequency(Math.round(targetHz));
-              updateCWMarker();
-            } catch (e) { console.debug('update UI for CW->CW failed', e); }
-          }
-        } catch (e) { /* ignore */ }
-        // After sending mode, also send the client's displayed frequency so
-        // the backend can apply mode-specific behavior immediately. Skip when
-        // we've already scheduled a CW<->CW paired send above.
-        // Post-mode delayed frequency resend removed — only send mode here.
-      } else {
-        console.debug('[radio.js] setMode suppressed send; forceSend=', forceSend, 'suppressProgrammaticUI=', suppressProgrammaticUI);
-      }
-      
-        // Reconfigure PCM playback from backend metadata when PCM is selected.
-        try { ensurePcmPlayer(); } catch (e) {}
-      saveSettings();
-  // Update filter edge inputs to sensible defaults for this mode
-  setFilterEdgesForMode(selected_mode);
-  // restore auto-send allowance (setFilterEdgesForMode already manages this flag,
-  // but ensure it's false here in case we inhibited it above)
-  suppressEdgeAutoSend = false;
-  // Update QuickBW button state when mode changes programmatically
-  try { updateQuickBWButtonState(); } catch (e) {}
-  // Follow the demodulator mode with the appropriate audio sample rate
-  try { applySampleRateForMode(selected_mode); } catch (e) {}
-  }
+      sendControl('mode', "M:" + selected_mode);
+      applyModeUI(selected_mode);
+      // Follow the demodulator mode with the appropriate audio sample rate
+      try { applySampleRateForMode(selected_mode); } catch (e) {}
+    }
 
     function selectMode(mode) {
       try { setMode(mode); } catch (e) {}
@@ -5332,9 +4868,9 @@ window.addEventListener('DOMContentLoaded', function() {
                 // to bypass programmatic UI suppression.
                 if (m.mode) {
                   document.getElementById('mode').value = m.mode;
-                  try { setMode(m.mode, true); } catch (e) { console.warn('setMode recall failed', e); }
+                  try { setMode(m.mode); } catch (e) { console.warn('setMode recall failed', e); }
                 }
-                // Apply frequency in UI and to spectrum, then force-send to backend
+                // Apply frequency in UI and to spectrum, then send to backend
                 try {
                   const freqEl = document.getElementById('freq');
                   const fHz = Number(m.freq);
@@ -5347,13 +4883,9 @@ window.addEventListener('DOMContentLoaded', function() {
                     updateCWMarker();
                     spectrum.checkFrequencyAndClearOverlays(Math.round(fVal));
                   }
-                  // Briefly block incoming programmatic updates, then force-send freq
-                  blockProgrammaticUpdates(600);
                   try {
-                    // Force-send the recalled frequency to the backend, bypassing
-                    // the programmatic UI guard so recalls always reach the server.
                     if (typeof sendControl === 'function') {
-                      sendControl('freq', 'F:' + (Math.round(fVal) / 1000.0).toFixed(3), undefined, true);
+                      sendControl('freq', 'F:' + (Math.round(fVal) / 1000.0).toFixed(3));
                     } else if (ws && ws.readyState === WebSocket.OPEN) {
                       ws.send('F:' + (Math.round(fVal) / 1000.0).toFixed(3));
                     }
