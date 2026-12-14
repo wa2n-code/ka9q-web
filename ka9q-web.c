@@ -52,7 +52,7 @@
 #include "config.h"
 
 /* Maximum number of concurrent websocket client sessions. Set conservatively. */
-#define MAX_SESSIONS 5
+#define MAX_SESSIONS 3
 
 /* Default lifetime (seconds) to request for created/active channels.
   Radiod will remove channels when this timer expires if no further
