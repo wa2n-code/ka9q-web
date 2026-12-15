@@ -1,0 +1,23 @@
+# systemd socket unit for ka9q-web (per-connection socket activation)
+#
+# Each incoming WebSocket connection from nginx on 127.0.0.1:8082 spawns an
+# isolated ka9q-web@.service worker instance with the accepted client socket
+# passed on fd 0 (STDIN_FILENO).
+#
+# Install:
+#   sudo cp ka9q-web.socket ka9q-web@.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now ka9q-web.socket
+
+[Unit]
+Description=ka9q-web WebSocket activation socket
+
+[Socket]
+ListenStream=127.0.0.1:8082
+Accept=yes
+MaxConnections=5
+NoDelay=true
+KeepAlive=true
+
+[Install]
+WantedBy=sockets.target

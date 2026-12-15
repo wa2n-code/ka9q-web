@@ -1,0 +1,24 @@
+# systemd template service for ka9q-web (one isolated process per WebSocket client)
+#
+# Activated by ka9q-web.socket (Accept=yes). StandardInput=socket hands the
+# accepted client TCP socket directly to ka9q-web on fd 0, while stdout/stderr
+# go to the systemd journal.
+#
+# Adjust the -m <multicast-status-address> argument to match your radiod instance.
+
+[Unit]
+Description=ka9q-web single-session WebSocket worker (%i)
+After=network-online.target
+
+[Service]
+Type=simple
+User=radio
+Group=radio
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+AmbientCapabilities=CAP_SYS_NICE
+ReadWritePaths=/etc/fftw /var/lib/ka9q-radio
+UMask=002
+ExecStart=/usr/local/sbin/ka9q-web -m hf-kfs-omni-status.local
+TimeoutStopSec=5

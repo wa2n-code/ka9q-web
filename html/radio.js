@@ -1965,7 +1965,7 @@ function sendFilter2(idx) {
                   if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) return;
                   isAttemptingConnect = true;
                   setPopupRetryingNow();
-                  ws = new WebSocket((window.location.protocol == 'https:' ? 'wss://' : 'ws://') + window.location.host);
+                  ws = new WebSocket((window.location.protocol == 'https:' ? 'wss://' : 'ws://') + window.location.host + '/ws');
                   ws.onmessage = on_ws_message;
                   ws.onopen = function(evt) {
                     reconnectDelayMs = 1000;

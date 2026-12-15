@@ -1,130 +1,281 @@
 # ka9q-web
 
-A web interface for ka9q-radio by John Melton G0ORX
+A browser-based SDR front end for [`ka9q-radio`](https://github.com/ka9q/ka9q-radio), originally created by John Melton (G0ORX) and updated for single-session per-client isolation behind `nginx` and `systemd` socket activation.
 
+## How It Works (v2.91+)
 
-## How to build ka9q-web
+- **`nginx`** serves the static web application (`radio.html`, `radio.js`, CSS, `version.json`), handles optional IP blacklisting, and reverse-proxies WebSocket connections (`/ws`) to `127.0.0.1:8082`.
+- **`systemd` socket activation (`ka9q-web.socket` + `ka9q-web@.service`)** listens on `127.0.0.1:8082` (`Accept=yes`) and spawns one isolated `ka9q-web` process per connected browser client, enforcing the concurrent client limit (`MaxConnections=5` by default).
+- **`ka9q-web`** speaks RFC 6455 WebSockets directly (`ws.c` / `ws.h`) and streams audio and spectrum data from `radiod` over multicast RTP/UDP. Each client has its own process, SSRCs, and failure domain — when a browser disconnects, the worker exits and the OS reclaims all resources.
+- **No `libonion` dependency:** As of v2.91, `libonion`, `libgnutls`, and `libgcrypto` are **no longer required**.
 
-### 1 - Build and install ka9q-radio
+For deeper internals (synchronization model, `COMMAND_TAG` barriers, threading), see [ARCHITECTURE.md](ARCHITECTURE.md).
 
-- `git clone https://github.com/ka9q/ka9q-radio.git`
-- detailed instructions are here: https://github.com/ka9q/ka9q-radio/blob/main/docs/INSTALL.md
+---
 
+## 1. Prerequisites & Required Packages
 
-### 2 - Install the prerequisites for the Onion framework: GnuTLS and libgcrypto
+### A. Build and install `ka9q-radio`
 
-The Onion framework requires GnuTLS and libgcrypto to compute the SHA1 checksum required by WebSockets.
-They can be installed as follows:
+`ka9q-web` connects to a running `radiod` instance from `ka9q-radio`. Install and verify `ka9q-radio` first:
 
-- on Ubuntu 22.04 (Jammy Jellyfish) and Ubuntu 24.04 (Noble Numbat):
-```
-sudo apt install libgnutls28-dev libgcrypt20-dev
-```
+- Repository: https://github.com/ka9q/ka9q-radio
+- Detailed install guide: https://github.com/ka9q/ka9q-radio/blob/main/docs/INSTALL.md
 
-- on Debian Stable (12, bookworm)  and similar Linux distributions:
-```
-sudo apt install libgnutls28-dev libgcrypt-dev
-```
+### B. Install build tools, libraries, and `nginx`
 
-- on RedHat, CentOS, Fedora and similar Linux distributions:
-```
-sudo dnf install gnutls-devel libgcrypt-devel
-```
+Only a C compiler, `libbsd`, `git`, and `nginx` are needed.
 
+- **Debian, Ubuntu, and Linux Mint:**
+  ```bash
+  sudo apt update
+  sudo apt install build-essential libbsd-dev git nginx
+  ```
 
-### 3 - Build and install the Onion framework
+- **Fedora, RHEL, CentOS, and Rocky/AlmaLinux:**
+  ```bash
+  sudo dnf install gcc make libbsd-devel git nginx
+  ```
 
-The Orion framework includes a lot of dependencies (like sqlite3, redis, etc) that are not needed just to run ka9q-web. The instructions below build the Onion framework with all the dependencies. See section 3A for instructions to build a lighter version of the Onion framework with only the few necessary dependencies.
+---
 
-```
-git clone https://github.com/ka9q/onion
-cd onion
-mkdir build
-cd build
-cmake ..
-```
+## 2. Build and Install `ka9q-web`
 
-Before going ahead with the next steps, do make sure that the output from 'cmake' contains the line:
-> -- SSL support is compiled in.
-
-If you don't see it, please review the instructions about the prerequisites for the Onion framework in the previous section.
-
-```
+```bash
+cd ~
+git clone https://github.com/wa2n-code/ka9q-webant.git
+cd ka9q-webant
 make
 sudo make install
-sudo ldconfig
 ```
 
-### 3A - Build and install a light version of the Onion framework
+What `make` and `sudo make install` do:
+- `make` compiles `ka9q-web` (linking only `-lbsd -lm -pthread`) and generates `html/version.json` with the current version and git commit count.
+- `sudo make install` installs:
+  - Binary: `/usr/local/sbin/ka9q-web`
+  - Static web assets: `/usr/local/share/ka9q-web/html/` (including `radio.html`, `radio.js`, and `version.json`)
 
-These commands are almost identical to the ones in the section above except that all the unused features of the Onion framework are disabled to limit the number of dependencies and other packages.
-
-```
-git clone https://github.com/davidmoreno/onion
-cd onion
-mkdir build
-cd build
-cmake -DONION_USE_PAM=false -DONION_USE_PNG=false -DONION_USE_JPEG=false -DONION_USE_XML2=false -DONION_USE_SYSTEMD=false -DONION_USE_SQLITE3=false -DONION_USE_REDIS=false -DONION_USE_GC=false -DONION_USE_TESTS=false -DONION_EXAMPLES=false -DONION_USE_BINDINGS_CPP=false ..
-```
-
-Before going ahead with the next steps, do make sure that the output from 'cmake' contains the line:
-> -- SSL support is compiled in.
-
-If you don't see it, please review the instructions about the prerequisites for the Onion framework in the previous section.
-
-```
-make
-sudo make install
-sudo ldconfig
+Optional: if you need the sample RX888 `radiod` configuration installed into `/etc/radio/`:
+```bash
+sudo make install-config
 ```
 
-### 4 - Build and install ka9q-web
-```
- - cd ~
-- `git clone https://github.com/scottnewell/ka9q-web.git`
-- cd ka9q-web
-```
-- edit the first line of `Makefile` to point to the directory where you built ka9q-radio
-- run:
-```
-make
-sudo make install
-sudo make install-config    (it will install rx888-web.conf in /etc/radio)
+> **Side-by-side testing:** If you already have an older `libonion`-based `ka9q-web` installed and want to test v2.91 without overwriting it, run `sudo make install-alt` instead. That installs `/usr/local/sbin/ka9q-web-ws` and `/usr/local/share/ka9q-web-ws/html/`, which pair with `ka9q-web-ws.socket`, `ka9q-web-ws@.service`, and `nginx-ka9q-web-ws.conf` (port `8083`).
+
+---
+
+## 3. Configure `radiod`
+
+Make sure your `radiod` instance is configured and running before configuring `ka9q-web`. For example, using the included RX888 config (`/etc/radio/radiod@rx888-web.conf`):
+
+```ini
+[global]
+hardware = rx888
+status = web.local
+data = web-pcm.local
 ```
 
-## How to run ka9q-web
-
-1. make sure ka9q-radio is running using the configuration rx888-web:
-```
-sudo systemctl start radiod@rx888-web
+Start and verify `radiod`:
+```bash
+sudo systemctl enable --now radiod@rx888-web
 systemctl status radiod@rx888-web
 ```
-Address any problem with radiod before going to the next step
 
-2. start ka9q-web
+Note the `status = ...` multicast address in your `radiod` config (for example `web.local`, `hf.local`, or `hf-kfs-omni-status.local`) — you will pass that address to `ka9q-web` with `-m` in the next step.
+
+---
+
+## 4. Configure `systemd` Socket Activation
+
+Install the socket and per-client template service units:
+
+```bash
+sudo cp ka9q-web.socket ka9q-web@.service /etc/systemd/system/
 ```
-ka9q-web
+
+### Review and edit `/etc/systemd/system/ka9q-web@.service`
+
+Open `/etc/systemd/system/ka9q-web@.service` and set the `-m` argument on `ExecStart=` to match your `radiod` status multicast address (e.g. `web.local` or `hf.local`):
+
+```ini
+[Service]
+Type=simple
+User=radio
+Group=radio
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+AmbientCapabilities=CAP_SYS_NICE
+ReadWritePaths=/etc/fftw /var/lib/ka9q-radio
+UMask=002
+ExecStart=/usr/local/sbin/ka9q-web -m web.local
+TimeoutStopSec=5
 ```
 
-Finally open a browser and connect locally to http://localhost:8081 , or from a remote browser to http://<your computer name/IP>:8081
+### Review `/etc/systemd/system/ka9q-web.socket`
 
-NOTE: to start ka9q-web on a different ka9q-radio control address, the command line option is '-m', for instance:
+By default, `ka9q-web.socket` listens on loopback port `8082` and allows up to **5 simultaneous clients**:
+
+```ini
+[Socket]
+ListenStream=127.0.0.1:8082
+Accept=yes
+MaxConnections=5
+NoDelay=true
+KeepAlive=true
 ```
-ka9q-web -m hf.local
+
+Adjust `MaxConnections=` if you want a different concurrent client limit.
+
+### Enable and start the socket
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now ka9q-web.socket
+systemctl status ka9q-web.socket
 ```
 
-3. Optional feature - new Modes
+---
 
-ka9q-web now includes the ability to change parameters for a demodulation mode including different high and low filter settings, among several others. New "modes" can be created via editble text in the file presets.conf located in the /usr/local/share/ka9q-radio directory. This presets.conf file is originally created when installing ka9q-radio and it includes several predefined presets that are identified by a heading tag in square brackets such as [usb], [lsb], [am], [fm] etc. 
+## 5. Configure `nginx`
 
-ka9q-web has five additional modes that can be employed via the drop-down mode selector. Each mode must have a matching tag in the presets.conf file. The new modes are [wusb], [wlsb], [user1], [user2], and [user3]. None of these modes will work if the matching preset tag is not defined in presets.conf, but no harm will come if you select them.
+Install the provided `nginx` site configuration:
 
-The easiest way to create a new mode configuration is to edit the presets.conf file and copy / paste an existing mode, then change the ID tag and whatever parameter you want changed below the new ID tag. As an example, here is a preset that matches the "WUSB" mode that widens the high-side filter edge to 3,500 Hz:
+```bash
+sudo cp nginx-ka9q-web.conf /etc/nginx/sites-available/ka9q-web
+sudo ln -sf /etc/nginx/sites-available/ka9q-web /etc/nginx/sites-enabled/ka9q-web
 ```
+
+*(On Fedora/RHEL systems that use `/etc/nginx/conf.d/` instead of `sites-available`/`sites-enabled`, copy `nginx-ka9q-web.conf` to `/etc/nginx/conf.d/ka9q-web.conf`.)*
+
+### Check port 80 conflict (if applicable)
+
+By default, Debian/Ubuntu/Mint installs `/etc/nginx/sites-enabled/default`, which listens on port `80`. If another web server already uses port `80` (or you only want `nginx` serving `ka9q-web` on port `8081`), disable the default site:
+
+```bash
+sudo rm -f /etc/nginx/sites-enabled/default
+```
+
+### Test and start `nginx`
+
+```bash
+sudo nginx -t
+sudo systemctl enable --now nginx
+```
+
+If `nginx` was already running, reload it cleanly instead:
+```bash
+sudo systemctl reload nginx
+```
+
+---
+
+## 6. Optional: IP Blacklist (via `nginx`)
+
+`nginx-ka9q-web.conf` includes a wildcard directive:
+
+```nginx
+include /etc/nginx/ka9q-web-blacklist*.conf;
+```
+
+- **Fresh installs require no blacklist file:** `nginx` starts cleanly with nothing blocked when no matching file exists.
+- **To block IP addresses or CIDR ranges**, create `/etc/nginx/ka9q-web-blacklist.conf` with standard `nginx` `deny` rules:
+
+  ```nginx
+  # Single IPv4 address
+  deny 192.0.2.45;
+
+  # IPv4 CIDR block
+  deny 203.0.113.0/24;
+
+  # Single IPv6 address
+  deny 2001:db8::1;
+
+  # IPv6 CIDR block
+  deny 2001:db8:abcd::/48;
+  ```
+
+- **Apply changes live** (zero downtime; does not disconnect active listeners):
+  ```bash
+  sudo nginx -t && sudo systemctl reload nginx
+  ```
+
+Blocked clients receive `403 Forbidden` directly from `nginx` before any static files are served or any `ka9q-web` worker process is spawned.
+
+> **Upgrading from an older `/etc/radio/web-blacklist` file?** You can convert it once with:
+> ```bash
+> awk '/^[[:space:]]*($|#)/ { print; next } { print "deny " $1 ";" }' /etc/radio/web-blacklist | sudo tee /etc/nginx/ka9q-web-blacklist.conf >/dev/null
+> sudo nginx -t && sudo systemctl reload nginx
+> ```
+
+---
+
+## 7. Using and Monitoring `ka9q-web`
+
+### Open in a web browser
+
+- **Locally on the host:** `http://localhost:8081/`
+- **From another computer on your LAN:** `http://<hostname>.local:8081/` or `http://<host-ip>:8081/`
+
+The current version and build index appear at the bottom of the page (`Current: 2.91 (...)`).
+
+### View live worker logs and active sessions
+
+```bash
+# Stream logs from the socket and all per-client workers
+sudo journalctl -f -u ka9q-web.socket -u 'ka9q-web@*'
+
+# List currently connected client worker processes
+systemctl list-units 'ka9q-web@*'
+```
+
+### Standalone CLI debug mode (without `systemd`)
+
+When run directly from a terminal (stdin is not a connected socket), `ka9q-web` listens on `127.0.0.1:8082` (configurable via `-b` / `-p`) and forks one isolated worker per WebSocket client (`-c` sets the max concurrent clients, default `5`). Stop `ka9q-web.socket` first if running on the same port:
+
+```bash
+sudo systemctl stop ka9q-web.socket
+KA9Q_DEBUGTAG=1 ka9q-web -m web.local -p 8082 -v
+```
+
+#### Command-line options
+
+| Option | Description |
+| --- | --- |
+| `-m <addr>` | `radiod` multicast status address (default: `hf.local`, e.g. `web.local`) |
+| `-D <addr>` | Override audio data multicast destination (default: derived as `<base>-pcm.local`) |
+| `-n <desc>` | Override receiver description shown in the page heading |
+| `-r` | Request realtime scheduling priority |
+| `-T <sec>` | Timeout in seconds when connecting to `radiod` multicast (default: `0` = retry) |
+| `-v` | Verbose logging to `stderr` / journal |
+| `-p <port>` | Standalone debug mode listen port (default: `8082`) |
+| `-b <addr>` | Standalone debug mode bind address (default: `127.0.0.1`) |
+| `-c <max>` | Standalone debug mode max concurrent clients (default: `5`) |
+
+#### Optional debug environment variables
+
+Set to `1` in the shell (or via `Environment=` in `ka9q-web@.service`):
+- `KA9Q_DEBUGTAG=1` — log `COMMAND_TAG` barriers and state-mirroring updates
+- `KA9Q_DEBUGMODE=1` — log demodulator preset/mode transitions
+- `KA9Q_DEBUGSSRC=1` — log session SSRC allocation and teardown
+- `KA9Q_DEBUGSEND=1` — log WebSocket outbound frame diagnostics
+- `KA9Q_DEBUG_WSPING=1` — log WebSocket keepalive pings
+
+---
+
+## 8. Optional Feature — Custom Modes (`presets.conf`)
+
+`ka9q-web` supports changing demodulator parameters (including high/low filter edges) and includes five extra mode slots in the mode drop-down menu: `[wusb]`, `[wlsb]`, `[user1]`, `[user2]`, and `[user3]`.
+
+These modes are defined in `ka9q-radio`'s `/usr/local/share/ka9q-radio/presets.conf` (which also defines standard presets like `[usb]`, `[lsb]`, `[am]`, `[fm]`). If a custom preset tag is not defined in `presets.conf`, selecting it in the UI is harmlessly ignored.
+
+To add a custom mode, copy an existing preset in `/usr/local/share/ka9q-radio/presets.conf`, change the lowercase section tag in square brackets, and adjust the desired parameters. For example, a wider USB preset (`WUSB` in the UI, `[wusb]` in `presets.conf`):
+
+```ini
 [wusb]
 demod = linear
 samprate = 12k
-low =  +50.0
+low = +50.0
 high = +3.5k
 pll = no
 square = no
@@ -135,13 +286,19 @@ conj = no
 hang-time = 1.1
 recovery-rate = 20
 ```
-The line above that is different from the original [usb] mode is high = +3.5k, which has been changed from high = +3k.  Note that the new mode's ID tag in presets.conf must be written in lower case but match the upper case characters shown in the ka9q-web mode drop down selector button list. Also be aware that while the sample rate can be changed in presets.conf, which may modify ka9q-radio's behavior, the sample rate in ka9q-web is either 24k for fm or 12k for all other modes including I/Q. I/Q is a special case where the number of channels that will be saved to disk when using the record function is upped from 1 to 2 to write both I and Q audio streams to disk.
+
+Notes:
+- Preset section tags in `presets.conf` must be **lowercase** (`[wusb]`, `[user1]`, etc.), matching the uppercase labels in the `ka9q-web` mode drop-down.
+- `ka9q-web` uses a default audio sample rate of 24 kHz for `FM` and 12 kHz for other modes (unless overridden via the Audio Sample Rate control). Selecting `IQ` switches recording to 2-channel stereo I/Q WAV output.
+
+---
 
 ## References
 
-- [John Melton G0ORX fork of ka9q-radio](https://github.com/g0orx/ka9q-radio)
-- [Phil Karn KA9Q ka9q-radio](https://github.com/ka9q/ka9q-radio)
+- [ka9q-radio by Phil Karn, KA9Q](https://github.com/ka9q/ka9q-radio)
+- [Original ka9q-web by John Melton, G0ORX](https://github.com/g0orx/ka9q-radio)
+- [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## Copyright
 
-(C) 2023-2025 John Melton G0ORX - Licensed under the GNU GPL V3 (see [LICENSE](LICENSE))
+(C) 2023–2026 John Melton G0ORX and contributors — Licensed under the GNU GPL v3 (see [LICENSE](LICENSE)).

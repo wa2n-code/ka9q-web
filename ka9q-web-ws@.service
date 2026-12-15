@@ -1,0 +1,25 @@
+# Parallel systemd template service for ka9q-web-ws (one isolated process per client)
+#
+# Activated by ka9q-web-ws.socket (Accept=yes).
+# Defaults to STATUS=web.local (matching radiod@rx888-web / s2.sh); optionally
+# override STATUS or debug flags in /etc/radio/ka9q-web-ws.conf.
+
+[Unit]
+Description=ka9q-web-ws single-session WebSocket worker (%i)
+After=network-online.target
+
+[Service]
+Type=simple
+User=radio
+Group=radio
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+AmbientCapabilities=CAP_SYS_NICE
+ReadWritePaths=/etc/fftw /var/lib/ka9q-radio
+UMask=002
+Environment=STATUS=web.local
+Environment=KA9Q_DEBUGTAG=1
+EnvironmentFile=-/etc/radio/ka9q-web-ws.conf
+ExecStart=/usr/local/sbin/ka9q-web-ws -m $STATUS
+TimeoutStopSec=5

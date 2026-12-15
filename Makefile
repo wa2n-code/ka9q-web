@@ -20,10 +20,15 @@ CPPFLAGS=$(INCLUDES) -DRESOURCES_BASE_DIR=$(RESOURCES_BASE_DIR) -DPKGDATADIR=\"$
 
 KA9Q_RADIO_OBJS=$(KA9QOBJS)
 
-all: ka9q-web
+WEBSERVER_VERSION := $(shell sed -n 's/^const char \*webserver_version = "\([^"]*\)";/\1/p' ka9q-web.c | head -n 1)
 
-ka9q-web: ka9q-web.o $(KA9Q_RADIO_OBJS)
-	$(CC) -o $@ $^ -lonion -lbsd -lm -ldl
+all: ka9q-web html/version.json
+
+ka9q-web: ka9q-web.o ws.o $(KA9Q_RADIO_OBJS)
+	$(CC) -pthread -o $@ $^ -lbsd -lm
+
+html/version.json: ka9q-web.c Makefile
+	@printf '{"Version":"%s (%s)"}\n' '$(WEBSERVER_VERSION)' '$(GIT_COMMIT_INDEX)' > $@
 
 # Generate config paths header (copied from ka9q-web1 Makefile)
 esc = sed 's/\\/\\\\/g; s/"/\\"/g'
@@ -47,14 +52,21 @@ config_paths.h: Makefile
 %.o: %.c config_paths.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
-install: ka9q-web
-	install -m 755 $^ $(PREFIX)/sbin
+install: ka9q-web html/version.json
+	install -m 755 ka9q-web $(PREFIX)/sbin
 	install -m 644 -D html/* -t $(RESOURCES_BASE_DIR)/html/
+
+# Parallel side-by-side install (does not overwrite existing ka9q-web)
+ALT_NAME=ka9q-web-ws
+ALT_RESOURCES_DIR=$(PREFIX)/share/$(ALT_NAME)
+install-alt: ka9q-web html/version.json
+	install -m 755 ka9q-web $(PREFIX)/sbin/$(ALT_NAME)
+	install -m 644 -D html/* -t $(ALT_RESOURCES_DIR)/html/
 
 install-config:
 	install -b -m 644 config/* /etc/radio
 
 clean:
-	-rm -f ka9q-web *.o *.d
+	-rm -f ka9q-web *.o *.d html/version.json
 
-.PHONY: clean all install
+.PHONY: clean all install install-alt install-config
