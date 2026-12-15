@@ -222,8 +222,8 @@ The current version and build index appear at the bottom of the page (`Current: 
 ### View live worker logs and active sessions
 
 ```bash
-# Stream logs from the socket and all per-client workers
-sudo journalctl -f -u ka9q-web.socket -u 'ka9q-web@*'
+# Stream logs from all current and newly spawned per-client workers
+sudo journalctl -f -t ka9q-web
 
 # List currently connected client worker processes
 systemctl list-units 'ka9q-web@*'
