@@ -45,6 +45,19 @@
 #include "status.h"
 #include "ws.h"
 
+/* ============================================================================
+ * 1. Configuration Constants, Global State, and Session Data Structures
+ *
+ * Each ka9q-web process serves exactly one WebSocket client. All multicast
+ * descriptors (Ctl_fd, Status_fd, Input_fd), radiod decode structs (Frontend,
+ * Channel), and the single Session instance below are process-local.
+ *
+ * Lock ordering invariants (never invert):
+ *   1. spectrum_mutex -> state_mutex
+ *   2. Never hold state_mutex while acquiring ctl_mutex or sleeping in
+ *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
+ * ============================================================================ */
+
 const char *webserver_version = "2.91";
 
 #ifndef DEFAULT_CHANNEL_LIFETIME
@@ -186,7 +199,12 @@ static const struct zoom_table_t zoom_table[] = {
   {4, 1620},     {2, 1620},     {1, 1620}
 };
 
-/* ---- Monotonic Time Helper ---- */
+/* ============================================================================
+ * 2. Monotonic Time Helper
+ *
+ * Returns CLOCK_MONOTONIC milliseconds used for command retry deadlines,
+ * filter-edge throttling, and startup quiet windows (immune to wall-clock jumps).
+ * ============================================================================ */
 
 static unsigned long now_ms(void) {
   struct timespec ts;
@@ -194,7 +212,18 @@ static unsigned long now_ms(void) {
   return (unsigned long)ts.tv_sec * 1000UL + (unsigned long)(ts.tv_nsec / 1000000L);
 }
 
-/* ---- Tag Cache & Status Queue (status_reader_thread -> ctrl_thread) ---- */
+/* ============================================================================
+ * 3. COMMAND_TAG Cache & Raw Status Queue (status_reader_thread -> ctrl_thread)
+ *
+ * status_reader_thread assigns a monotonic pkt_seq to every STATUS packet
+ * matching this session's SSRC pair, records its echoed COMMAND_TAG with
+ * (seen_ms, pkt_seq) in tag_cache[], and pushes the raw packet into
+ * status_queue[] for ctrl_thread to decode.
+ *
+ * Comparing entry.seq <= pkt_seq guarantees ctrl_thread never clears an
+ * in-flight command barrier while still draining an older queued status packet
+ * ahead of the confirming packet.
+ * ============================================================================ */
 
 enum tag_status {
   TAG_NOT_SEEN = 0,
@@ -310,7 +339,18 @@ static pthread_mutex_t status_queue_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t status_queue_cond = PTHREAD_COND_INITIALIZER;
 static unsigned long status_queue_drops = 0;
 
-/* ---- Outgoing Bounded WebSocket Queue & Writer Thread ---- */
+/* ============================================================================
+ * 4. Bounded Outgoing WebSocket Queue & Dedicated Writer Thread
+ *
+ * All server-to-client WebSocket frames (PING/PONG, S:/ZSIZE: text replies,
+ * 0x7F spectrum frames, 0x7E status frames, and raw RTP audio packets) are
+ * funneled through enqueue_ws_frame() onto a single FIFO queue capped at
+ * WS_OUT_QUEUE_MAX (256) entries so memory stays bounded under brief lag.
+ *
+ * ws_writer_thread is the sole writer to ws_fd and enforces WS_WRITE_TIMEOUT_MS
+ * (500 ms) via ws_send_frame(); on write stall or disconnect it triggers
+ * request_session_shutdown() so the single-client worker exits cleanly.
+ * ============================================================================ */
 
 static void request_session_shutdown(struct session *sp) {
   if (!sp->running)
@@ -423,7 +463,19 @@ static void *ws_writer_thread(void *arg) {
   return NULL;
 }
 
-/* ---- Control Commands to radiod (UDP Multicast) ---- */
+/* ============================================================================
+ * 5. Control Commands to radiod (UDP Multicast CMD Packets)
+ *
+ * Encodes and transmits ka9q-radio TLV CMD packets over Ctl_fd, serialized by
+ * ctl_mutex with CONTROL_USLEEP_US (20 ms) pacing between sends.
+ *
+ * Parameter-changing commands (mode, frequency, shift, filter edges, audio
+ * sample rate, filter2) arm a per-parameter pending_cmd barrier with a random
+ * COMMAND_TAG and capture sent_ms = now_ms() BEFORE send() so fast localhost
+ * status replies from radiod are always recognized as confirming the command.
+ * init_control() allocates this session's even (audio/status) and odd
+ * (spectrum) SSRCs on radiod with DEFAULT_CHANNEL_LIFETIME.
+ * ============================================================================ */
 
 static void pending_cmd_arm(struct session *sp, enum pending_cmd_id id,
                             uint32_t tag, unsigned long sent_ms,
@@ -935,7 +987,13 @@ static int init_control(struct session *sp) {
   return EX_OK;
 }
 
-/* ---- Frequency / Zoom Geometry ---- */
+/* ============================================================================
+ * 6. Frequency, Span, and Zoom Table Geometry
+ *
+ * Maps discrete zoom_table[] indices to (bin_width, bins) and keeps the
+ * visible spectrum span clamped within [0, Frontend.samprate / 2] while
+ * ensuring the tuned frequency remains inside the displayed passband.
+ * ============================================================================ */
 
 static void check_frequency(struct session *sp) {
   if (sp->bins == 0 || sp->bin_width == 0 || Frontend.samprate == 0)
@@ -1007,7 +1065,13 @@ static void adjust_center_within_bounds(struct session *sp) {
   sp->center_frequency = (uint32_t)center_freq;
 }
 
-/* ---- Spectrum / Noise TLV Extractors ---- */
+/* ============================================================================
+ * 7. Spectrum & Noise TLV Extractors
+ *
+ * Parses radiod spectrum STATUS packets for BIN_BYTE_DATA (8-bit quantized
+ * bins) or BIN_DATA (32-bit float FFT powers converted to dB and FFT-shifted
+ * around DC), as well as baseband NOISE_DENSITY for audio SNR reporting.
+ * ============================================================================ */
 
 static int handle_bin_byte_data(float *power, int npower, uint8_t const *cp, unsigned int optlen) {
   int l_count = (int)(optlen / sizeof(uint8_t));
@@ -1152,7 +1216,27 @@ static int extract_noise(double *n0, uint8_t const *buffer, int length) {
   return 0;
 }
 
-/* ---- Background Threads (All Scoped to This Single Session) ---- */
+/* ============================================================================
+ * 8. Session Background Threads & Backend-Authoritative Packet Processing
+ *
+ * All threads in this section belong exclusively to this client's process:
+ *   - spectrum_thread:         polls radiod for SPECT2_DEMOD bins + audio status
+ *                              at sp->spectrum_poll_us (default 100 ms).
+ *   - lifetime_refresh_thread: polls audio status every 1 s and refreshes
+ *                              CHANNEL_LIFETIME every 10 s on ssrc and ssrc+1.
+ *   - ws_ping_thread:          sends "PING" text every 500 ms for the browser's
+ *                              3 s heartbeat watchdog.
+ *   - status_reader_thread:    drains Status_fd, filters immediately to this
+ *                              session's SSRC pair, stamps pkt_seq, updates
+ *                              tag_cache[], and queues packets for ctrl_thread.
+ *   - ctrl_thread:             dispatches queued packets to
+ *                              process_spectrum_packet() (RTP 0x7F binary) and
+ *                              process_status_packet() (tag barrier resolution,
+ *                              retries, and authoritative RTP 0x7E TLV frame).
+ *   - audio_thread:            joins the audio multicast stream once radiod
+ *                              reports OUTPUT_DATA_DEST_SOCKET and forwards
+ *                              matching RTP PCM/Opus frames when audio_active.
+ * ============================================================================ */
 
 static void *spectrum_thread(void *arg) {
   struct session *sp = (struct session *)arg;
@@ -1358,6 +1442,9 @@ static void pending_cmd_process_all(struct session *sp, uint64_t pkt_seq) {
   }
 }
 
+/* Decode an odd-SSRC spectrum STATUS packet from radiod and pack an RTP 0x7F
+ * binary frame (12B RTP hdr + 16B BE geometry + 76B native telemetry/scaling
+ * + uint8 quantized bins) for the browser waterfall/spectrum display. */
 static void process_spectrum_packet(struct session *sp, uint8_t *buffer, int rx_length) {
   struct rtp_header rtp;
   uint8_t output_buffer[PKTSIZE];
@@ -1458,6 +1545,9 @@ static void process_spectrum_packet(struct session *sp, uint8_t *buffer, int rx_
   send_ws_binary(sp, output_buffer, (size_t)(fp - output_buffer));
 }
 
+/* Decode an even-SSRC audio/radio STATUS packet from radiod, advance pending
+ * COMMAND_TAG barriers and retries, mirror settled backend parameters onto
+ * Session, and emit an authoritative RTP 0x7E TLV frame to the browser. */
 static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_length, uint64_t pkt_seq) {
   uint8_t output_buffer[PKTSIZE];
   bool have_shift = tlv_has_type(buffer + 1, rx_length - 1, SHIFT_FREQUENCY);
@@ -1597,6 +1687,9 @@ static void *ctrl_thread(void *arg) {
   return NULL;
 }
 
+/* Wait for radiod to advertise OUTPUT_DATA_DEST_SOCKET, join the audio RTP
+ * multicast group, and forward raw PCM/Opus RTP frames matching Session.ssrc
+ * to the browser whenever audio_active is enabled. */
 static void *audio_thread(void *arg) {
   struct session *sp = (struct session *)arg;
   struct packet *pkt = malloc(sizeof(*pkt));
@@ -1662,7 +1755,13 @@ static void *audio_thread(void *arg) {
   return NULL;
 }
 
-/* ---- WebSocket Command Dispatcher ---- */
+/* ============================================================================
+ * 9. WebSocket Client Command Dispatcher
+ *
+ * Parses single-letter colon-delimited text commands sent from html/radio.js
+ * and html/spectrum.js (S, A, O, F, M, T/t, e/E, Z, R, g, w, v, Y, X) and
+ * translates them into local geometry updates or radiod UDP control commands.
+ * ============================================================================ */
 
 static void stop_spectrum_if_running(struct session *sp) {
   pthread_t to_join = 0;
@@ -1912,7 +2011,13 @@ static void handle_ws_message(struct session *sp, char *tmp) {
   }
 }
 
-/* ---- Multicast Setup & Data Destination ---- */
+/* ============================================================================
+ * 10. Multicast Socket Initialization & Audio Destination Derivation
+ *
+ * Derives the audio multicast destination (-D or <status-base>-pcm.local:5004),
+ * resolves the radiod status multicast group (-m, default hf.local:5006), and
+ * opens Status_fd (256 KiB receive buffer, 1 s recv timeout) and Ctl_fd.
+ * ============================================================================ */
 
 static void set_data_dest(char const *data_name, char const *status_name) {
   char name[256];
@@ -1980,7 +2085,17 @@ static int init_mcast_sockets(const char *multicast_group) {
   return EX_OK;
 }
 
-/* ---- Single-Session Worker Entry Point ---- */
+/* ============================================================================
+ * 11. Single-Session Worker Entry Point
+ *
+ * Runs the full lifecycle for one accepted client socket (ws_fd):
+ *   1. Performs the RFC 6455 HTTP Upgrade handshake before touching radiod.
+ *   2. Allocates a random even/odd SSRC pair, joins multicast, and spawns all
+ *      session threads.
+ *   3. Reads WebSocket messages until Close/EOF/timeout/signal, stops the
+ *      spectrum stream on radiod, closes ws_fd, and exits via _exit(0) so the
+ *      kernel immediately reclaims all process resources.
+ * ============================================================================ */
 
 static void on_term_signal(int sig) {
   (void)sig;
@@ -2077,7 +2192,14 @@ static int run_single_session(int ws_fd, const char *mcast, const char *data_nam
   _exit(0);
 }
 
-/* ---- Standalone Fork-Per-Connection Listener (for -p <port> local/CLI debugging) ---- */
+/* ============================================================================
+ * 12. Standalone Fork-Per-Connection Listener (CLI / Local Debug Mode)
+ *
+ * Used when ka9q-web is launched interactively from a terminal rather than by
+ * systemd Accept=yes. Listens on [bind_addr]:port (default 127.0.0.1:8082),
+ * enforces max_clients (default 5), reaps exited children, and forks one
+ * isolated run_single_session() worker process per accepted connection.
+ * ============================================================================ */
 
 static bool fd_is_connected_socket(int fd) {
   struct sockaddr_storage peer;
@@ -2186,7 +2308,14 @@ static int run_standalone_listener(const char *bind_addr, const char *port_str,
   }
 }
 
-/* ---- Entry Point ---- */
+/* ============================================================================
+ * 13. Program Entry Point (CLI Parsing & Execution Mode Auto-Detection)
+ *
+ * Parses command-line options and KA9Q_DEBUG* environment variables, ignores
+ * SIGPIPE, and inspects STDIN_FILENO via getpeername():
+ *   - Connected socket on fd 0 -> systemd Accept=yes single-session worker.
+ *   - Otherwise                -> standalone fork-per-client listener (-p).
+ * ============================================================================ */
 
 int main(int argc, char **argv) {
   const char *port = NULL;
