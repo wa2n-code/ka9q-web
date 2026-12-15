@@ -206,6 +206,11 @@ static const struct zoom_table_t zoom_table[] = {
  * filter-edge throttling, and startup quiet windows (immune to wall-clock jumps).
  * ============================================================================ */
 
+/*
+ * Return the current CLOCK_MONOTONIC timestamp in milliseconds.
+ * Inputs:  none
+ * Outputs: monotonic milliseconds (unsigned long)
+ */
 static unsigned long now_ms(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -243,6 +248,12 @@ static struct tag_cache_entry tag_cache[TAG_CACHE_SIZE];
 static int tag_cache_idx = 0;
 static pthread_mutex_t tag_cache_mutex = PTHREAD_MUTEX_INITIALIZER;
 
+/*
+ * Record an observed COMMAND_TAG from a radiod STATUS packet in the ring cache.
+ * Inputs:  tag - 32-bit COMMAND_TAG value; seen_ms - monotonic arrival time;
+ *          seq - monotonic status packet sequence number
+ * Outputs: updates tag_cache[] under tag_cache_mutex
+ */
 static void tag_cache_add(uint32_t tag, unsigned long seen_ms, uint64_t seq) {
   pthread_mutex_lock(&tag_cache_mutex);
   tag_cache[tag_cache_idx].tag = tag;
@@ -253,6 +264,13 @@ static void tag_cache_add(uint32_t tag, unsigned long seen_ms, uint64_t seq) {
   pthread_mutex_unlock(&tag_cache_mutex);
 }
 
+/*
+ * Query whether a sent COMMAND_TAG has been echoed by radiod at or before pkt_seq.
+ * Inputs:  tag - expected COMMAND_TAG; since_ms - send timestamp floor;
+ *          pkt_seq - sequence number of the status packet currently being processed
+ * Outputs: TAG_CONFIRMED (seen with seq <= pkt_seq), TAG_SEEN_LATER (seen in a
+ *          newer queued packet with seq > pkt_seq), or TAG_NOT_SEEN
+ */
 static enum tag_status tag_cache_lookup(uint32_t tag, unsigned long since_ms, uint64_t pkt_seq) {
   enum tag_status status = TAG_NOT_SEEN;
   pthread_mutex_lock(&tag_cache_mutex);
@@ -269,6 +287,12 @@ static enum tag_status tag_cache_lookup(uint32_t tag, unsigned long since_ms, ui
   return status;
 }
 
+/*
+ * Scan a radiod STATUS TLV payload for the COMMAND_TAG field without full decode.
+ * Inputs:  body - TLV payload bytes (past pkt_type byte); body_len - payload length;
+ *          out_tag - destination pointer for decoded 32-bit tag
+ * Outputs: returns true and writes *out_tag if COMMAND_TAG is present; false otherwise
+ */
 static bool peek_command_tag(uint8_t const *body, int body_len, uint32_t *out_tag) {
   uint8_t const *cp = body;
   uint8_t const *end = body + body_len;
@@ -296,6 +320,11 @@ static bool peek_command_tag(uint8_t const *body, int body_len, uint32_t *out_ta
   return false;
 }
 
+/*
+ * Check whether a specific TLV type appears anywhere in a radiod STATUS payload.
+ * Inputs:  buf - TLV payload bytes; len - payload length; want - target status_type
+ * Outputs: returns true if TLV type 'want' is found before EOL/end; false otherwise
+ */
 static bool tlv_has_type(uint8_t const *buf, int len, enum status_type want) {
   uint8_t const *cp = buf;
   uint8_t const *end = buf + len;
@@ -352,6 +381,11 @@ static unsigned long status_queue_drops = 0;
  * request_session_shutdown() so the single-client worker exits cleanly.
  * ============================================================================ */
 
+/*
+ * Initiate clean shutdown of the single client session and wake all blocked threads.
+ * Inputs:  sp - pointer to the active Session struct
+ * Outputs: clears sp->running, shuts down sp->ws_fd, and broadcasts all session condvars
+ */
 static void request_session_shutdown(struct session *sp) {
   if (!sp->running)
     return;
@@ -369,6 +403,12 @@ static void request_session_shutdown(struct session *sp) {
   pthread_mutex_unlock(&output_dest_socket_mutex);
 }
 
+/*
+ * Copy and append a WebSocket frame onto the bounded outbound FIFO queue.
+ * Drops the oldest queued frame if out_count >= WS_OUT_QUEUE_MAX.
+ * Inputs:  sp - session; opcode - RFC 6455 frame opcode; buf/size - payload bytes
+ * Outputs: enqueues frame on sp->out_head/out_tail and signals sp->out_cond
+ */
 static void enqueue_ws_frame(struct session *sp, uint8_t opcode, const void *buf, size_t size) {
   if (!sp->running)
     return;
@@ -410,21 +450,42 @@ static void enqueue_ws_frame(struct session *sp, uint8_t opcode, const void *buf
   pthread_mutex_unlock(&sp->out_mutex);
 }
 
+/*
+ * Enqueue a NUL-terminated UTF-8 text frame for transmission to the browser.
+ * Inputs:  sp - session; msg - NUL-terminated text message
+ * Outputs: enqueues a WS_OP_TEXT frame onto sp's outbound queue
+ */
 static void send_ws_text(struct session *sp, const char *msg) {
   if (msg)
     enqueue_ws_frame(sp, WS_OP_TEXT, msg, strlen(msg));
 }
 
+/*
+ * Enqueue a binary frame (RTP spectrum, status, or audio) for the browser.
+ * Inputs:  sp - session; buf - binary payload; size - payload byte count
+ * Outputs: enqueues a WS_OP_BINARY frame onto sp's outbound queue
+ */
 static void send_ws_binary(struct session *sp, const void *buf, size_t size) {
   if (buf && size > 0)
     enqueue_ws_frame(sp, WS_OP_BINARY, buf, size);
 }
 
+/*
+ * Callback invoked by ws_recv_message() when a client WebSocket Ping arrives.
+ * Inputs:  ctx - (struct session *); payload/len - Ping payload to echo back
+ * Outputs: enqueues a WS_OP_PONG frame and returns 0
+ */
 static int ws_pong_enqueue(void *ctx, const uint8_t *payload, size_t len) {
   enqueue_ws_frame((struct session *)ctx, WS_OP_PONG, payload, len);
   return 0;
 }
 
+/*
+ * Dedicated outbound WebSocket writer thread; pops queued frames and sends them
+ * over sp->ws_fd with a 500 ms write timeout, shutting down on write stall/error.
+ * Inputs:  arg - (struct session *)
+ * Outputs: writes frames to sp->ws_fd; triggers shutdown on failure; returns NULL
+ */
 static void *ws_writer_thread(void *arg) {
   struct session *sp = (struct session *)arg;
   for (;;) {
@@ -477,6 +538,12 @@ static void *ws_writer_thread(void *arg) {
  * (spectrum) SSRCs on radiod with DEFAULT_CHANNEL_LIFETIME.
  * ============================================================================ */
 
+/*
+ * Arm (or re-arm on retry) a per-parameter COMMAND_TAG barrier in sp->pending_cmds[].
+ * Inputs:  sp - session; id - command slot; tag - sent COMMAND_TAG; sent_ms - send time;
+ *          arg1/arg2 - command argument strings for retries; is_retry - true on retransmit
+ * Outputs: marks sp->pending_cmds[id] pending under state_mutex
+ */
 static void pending_cmd_arm(struct session *sp, enum pending_cmd_id id,
                             uint32_t tag, unsigned long sent_ms,
                             const char *arg1, const char *arg2,
@@ -494,12 +561,22 @@ static void pending_cmd_arm(struct session *sp, enum pending_cmd_id id,
   pthread_mutex_unlock(&sp->state_mutex);
 }
 
+/*
+ * Clear a pending COMMAND_TAG barrier (e.g., if UDP send failed).
+ * Inputs:  sp - session; id - command slot to clear
+ * Outputs: sets sp->pending_cmds[id].pending = false under state_mutex
+ */
 static void pending_cmd_clear(struct session *sp, enum pending_cmd_id id) {
   pthread_mutex_lock(&sp->state_mutex);
   sp->pending_cmds[id].pending = false;
   pthread_mutex_unlock(&sp->state_mutex);
 }
 
+/*
+ * Reset a ka9q-radio channel struct, initializing floating-point fields to NAN.
+ * Inputs:  channel - pointer to struct channel to reset
+ * Outputs: zeroes *channel, sets unset float/double fields to NAN, returns 0
+ */
 static int init_demod(struct channel *channel) {
   memset(channel, 0, sizeof(*channel));
   channel->tune.second_LO = NAN;
@@ -513,6 +590,11 @@ static int init_demod(struct channel *channel) {
   return 0;
 }
 
+/*
+ * Send a RADIO_FREQUENCY command (in Hz) to radiod and arm the CMD_FREQ tag barrier.
+ * Inputs:  sp - session; str - frequency string in kHz; is_retry - true on retransmit
+ * Outputs: updates sp->frequency, transmits UDP CMD on Ctl_fd, arms CMD_FREQ
+ */
 static void control_set_frequency_ex(struct session *sp, const char *str, bool is_retry) {
   if (!str || *str == '\0')
     return;
@@ -550,6 +632,12 @@ static void control_set_frequency_ex(struct session *sp, const char *str, bool i
   pthread_mutex_unlock(&ctl_mutex);
 }
 
+/*
+ * Send a PRESET (demodulator mode) command and audio OUTPUT_DATA_DEST_SOCKET to
+ * radiod, arming the CMD_MODE tag barrier.
+ * Inputs:  sp - session; str - preset name (e.g. "usb", "am"); is_retry - true on retransmit
+ * Outputs: updates sp->requested_preset, transmits UDP CMD on Ctl_fd, arms CMD_MODE
+ */
 static void control_set_mode_ex(struct session *sp, const char *str, bool is_retry) {
   if (!str || *str == '\0')
     return;
@@ -588,6 +676,11 @@ static void control_set_mode_ex(struct session *sp, const char *str, bool is_ret
   pthread_mutex_unlock(&ctl_mutex);
 }
 
+/*
+ * Send a SHIFT_FREQUENCY (CW/BFO pitch offset in Hz) command to radiod and arm CMD_SHIFT.
+ * Inputs:  sp - session; str - shift string in Hz; is_retry - true on retransmit
+ * Outputs: transmits UDP CMD on Ctl_fd and arms CMD_SHIFT
+ */
 static void control_set_shift_ex(struct session *sp, const char *str, bool is_retry) {
   if (!str || *str == '\0')
     return;
@@ -616,6 +709,11 @@ static void control_set_shift_ex(struct session *sp, const char *str, bool is_re
   pthread_mutex_unlock(&ctl_mutex);
 }
 
+/*
+ * Send LOW_EDGE and HIGH_EDGE filter cutoff frequencies to radiod and arm CMD_EDGES.
+ * Inputs:  sp - session; low_str/high_str - edge strings in Hz; is_retry - true on retransmit
+ * Outputs: transmits UDP CMD on Ctl_fd and arms CMD_EDGES
+ */
 static void control_set_filter_edges_ex(struct session *sp, const char *low_str,
                                         const char *high_str, bool is_retry) {
   uint8_t cmdbuffer[PKTSIZE];
@@ -645,6 +743,12 @@ static void control_set_filter_edges_ex(struct session *sp, const char *low_str,
   pthread_mutex_unlock(&ctl_mutex);
 }
 
+/*
+ * Rate-limited wrapper around control_set_filter_edges_ex() enforcing
+ * FILTER_EDGE_MIN_INTERVAL_MS (250 ms) unless force is true (for 'E:' commands).
+ * Inputs:  sp - session; low_str/high_str - edge strings in Hz; force - bypass throttle
+ * Outputs: updates sp->last_filter_edge_command_ms and sends filter edges if allowed
+ */
 static void control_set_filter_edges_throttled(struct session *sp, const char *low_str,
                                                const char *high_str, bool force) {
   unsigned long const now = now_ms();
@@ -655,6 +759,11 @@ static void control_set_filter_edges_throttled(struct session *sp, const char *l
   control_set_filter_edges_ex(sp, low_str, high_str, false);
 }
 
+/*
+ * Send an OUTPUT_SAMPRATE override (Hz) to radiod and arm the CMD_SAMPRATE barrier.
+ * Inputs:  sp - session; str - positive integer sample rate in Hz; is_retry - true on retransmit
+ * Outputs: transmits UDP CMD on Ctl_fd and arms CMD_SAMPRATE
+ */
 static void control_set_samprate_ex(struct session *sp, const char *str, bool is_retry) {
   if (!str || *str == '\0')
     return;
@@ -690,6 +799,11 @@ static void control_set_samprate_ex(struct session *sp, const char *str, bool is
   pthread_mutex_unlock(&ctl_mutex);
 }
 
+/*
+ * Send a FILTER2 block-size override (0..10) to radiod and arm the CMD_FILTER2 barrier.
+ * Inputs:  sp - session; str - integer index "0".."10"; is_retry - true on retransmit
+ * Outputs: transmits UDP CMD on Ctl_fd and arms CMD_FILTER2
+ */
 static void control_set_filter2_ex(struct session *sp, const char *str, bool is_retry) {
   if (!str || *str == '\0')
     return;
@@ -725,6 +839,11 @@ static void control_set_filter2_ex(struct session *sp, const char *str, bool is_
   pthread_mutex_unlock(&ctl_mutex);
 }
 
+/*
+ * Switch radiod audio output encoding between Opus and 16-bit big-endian PCM (S16BE).
+ * Inputs:  sp - session; use_opus - true for OPUS, false for S16BE
+ * Outputs: transmits OUTPUT_ENCODING UDP CMD on Ctl_fd
+ */
 static void control_set_encoding(struct session *sp, bool use_opus) {
   uint8_t cmdbuffer[PKTSIZE];
   uint8_t *bp = cmdbuffer;
@@ -748,6 +867,11 @@ static void control_set_encoding(struct session *sp, bool use_opus) {
   pthread_mutex_unlock(&ctl_mutex);
 }
 
+/*
+ * Configure FFT spectrum averaging count on this session's odd spectrum SSRC.
+ * Inputs:  sp - session; val_str - integer averaging factor string
+ * Outputs: transmits SPECTRUM_AVG UDP CMD for sp->ssrc + 1 on Ctl_fd
+ */
 static void control_set_spectrum_average(struct session *sp, const char *val_str) {
   int val = (val_str && *val_str) ? atoi(val_str) : 0;
   uint32_t target_ssrc = sp ? (sp->ssrc + 1) : 0;
@@ -771,6 +895,11 @@ static void control_set_spectrum_average(struct session *sp, const char *val_str
   pthread_mutex_unlock(&ctl_mutex);
 }
 
+/*
+ * Configure FFT spectrum overlap factor on this session's odd spectrum SSRC.
+ * Inputs:  sp - session; val_str - floating-point overlap string
+ * Outputs: transmits SPECTRUM_OVERLAP UDP CMD for sp->ssrc + 1 on Ctl_fd
+ */
 static void control_set_spectrum_overlap(struct session *sp, const char *val_str) {
   double val = (val_str && *val_str) ? strtod(val_str, NULL) : 0.0;
   uint32_t target_ssrc = sp ? (sp->ssrc + 1) : 0;
@@ -794,6 +923,12 @@ static void control_set_spectrum_overlap(struct session *sp, const char *val_str
   pthread_mutex_unlock(&ctl_mutex);
 }
 
+/*
+ * Configure FFT window function and optional shape parameter on the spectrum SSRC.
+ * Inputs:  sp - session; type_str - window enum name (e.g. "KAISER_WINDOW");
+ *          shape_str - optional float window shape parameter string
+ * Outputs: transmits WINDOW_TYPE (+ SPECTRUM_SHAPE) UDP CMD for sp->ssrc + 1
+ */
 static void control_set_window_type(struct session *sp, const char *type_str, const char *shape_str) {
   int val = 0; /* KAISER_WINDOW */
   if (type_str && *type_str) {
@@ -832,6 +967,13 @@ static void control_set_window_type(struct session *sp, const char *type_str, co
   pthread_mutex_unlock(&ctl_mutex);
 }
 
+/*
+ * Request a spectrum power update from radiod for sp->ssrc + 1 using the given
+ * demodulator type, center frequency, bin count, and resolution bandwidth.
+ * Inputs:  sp - session; frequency - center Hz; bins - bin count;
+ *          bin_bw - Hz per bin; demod_type - SPECT_DEMOD or SPECT2_DEMOD
+ * Outputs: transmits UDP CMD on Ctl_fd
+ */
 static void control_get_powers_with_demod(struct session *sp, double frequency,
                                           int bins, double bin_bw, int demod_type) {
   uint8_t cmdbuffer[PKTSIZE];
@@ -856,6 +998,11 @@ static void control_get_powers_with_demod(struct session *sp, double frequency,
   pthread_mutex_unlock(&ctl_mutex);
 }
 
+/*
+ * Request SPECT2_DEMOD spectrum bins, falling back to sp->center_frequency if <= 0.
+ * Inputs:  sp - session; frequency - center Hz; bins - bin count; bin_bw - Hz per bin
+ * Outputs: delegates to control_get_powers_with_demod() when a valid center exists
+ */
 static void control_get_powers(struct session *sp, double frequency, int bins, double bin_bw) {
   if (frequency <= 0.0) {
     if (sp && sp->center_frequency != 0)
@@ -866,6 +1013,11 @@ static void control_get_powers(struct session *sp, double frequency, int bins, d
   control_get_powers_with_demod(sp, frequency, bins, bin_bw, SPECT2_DEMOD);
 }
 
+/*
+ * Stop spectrum streaming on radiod by sending RADIO_FREQUENCY=0 to sp->ssrc + 1.
+ * Inputs:  sp - session
+ * Outputs: transmits UDP CMD on Ctl_fd halting spectrum output for sp->ssrc + 1
+ */
 static void stop_spectrum_stream(struct session *sp) {
   uint8_t cmdbuffer[PKTSIZE];
   uint8_t *bp = cmdbuffer;
@@ -886,6 +1038,11 @@ static void stop_spectrum_stream(struct session *sp) {
   pthread_mutex_unlock(&ctl_mutex);
 }
 
+/*
+ * Send a lightweight status poll command to radiod for the given SSRC.
+ * Inputs:  ssrc - target radiod channel SSRC
+ * Outputs: transmits UDP poll CMD on Ctl_fd and updates poll_start_ms diagnostics
+ */
 static void control_poll_ssrc(uint32_t ssrc) {
   static int poll_count = 0;
   uint8_t cmdbuffer[128];
@@ -916,6 +1073,11 @@ static void control_poll_ssrc(uint32_t ssrc) {
   pthread_mutex_unlock(&ctl_mutex);
 }
 
+/*
+ * Refresh DEFAULT_CHANNEL_LIFETIME on radiod for an active SSRC to prevent expiry.
+ * Inputs:  ssrc - target radiod channel SSRC
+ * Outputs: transmits LIFETIME UDP CMD on Ctl_fd
+ */
 static void control_refresh_lifetime_ssrc(uint32_t ssrc) {
   uint8_t cmdbuffer[PKTSIZE];
   uint8_t *bp = cmdbuffer;
@@ -937,6 +1099,13 @@ static void control_refresh_lifetime_ssrc(uint32_t ssrc) {
   pthread_mutex_unlock(&ctl_mutex);
 }
 
+/*
+ * Create this session's audio/status channel (sp->ssrc) and spectrum channel
+ * (sp->ssrc + 1) on radiod, arm initial CMD_MODE + 1 s startup_quiet_until_ms,
+ * and reset local Channel/Frontend decode structs.
+ * Inputs:  sp - initialized single-client session
+ * Outputs: transmits initial UDP CMDs on Ctl_fd, resets Channel/Frontend, returns EX_OK
+ */
 static int init_control(struct session *sp) {
   const char *init_preset = (sp->requested_preset[0] != '\0') ? sp->requested_preset : "am";
   uint8_t cmdbuffer[PKTSIZE];
@@ -995,6 +1164,12 @@ static int init_control(struct session *sp) {
  * ensuring the tuned frequency remains inside the displayed passband.
  * ============================================================================ */
 
+/*
+ * Keep sp->center_frequency aligned so the tuned frequency stays visible within
+ * the displayed spectrum span and clamped to [0, Frontend.samprate / 2].
+ * Inputs:  sp - session (reads frequency, center_frequency, bins, bin_width, Frontend.samprate)
+ * Outputs: updates sp->center_frequency in place (caller holds state_mutex)
+ */
 static void check_frequency(struct session *sp) {
   if (sp->bins == 0 || sp->bin_width == 0 || Frontend.samprate == 0)
     return;
@@ -1027,6 +1202,12 @@ static void check_frequency(struct session *sp) {
   sp->center_frequency = (uint32_t)center_freq;
 }
 
+/*
+ * Set the spectrum zoom index, clamping to [0, table_size - 1] and skipping
+ * spans wider than the frontend Nyquist bandwidth (Frontend.samprate / 2).
+ * Inputs:  sp - session; level - requested index into zoom_table[]
+ * Outputs: updates sp->bin_width, sp->bins, and sp->zoom_index
+ */
 static void zoom_to(struct session *sp, int level) {
   const int table_size = (int)(sizeof(zoom_table) / sizeof(zoom_table[0]));
   if (level < 0)
@@ -1043,10 +1224,21 @@ static void zoom_to(struct session *sp, int level) {
   sp->zoom_index = level;
 }
 
+/*
+ * Step the spectrum zoom level relative to sp->zoom_index (+1 zoom in, -1 zoom out).
+ * Inputs:  sp - session; shift - signed delta applied to sp->zoom_index
+ * Outputs: updates zoom geometry via zoom_to()
+ */
 static void zoom(struct session *sp, int shift) {
   zoom_to(sp, sp->zoom_index + shift);
 }
 
+/*
+ * Clamp sp->center_frequency so the active spectrum span stays inside
+ * [0, Frontend.samprate / 2] after a manual pan ('Z:c:') operation.
+ * Inputs:  sp - session (reads center_frequency, bins, bin_width, Frontend.samprate)
+ * Outputs: updates sp->center_frequency in place (caller holds state_mutex)
+ */
 static void adjust_center_within_bounds(struct session *sp) {
   if (sp->bin_width == 0 || sp->bins == 0 || Frontend.samprate == 0)
     return;
@@ -1073,6 +1265,12 @@ static void adjust_center_within_bounds(struct session *sp) {
  * around DC), as well as baseband NOISE_DENSITY for audio SNR reporting.
  * ============================================================================ */
 
+/*
+ * Decode a radiod BIN_BYTE_DATA TLV (unsigned 8-bit quantized spectrum bins)
+ * into a float array.
+ * Inputs:  power - output array; npower - array capacity; cp/optlen - TLV bytes
+ * Outputs: fills power[0..count-1]; returns 0 on success or -1 if count > npower
+ */
 static int handle_bin_byte_data(float *power, int npower, uint8_t const *cp, unsigned int optlen) {
   int l_count = (int)(optlen / sizeof(uint8_t));
   if (l_count > npower)
@@ -1084,6 +1282,12 @@ static int handle_bin_byte_data(float *power, int npower, uint8_t const *cp, uns
   return 0;
 }
 
+/*
+ * Decode a radiod BIN_DATA TLV (32-bit float FFT powers), convert to dB
+ * (floor -150 dB), and FFT-shift so DC lands in the center bin.
+ * Inputs:  power/npower - output array and capacity; cp/optlen - TLV bytes; sp - session
+ * Outputs: fills power[0..count-1], updates sp->bins_min_db/bins_max_db; returns 0 or -1
+ */
 static int handle_bin_data(float *power, int npower, uint8_t const *cp, unsigned int optlen, struct session *sp) {
   int l_count = (int)(optlen / sizeof(float));
   if (l_count > npower)
@@ -1107,6 +1311,14 @@ static int handle_bin_data(float *power, int npower, uint8_t const *cp, unsigned
   return 0;
 }
 
+/*
+ * Parse a radiod spectrum STATUS TLV payload to extract FFT power bins and
+ * associated metadata (timestamp, center frequency, resolution BW, IF power).
+ * Inputs:  power/npower - output bin buffer; ssrc - expected spectrum SSRC;
+ *          buffer/length - TLV payload; sp - session
+ * Outputs: populates power[], *time_out, *freq, *bin_bw, and sp->if_power;
+ *          returns bin count on success or negative error (-1/-2/-3) on mismatch
+ */
 static int extract_powers(float *power, int npower, uint64_t *time_out, double *freq,
                           double *bin_bw, uint32_t ssrc, uint8_t const *buffer,
                           int length, struct session *sp) {
@@ -1190,6 +1402,11 @@ done:
   return l_ccount;
 }
 
+/*
+ * Scan a radiod STATUS TLV payload for NOISE_DENSITY (N0).
+ * Inputs:  n0 - destination pointer; buffer/length - TLV payload bytes
+ * Outputs: writes *n0 if NOISE_DENSITY is present; returns 0
+ */
 static int extract_noise(double *n0, uint8_t const *buffer, int length) {
   uint8_t const *cp = buffer;
   while (cp - buffer < length) {
@@ -1238,6 +1455,12 @@ static int extract_noise(double *n0, uint8_t const *buffer, int length) {
  *                              matching RTP PCM/Opus frames when audio_active.
  * ============================================================================ */
 
+/*
+ * Spectrum polling thread (active while client has spectrum running); periodically
+ * requests SPECT2_DEMOD bins on sp->ssrc + 1 and polls audio status on sp->ssrc.
+ * Inputs:  arg - (struct session *)
+ * Outputs: sends periodic UDP CMD polls at sp->spectrum_poll_us; returns NULL on stop
+ */
 static void *spectrum_thread(void *arg) {
   struct session *sp = (struct session *)arg;
   while (sp->running && sp->spectrum_active) {
@@ -1256,6 +1479,12 @@ static void *spectrum_thread(void *arg) {
   return NULL;
 }
 
+/*
+ * Background keepalive thread: polls audio status every 1 s (keeping telemetry
+ * live when spectrum is paused) and refreshes radiod channel lifetime every 10 s.
+ * Inputs:  arg - (struct session *)
+ * Outputs: transmits periodic poll and LIFETIME UDP CMDs; returns NULL on shutdown
+ */
 static void *lifetime_refresh_thread(void *arg) {
   struct session *sp = (struct session *)arg;
   const unsigned refresh_interval_ms = (unsigned)(DEFAULT_CHANNEL_LIFETIME * 20UL / 2UL);
@@ -1278,6 +1507,12 @@ static void *lifetime_refresh_thread(void *arg) {
   return NULL;
 }
 
+/*
+ * Periodic WebSocket heartbeat thread: enqueues a "PING" text message every
+ * 500 ms so the browser's 3 s silence watchdog knows the connection is alive.
+ * Inputs:  arg - (struct session *)
+ * Outputs: enqueues "PING" WS text frames until sp->running clears; returns NULL
+ */
 static void *ws_ping_thread(void *arg) {
   struct session *sp = (struct session *)arg;
   unsigned long iter = 0;
@@ -1293,6 +1528,12 @@ static void *ws_ping_thread(void *arg) {
   return NULL;
 }
 
+/*
+ * Elevate calling thread scheduling priority (SCHED_FIFO mid-priority on Linux
+ * when CAP_SYS_NICE is available, falling back to nice -10) when -r is passed.
+ * Inputs:  none
+ * Outputs: adjusts OS scheduling priority of the calling thread
+ */
 static void set_realtime(void) {
 #ifdef __linux__
   static int minprio = -1, maxprio = -1;
@@ -1308,6 +1549,11 @@ static void set_realtime(void) {
   (void)setpriority(PRIO_PROCESS, 0, base - 10);
 }
 
+/*
+ * Read one UDP multicast status packet from Status_fd and peek its OUTPUT_SSRC.
+ * Inputs:  buffer/buflen - receive buffer; out_ssrc - destination for packet SSRC
+ * Outputs: returns received byte count (>0) and sets *out_ssrc, or -1 on error/timeout
+ */
 static ssize_t recv_status_packet(uint8_t *buffer, size_t buflen, uint32_t *out_ssrc) {
   socklen_t ssize = sizeof(Metadata_source_socket);
   if (Status_fd == -1)
@@ -1326,6 +1572,13 @@ static ssize_t recv_status_packet(uint8_t *buffer, size_t buflen, uint32_t *out_
   return rx_length;
 }
 
+/*
+ * Sole reader of multicast Status_fd: discards packets not matching this session's
+ * SSRC pair, assigns monotonic pkt_seq, records echoed COMMAND_TAG in tag_cache[],
+ * and pushes matching packets onto status_queue[] for ctrl_thread.
+ * Inputs:  arg - (struct session *)
+ * Outputs: populates tag_cache[] and status_queue[] and signals status_queue_cond; returns NULL
+ */
 static void *status_reader_thread(void *arg) {
   struct session *sp = (struct session *)arg;
   uint64_t status_pkt_seq = 0;
@@ -1374,6 +1627,11 @@ static void *status_reader_thread(void *arg) {
   return NULL;
 }
 
+/*
+ * Dispatch a timed-out pending command retry to the corresponding control_set_*_ex().
+ * Inputs:  sp - session; id - pending_cmd_id slot; arg1/arg2 - saved argument strings
+ * Outputs: retransmits UDP CMD with a fresh COMMAND_TAG (called without state_mutex)
+ */
 static void pending_cmd_resend(struct session *sp, enum pending_cmd_id id,
                                const char *arg1, const char *arg2) {
   switch (id) {
@@ -1387,6 +1645,13 @@ static void pending_cmd_resend(struct session *sp, enum pending_cmd_id id,
   }
 }
 
+/*
+ * Advance all 6 per-parameter COMMAND_TAG barriers against tag_cache[] at pkt_seq:
+ * clears confirmed commands, schedules retries on timeout (outside state_mutex),
+ * and clears commands whose retry budgets are exhausted.
+ * Inputs:  sp - session; pkt_seq - sequence number of the status packet being decoded
+ * Outputs: updates sp->pending_cmds[] and triggers UDP retransmits when timed out
+ */
 static void pending_cmd_process_all(struct session *sp, uint64_t pkt_seq) {
   static const struct {
     const char *name;
@@ -1442,9 +1707,13 @@ static void pending_cmd_process_all(struct session *sp, uint64_t pkt_seq) {
   }
 }
 
-/* Decode an odd-SSRC spectrum STATUS packet from radiod and pack an RTP 0x7F
+/*
+ * Decode an odd-SSRC spectrum STATUS packet from radiod and pack an RTP 0x7F
  * binary frame (12B RTP hdr + 16B BE geometry + 76B native telemetry/scaling
- * + uint8 quantized bins) for the browser waterfall/spectrum display. */
+ * + uint8 quantized bins) for the browser waterfall/spectrum display.
+ * Inputs:  sp - session; buffer/rx_length - raw radiod STATUS packet bytes
+ * Outputs: updates Frontend/Channel and enqueues an RTP 0x7F binary WS frame
+ */
 static void process_spectrum_packet(struct session *sp, uint8_t *buffer, int rx_length) {
   struct rtp_header rtp;
   uint8_t output_buffer[PKTSIZE];
@@ -1545,9 +1814,14 @@ static void process_spectrum_packet(struct session *sp, uint8_t *buffer, int rx_
   send_ws_binary(sp, output_buffer, (size_t)(fp - output_buffer));
 }
 
-/* Decode an even-SSRC audio/radio STATUS packet from radiod, advance pending
+/*
+ * Decode an even-SSRC audio/radio STATUS packet from radiod, advance pending
  * COMMAND_TAG barriers and retries, mirror settled backend parameters onto
- * Session, and emit an authoritative RTP 0x7E TLV frame to the browser. */
+ * Session, and emit an authoritative RTP 0x7E TLV frame to the browser.
+ * Inputs:  sp - session; buffer/rx_length - raw STATUS packet; pkt_seq - monotonic seq
+ * Outputs: updates Frontend/Channel/Session, wakes audio_thread if dest_socket is set,
+ *          and enqueues an RTP 0x7E binary WS frame
+ */
 static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_length, uint64_t pkt_seq) {
   uint8_t output_buffer[PKTSIZE];
   bool have_shift = tlv_has_type(buffer + 1, rx_length - 1, SHIFT_FREQUENCY);
@@ -1655,6 +1929,13 @@ static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_le
   send_ws_binary(sp, output_buffer, (size_t)(bp - output_buffer));
 }
 
+/*
+ * Consumer thread for status_queue[]: pops queued radiod STATUS packets and
+ * routes odd SSRC packets to process_spectrum_packet() and even SSRC packets
+ * to process_status_packet().
+ * Inputs:  arg - (struct session *)
+ * Outputs: drives spectrum and status WS frame generation until shutdown; returns NULL
+ */
 static void *ctrl_thread(void *arg) {
   struct session *sp = (struct session *)arg;
   uint8_t buffer[PKTSIZE / sizeof(float)];
@@ -1687,9 +1968,13 @@ static void *ctrl_thread(void *arg) {
   return NULL;
 }
 
-/* Wait for radiod to advertise OUTPUT_DATA_DEST_SOCKET, join the audio RTP
+/*
+ * Wait for radiod to advertise OUTPUT_DATA_DEST_SOCKET, join the audio RTP
  * multicast group, and forward raw PCM/Opus RTP frames matching Session.ssrc
- * to the browser whenever audio_active is enabled. */
+ * to the browser whenever audio_active is enabled.
+ * Inputs:  arg - (struct session *)
+ * Outputs: opens Input_fd and enqueues raw audio RTP binary WS frames; returns NULL
+ */
 static void *audio_thread(void *arg) {
   struct session *sp = (struct session *)arg;
   struct packet *pkt = malloc(sizeof(*pkt));
@@ -1763,6 +2048,12 @@ static void *audio_thread(void *arg) {
  * translates them into local geometry updates or radiod UDP control commands.
  * ============================================================================ */
 
+/*
+ * Stop and join spectrum_thread if running, then instruct radiod to halt the
+ * spectrum stream on sp->ssrc + 1.
+ * Inputs:  sp - session
+ * Outputs: clears sp->spectrum_active, joins sp->spectrum_task, stops radiod spectrum
+ */
 static void stop_spectrum_if_running(struct session *sp) {
   pthread_t to_join = 0;
   pthread_mutex_lock(&sp->spectrum_mutex);
@@ -1776,6 +2067,13 @@ static void stop_spectrum_if_running(struct session *sp) {
   stop_spectrum_stream(sp);
 }
 
+/*
+ * Parse and execute one single-letter colon-delimited WebSocket text command
+ * received from the browser (S, A, O, F, M, T/t, e/E, Z, R, g, w, v, Y, X).
+ * Inputs:  sp - session; tmp - mutable NUL-terminated command string (tokenized in place)
+ * Outputs: updates local session geometry/flags, sends WS text replies (S:/ZSIZE:),
+ *          and/or dispatches UDP control commands to radiod
+ */
 static void handle_ws_message(struct session *sp, char *tmp) {
   char *saveptr = NULL;
   char *token = strtok_r(tmp, ":", &saveptr);
@@ -2019,6 +2317,12 @@ static void handle_ws_message(struct session *sp, char *tmp) {
  * opens Status_fd (256 KiB receive buffer, 1 s recv timeout) and Ctl_fd.
  * ============================================================================ */
 
+/*
+ * Compute the audio RTP multicast destination (Data_dest_socket) from -D or by
+ * deriving <status-base>-pcm.local:5004 from the status multicast hostname.
+ * Inputs:  data_name - optional explicit -D hostname; status_name - -m status hostname
+ * Outputs: populates Data_dest_socket (IPv4 multicast addr + DEFAULT_RTP_PORT)
+ */
 static void set_data_dest(char const *data_name, char const *status_name) {
   char name[256];
   if (data_name && data_name[0] != '\0') {
@@ -2043,6 +2347,13 @@ static void set_data_dest(char const *data_name, char const *status_name) {
   fprintf(stderr, "audio: asking radiod to send to %s (%s:%u)\n", name, addr, DEFAULT_RTP_PORT);
 }
 
+/*
+ * Resolve the radiod status multicast address and open Status_fd (listen) and
+ * Ctl_fd (command send), retrying every 2 s until success, ConnTimeoutSeconds,
+ * or session shutdown.
+ * Inputs:  multicast_group - radiod status hostname/address (e.g. "web.local")
+ * Outputs: populates Metadata_dest_socket, Status_fd, Ctl_fd; returns EX_OK or EX_IOERR
+ */
 static int init_mcast_sockets(const char *multicast_group) {
   char iface[1024];
   time_t start = time(NULL);
@@ -2097,11 +2408,24 @@ static int init_mcast_sockets(const char *multicast_group) {
  *      kernel immediately reclaims all process resources.
  * ============================================================================ */
 
+/*
+ * SIGTERM/SIGINT signal handler that asks the active single-session loop to exit.
+ * Inputs:  sig - signal number (unused)
+ * Outputs: clears Session.running = 0
+ */
 static void on_term_signal(int sig) {
   (void)sig;
   Session.running = 0;
 }
 
+/*
+ * Execute the complete single-client WebSocket session on an accepted TCP socket:
+ * RFC 6455 handshake, SSRC allocation, multicast setup, background thread launch,
+ * WebSocket receive loop, and clean radiod/socket teardown followed by _exit(0).
+ * Inputs:  ws_fd - accepted client TCP socket (fd 0 under systemd Accept=yes);
+ *          mcast - radiod status multicast address; data_name - optional -D override
+ * Outputs: serves client until disconnect/error/signal; returns 0/EX_IOERR or calls _exit(0)
+ */
 static int run_single_session(int ws_fd, const char *mcast, const char *data_name) {
   /* Complete RFC 6455 handshake before joining multicast or allocating radiod channels */
   if (ws_handshake(ws_fd, 5000) != 0) {
@@ -2201,12 +2525,26 @@ static int run_single_session(int ws_fd, const char *mcast, const char *data_nam
  * isolated run_single_session() worker process per accepted connection.
  * ============================================================================ */
 
+/*
+ * Check whether fd is an already-connected socket (used to detect systemd
+ * Accept=yes socket activation on STDIN_FILENO).
+ * Inputs:  fd - file descriptor to probe via getpeername()
+ * Outputs: returns true if fd has a connected peer socket; false otherwise
+ */
 static bool fd_is_connected_socket(int fd) {
   struct sockaddr_storage peer;
   socklen_t len = sizeof(peer);
   return getpeername(fd, (struct sockaddr *)&peer, &len) == 0;
 }
 
+/*
+ * Standalone TCP listener for interactive CLI debugging: binds [bind_addr]:port,
+ * enforces max_clients, reaps exited children, and forks one isolated
+ * run_single_session() child process per accepted connection.
+ * Inputs:  bind_addr/port_str - listen address and port; max_clients - concurrency cap;
+ *          mcast/data_name - radiod multicast arguments forwarded to each child
+ * Outputs: runs accept loop indefinitely; returns EX_USAGE/EX_OSERR on setup failure
+ */
 static int run_standalone_listener(const char *bind_addr, const char *port_str,
                                    int max_clients, const char *mcast, const char *data_name) {
   int port = atoi(port_str);
@@ -2317,6 +2655,13 @@ static int run_standalone_listener(const char *bind_addr, const char *port_str,
  *   - Otherwise                -> standalone fork-per-client listener (-p).
  * ============================================================================ */
 
+/*
+ * Program entry point: parses CLI flags and KA9Q_DEBUG* env vars, then either
+ * serves a single systemd-activated client on stdin fd 0 or launches the
+ * standalone fork-per-connection listener.
+ * Inputs:  argc/argv - standard command-line arguments
+ * Outputs: returns EX_OK/EX_USAGE/EX_IOERR/EX_OSERR (or exits via _exit(0) in worker)
+ */
 int main(int argc, char **argv) {
   const char *port = NULL;
   const char *bind_addr = "127.0.0.1";
