@@ -168,6 +168,38 @@ If `nginx` was already running, reload it cleanly instead:
 sudo systemctl reload nginx
 ```
 
+### Changing the Internal Backend Socket (Port `8082` or Unix Domain Socket)
+
+No code changes or recompilation are needed to move off loopback port `8082` — under `systemd` (`Accept=yes`), `ka9q-web` inherits the accepted client socket on `fd 0` and never binds a port itself. Just keep `/etc/systemd/system/ka9q-web.socket` and `/etc/nginx/sites-available/ka9q-web` matching:
+
+- **Option A — Use a different loopback TCP port (e.g., `8092`):**
+  - In `/etc/systemd/system/ka9q-web.socket`: `ListenStream=127.0.0.1:8092`
+  - In `/etc/nginx/sites-available/ka9q-web`: `proxy_pass http://127.0.0.1:8092;`
+  - *(In standalone CLI debug mode without `systemd`, pass `-p 8092`.)*
+
+- **Option B — Use a Unix domain socket (eliminates the internal TCP port entirely):**
+  - In `/etc/systemd/system/ka9q-web.socket` (omit `NoDelay=true` and `KeepAlive=true`, which are TCP-only):
+    ```ini
+    [Socket]
+    ListenStream=/run/ka9q-web.sock
+    SocketMode=0660
+    SocketUser=radio
+    SocketGroup=www-data
+    Accept=yes
+    MaxConnections=5
+    ```
+  - In `/etc/nginx/sites-available/ka9q-web`:
+    ```nginx
+    proxy_pass http://unix:/run/ka9q-web.sock:;
+    ```
+
+After either change, reload `systemd` and `nginx`:
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart ka9q-web.socket
+sudo nginx -t && sudo systemctl reload nginx
+```
+
 ---
 
 ## 6. Optional: IP Blacklist (via `nginx`)
