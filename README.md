@@ -43,8 +43,8 @@ Only a C compiler, `libbsd`, `git`, and `nginx` are needed.
 
 ```bash
 cd ~
-git clone https://github.com/wa2n-code/ka9q-webant.git
-cd ka9q-webant
+git clone https://github.com/wa2n-code/ka9q-web.git
+cd ka9q-web
 make
 sudo make install
 ```

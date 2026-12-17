@@ -1,4 +1,4 @@
-# ka9q-webant Architecture & Communication Map
+# ka9q-web Architecture & Communication Map
 
 This document maps how the v2.91 single-session C backend (`ka9q-web.c`, `ws.c`, `status.c`, `decode_status.c`) runs behind `nginx` and `systemd` socket activation, how it communicates with `ka9q-radio`'s `radiod` over UDP multicast, and how it communicates with browser clients (`html/`) over HTTP and RFC 6455 WebSockets.
 
