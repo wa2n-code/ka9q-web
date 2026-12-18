@@ -2,6 +2,13 @@
 
 A browser-based SDR front end for [`ka9q-radio`](https://github.com/ka9q/ka9q-radio), originally created by John Melton (G0ORX) and updated for single-session per-client isolation behind `nginx` and `systemd` socket activation.
 
+## What's new in v2.92
+
+- The redesigned receiver groups Channel Memory, Main Tuning and Passband, Zoom and Audio, and the meters below the spectrum and waterfall.
+- Enter a frequency directly or use the mouse wheel over a digit to adjust that place. The Passband panel shows the current bandwidth and includes filter edge controls and QuickBW.
+- The analog meter shows S units and signal voltage. Separate displays show SNR and overload rate.
+- In phone landscape, **Fullscreen** shows the graphs, **Show panels** shows the controls, and **Exit fullscreen** returns to the regular layout. Scroll down in the regular layout to reach Detailed Parametrics, Advanced Controls, and Help.
+
 ## How It Works (v2.91+)
 
 - **`nginx`** serves the static web application (`radio.html`, `radio.js`, CSS, `version.json`), handles optional IP blacklisting, and reverse-proxies WebSocket connections (`/ws`) to `127.0.0.1:8082`.
@@ -60,7 +67,7 @@ Optional: if you need the sample RX888 `radiod` configuration installed into `/e
 sudo make install-config
 ```
 
-> **Side-by-side testing:** If you already have an older `libonion`-based `ka9q-web` installed and want to test v2.91 without overwriting it, run `sudo make install-alt` instead. That installs `/usr/local/sbin/ka9q-web-ws` and `/usr/local/share/ka9q-web-ws/html/`, which pair with `ka9q-web-ws.socket`, `ka9q-web-ws@.service`, and `nginx-ka9q-web-ws.conf` (port `8083`).
+> **Side-by-side testing:** If you already have an older `libonion`-based `ka9q-web` installed and want to test v2.92 without overwriting it, run `sudo make install-alt` instead. That installs `/usr/local/sbin/ka9q-web-ws` and `/usr/local/share/ka9q-web-ws/html/`, which pair with `ka9q-web-ws.socket`, `ka9q-web-ws@.service`, and `nginx-ka9q-web-ws.conf` (port `8083`).
 
 ---
 
@@ -249,7 +256,7 @@ Blocked clients receive `403 Forbidden` directly from `nginx` before any static 
 - **Locally on the host:** `http://localhost:8081/`
 - **From another computer on your LAN:** `http://<hostname>.local:8081/` or `http://<host-ip>:8081/`
 
-The current version and build index appear at the bottom of the page (`Current: 2.91 (...)`).
+The current version and build index appear in Detailed Parametrics (`Version: v2.92 (...)`).
 
 ### View live worker logs and active sessions
 
