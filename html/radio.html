@@ -1,446 +1,442 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Web SDR + ka9q-radio</title>
-    <link rel="stylesheet" type="text/css" href="style.css" />
-    <script src="colormap.js"></script>
-    <script src="spectrum.js"></script>
-    <script src="pcm-player.js"></script>
-    <script src="opus-decoder.min.js"></script>
-    <script src="radio.js"></script>
-    <script src="smeter.js" defer></script>
-    <style>
-        body { font-family: Arial, sans-serif; }
-        /* Visual indicator for Alternate Frequency mode: do not change background */
-        .alt-active { font-weight: 700; border: 2px solid #ff0000; padding: 2px 4px; border-radius:4px; }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Web SDR + ka9q-radio</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="colormap.js" defer></script>
+  <script src="spectrum.js" defer></script>
+  <script src="pcm-player.js" defer></script>
+  <script src="opus-decoder.min.js" defer></script>
+  <script src="radio.js" defer></script>
+  <script src="smeter.js" defer></script>
+  <script src="receiver-ui.js" defer></script>
 </head>
 <body>
-    <center>
-        <div style="height:5px;font-size:5px;">&nbsp;</div>
-        <h4 id="heading">Web SDR + ka9q-radio</h4>
-    </center>
-    <div style="height:5px;font-size:5px;">&nbsp;</div>
+  <section class="rotate-screen" aria-labelledby="rotate-title">
+    <div>
+      <div class="rotate-icon" aria-hidden="true"></div>
+      <h1 id="rotate-title">Rotate your phone</h1>
+      <p>Turn your phone sideways to open the receiver.</p>
+      <p class="rotate-hint">If the screen stays upright, turn off your phone’s rotation lock.</p>
+    </div>
+  </section>
+
+  <main id="receiver">
     <audio id="audio"></audio>
-    <!-- canvas needs 'tabindex' to be focusable -->
-    <canvas id="waterfall" tabindex="1"></canvas>
-    <div style="height:5px;font-size:5px;">&nbsp;</div>
+    <section class="display" aria-label="Spectrum and waterfall">
+      <canvas id="waterfall" tabindex="0" aria-label="Receiver spectrum and waterfall" title="Click or tap the spectrum to tune"></canvas>
+      <output id="ge_data" class="cursor-readout" hidden></output>
+    </section>
+    <button type="button" id="fullscreen-toggle" aria-controls="waterfall receiver-panels">Fullscreen</button>
 
-    <!-- Top table: centered -->
-    <div style="display: flex; justify-content: center; margin-top: 10px;margin-left: 0px;">
-        <table style="border: solid; border-color: dimgray; border-radius: 10px">
-            <tr>
-                <td><span id="ge_data"></span></td>
-                <td><span id="pwr_data" title="Signal power dBm"></span></td>
-                <td><span id="pwr_units"></span></td>
-                <td><span id="s_data" title="Signal level S Units"></span></td>
-                <td><span id="snr_data" title="Signal to Noise Ratio"></span></td>
-                <td><span id="snr_units"></span></td>
-                <td width="102px">
-                    <canvas id="smeter" width="100" height="20" title="Signal power, SNR, or Overrange rate"></canvas>
-                </td>
-            </tr>
-        </table>
-    </div>
-    <div style="height:10px;font-size:10px;">&nbsp;</div>
+    <div class="console-frame" id="receiver-panels">
+    <div class="console">
+      <section class="control-deck" aria-label="Receiver controls">
+        <section class="panel memories-panel" id="memories_box" aria-labelledby="memories-title">
+          <h2 class="panel-title" id="memories-title">Channel Memory</h2>
+          <div class="memory-fields">
+            <select id="memory_select" title="Select memory channel"></select>
+            <input id="memory_desc" title="Memory channel description, 20 characters max" type="text" maxlength="20" placeholder="Description" autocomplete="off" />
+          </div>
+          <div class="memory-buttons">
+            <button id="save_memory" title="Save current frequency to selected memory">Save</button>
+            <button id="recall_memory" title="Recall frequency from selected memory">Recall</button>
+          </div>
+          <div class="memory-buttons">
+            <button id="immediate_recall_button" aria-pressed="false" title="Enable automatic recall when selecting a channel memory">Immed</button>
+            <button id="delete_memory" title="Delete selected memory">Delete</button>
+          </div>
+          <div class="memory-buttons">
+            <button id="export_memories" title="Export all channel memories to file">Export</button>
+            <button id="import_memories_btn" title="Import channel memories from file">Import</button>
+            <input type="file" id="import_memories" accept="application/json" hidden>
+          </div>
+        </section>
 
-    <!-- Frequency memory, bottom table and analog S-meter side by side, centered as a unit -->
-    <div style="display: flex; flex-direction: row; justify-content: center; align-items: flex-start; gap: 2px;">
-        <!-- Memory selector bounding box -->
-        <div style="border: solid; border-color: dimgray; border-radius: 10px; font-size:14px; padding: 4px 4px; margin-right: 4px; background: transparent; min-width: 0; display: flex; flex-direction: column; align-items: center;" title="Channel Memories: Save, recall, and manage frequency/mode memories.">
-            <div id="memories_box" style="display: flex; flex-direction: column; align-items: stretch; padding: 4px 4px 2px 4px; margin-right: 0; min-width: 0; width: 100%;">
-              <!-- Row 1: Centered label -->
-              <div style="display: flex; flex-direction: row; justify-content: center; align-items: center; width: 100%; margin-bottom: 2px;">
-                <label for="memory_select" style="margin: 0 auto; font-weight: bold; font-size: 15px;" title="Channel
-                Memories : Save, recall, and manage frequency/mode memories.">Channel</label>
+        <div class="panel-stack">
+          <section class="panel tuning-panel" aria-labelledby="tuning-title">
+            <h2 class="panel-title" id="tuning-title">Main Tuning</h2>
+            <div class="frequency-row">
+              <div class="frequency-field">
+                <input id="freq" type="text" inputmode="decimal" autocomplete="off" aria-label="Frequency in kHz" title="Enter kHz directly or roll the mouse wheel over a digit" value="10000.000" onchange="setFrequencyW()">
+                <span class="frequency-guides" aria-hidden="true"></span>
               </div>
-              <div style="display: flex; flex-direction: row; justify-content: center; align-items: center; width: 100%; margin-bottom: 2px;">
-                <label for="memory_select" style="margin: 0 auto; font-weight: bold; font-size: 15px;"
-                title="Channel Memories: Save, recall, and manage frequency/mode memories.">Memories</label>
-              </div>
-              <!-- Row 2: Selector -->
-              <div style="display: flex; flex-direction: row; align-items: center; justify-content: center; width: 100%; margin-bottom: 2px;">
-                                <select id="memory_select" title="Select memory channel" style="width: 126px; min-width: 126px; max-width: 120px; padding: 1px 2px;"></select>
-                            </div>
-                              <!-- Row 2b: (Set Edges button moved next to band select to save vertical space) -->
-              <!-- Row 3: Description textbox below selector, matching width -->
-              <div style="display: flex; flex-direction: row; align-items: center; justify-content: center; width: 100%; margin-bottom: 2px;">
-                <input id="memory_desc" title="Memory channel description, 20 characters max" type="text" maxlength="20" placeholder="Description" style="width: 120px; min-width: 120px; max-width: 120px; font-size: 13px; margin: 0 auto;" autocomplete="off" />
-              </div>
-              <!-- Row 4: Save/Recall/Delete buttons -->
-              <div style="display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 4px; width: 100%; margin-bottom: 2px;">
-                <button id="save_memory" title="Save current frequency to selected memory">Save</button>
-                <button id="recall_memory" title="Recall frequency from selected memory">Recall</button>
-                                <button id="immediate_recall_button" aria-pressed="false" title="Enable automatic recall when selecting a channel memory" style="padding:2px 6px; font-size:90%; opacity:0.6">Immed</button>
-              </div>
-              <!-- Row 5: Delete button -->
+              <label for="mode">Mode:</label>
+              <select name="mode" id="mode" onchange="setMode(this.value)" title="Select demodulation mode">
+                <option value="cwu">CWU</option>
+                <option value="cwl">CWL</option>
+                <option value="usb">USB</option>
+                <!-- <option value="wusb">WUSB</option> -->
+                <option value="lsb">LSB</option>
+                <!-- <option value="wlsb">WLSB</option> -->
+                <option value="am">AM</option>
+                <option value="sam">SAM</option>
+                <option value="fm">FM</option>
+                <option value="iq">IQ</option>
+                <option value="isb">ISB</option>
+                <option value="user1">USER1</option>
+                <option value="user2">USER2</option>
+                <option value="user3">USER3</option>
+              </select>
+            </div>
 
-              <div style="display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 4px; width: 100%; margin-bottom: 2px;">
+            <div class="tuning-buttons" aria-label="Frequency tuning controls">
+              <button id="round_khz_button" onclick="setFrequencyRoundedW(event)" title="Round tuned frequency to nearest 1 kHz">kHz</button>
+              <button id="alternate_freq_buttons" title="Alternate frequency buttons">Alt</button>
+              <button onmousedown="startDecrement(event,10)" onmouseup="stopDecrement()" onmouseout="stopDecrement()" oncontextmenu="return false" title="Left: -10× step. Right: 10× left-click. Alt on: Left -100 Hz, Right -1000 Hz">&lt;</button>
+              <button onmousedown="startDecrement(event)" onmouseup="stopDecrement()" onmouseout="stopDecrement()" oncontextmenu="return false" title="Left: -step. Right: 10× left-click. Alt on: Left -10 Hz, Right -100 Hz">-</button>
+              <button id="set-frequency" onclick="setFrequencyW(event)" onmousedown="setFrequencyW(event)" oncontextmenu="return false" title="Set frequency (press Alt to round to nearest 1 kHz)">Set</button>
+              <button onmousedown="startIncrement(event)" onmouseup="stopIncrement()" onmouseout="stopIncrement()" oncontextmenu="return false" title="Left: +step. Right: 10× left-click. Alt on: Left +10 Hz, Right +100 Hz">+</button>
+              <button onmousedown="startIncrement(event,10)" onmouseup="stopIncrement()" onmouseout="stopIncrement()" oncontextmenu="return false" title="Left: +10× step. Right: 10× left-click. Alt on: Left +100 Hz, Right +1000 Hz">&gt;</button>
+            </div>
 
-                <button id="delete_memory" title="Delete selected memory">Delete</button>
+            <div class="band-row">
+              <label for="band_category">Band:</label>
+              <select name="band_category" id="band_category" title="Select band category.">
+                <!--<option value="" disabled selected hidden>Select Category</option>-->
+                <option value="amateur">Amateur</option>
+                <option value="broadcast">Broadcast</option>
+                <option value="utility">Utility</option>
+                <option value="cb">CB</option>
+              </select>
+              <label for="band">Select:</label>
+              <select name="band" id="band" title="Select Channel.">
+                <option value="" disabled selected hidden>Band</option>
+              </select>
+            </div>
+
+            <div class="tuning-row">
+              <div class="step-row">
+                <label for="step">Step:</label>
+                <select name="step" id="step" onchange="step_changed(this.value)" title="Frequency change step size">
+                  <option value="1">1Hz</option>
+                  <option value="10">10Hz</option>
+                  <option value="100">100Hz</option>
+                  <option value="250">250Hz</option>
+                  <option value="500">500Hz</option>
+                  <option value="1000">1KHz</option>
+                  <option value="5000">5KHz</option>
+                  <option value="9000">9KHz</option>
+                  <option value="10000">10KHz</option>
+                  <option value="100000">100KHz</option>
+                  <option value="1000000">1MHz</option>
+                </select>
               </div>
-              <!-- Row 6: Export/Import buttons -->
-              <div style="display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 4px; width: 100%;">
-                <button id="export_memories" title="Export all channel memories to file" style="width: 60px;">Export</button>
-                <input type="file" id="import_memories" accept="application/json" style="display: none;" />
-                <button id="import_memories_btn" title="Import channel memories from file" style="width: 60px;">Import</button>
+              <div class="tuning-actions">
+                <label class="cursor-toggle"><input type="checkbox" id="cursor" onclick="spectrum.cursorCheck()" value=false name="cursor" title="Check to turn on / off frequency cursor" /> Activate cursor</label>
+                <button class="autoscale-button" id="autoscale" onclick="autoscaleButtonPush()" title="Autoscale the spectrum baseline and maximum dBm">Autoscale</button>
               </div>
             </div>
-        </div>
-        <div>
-            <table style="border: solid; border-color: dimgray; border-radius: 10px; font-size:14px">
-                <tr>
-                    <td>
-                        <div style="display: flex; align-items: center;">
-                            <span style="min-width: 100px; display: inline-block;">Spectrum ceil:</span>
-                            <button id="rangedec" style="width:45px; margin-left: 4px;" onclick="rangeDecrease()" title="Decrease spectrum ceiling dBm">-</button>
-                            <button id="rangeinc" style="width:45px; margin-left: 3px;" onclick="rangeIncrease()" title="Increase spectrum ceiling dBm">+</button>
-                            <input type="number" id="spectrum_max" style="width:54px; margin-left: 4px;" value="" onchange="setSpectrumMax()" title="Spectrum ceiling dBm" />
-                        </div>
-                    </td>
-                    <td rowspan=2>
-                        <div style="display: flex; justify-content: center; width: 100%;">
-                            <input type="text" id="freq" style="color:green; font-size:26px; height:32px;width:125px; border:solid" value="" onchange="setFrequencyW()" title="Frequency direct entry" />
-                        </div>
-                    </td>
-                    <td rowspan=1 align="center">
-                        <label for="mode">Mode:</label>
-                        <select name="mode" id="mode" onchange="setMode(this.value)" title="Select demodulation mode">
-                            <option value="cwu">CWU</option>
-                            <option value="cwl">CWL</option>
-                            <option value="usb">USB</option>
-                                <!-- <option value="wusb">WUSB</option> -->
-                            <option value="lsb">LSB</option>
-                                <!-- <option value="wlsb">WLSB</option> -->
-                            <option value="am">AM</option>
-                            <option value="sam">SAM</option>
-                            <option value="fm">FM</option>
-                            <option value="iq">IQ</option>
-                            <option value="isb">ISB</option>
-                            <option value="user1">USER1</option>
-                            <option value="user2">USER2</option>
-                            <option value="user3">USER3</option>
-                        </select>
-                        <!-- Filter edge controls: compact inputs. Tight margins to save space -->
-                        <div style="display: inline-block; margin-left: 0px; vertical-align: middle;">
-                            <!-- Width increased to allow for numeric text + spinner; step set to 100 Hz for caret increments -->
-                            <input id="filterLowInput" type="number" step="100" inputmode="numeric" placeholder="Low" title="Filter low edge (units sent-as-is); arrows change by 100" style="width:8ch; margin-left:2px;" />
-                            <input id="filterHighInput" type="number" step="100" inputmode="numeric" placeholder="High" title="Filter high edge (units sent-as-is); arrows change by 100" style="width:8ch; margin-left:2px;" />
-                            <!-- Set button moved to memories box to save horizontal space -->
-                        </div>
-                    </td>
-                    <td rowspan=2 colspan=2>
-                        <label for="zoom_level">Zoom:</label>
-                        <input type="range" id="zoom_level" name="zoom" min="0" max="15" oninput="setZoom()" onmouseup="zoomReleased()" list="zmarkers" onmousedown="zoomMouseDown()" onmouseup="zoomMouseUp()" onwheel="adjustRange(this, event)" title="Adjust spectrum zoom level" />
-                        <datalist id="zmarkers">
-                            <option value="1"></option>
-                            <option value="4"></option>
-                            <option value="7"></option>
-                            <option value="10"></option>
-                            <option value="13"></option>
-                            <option value="17"></option>
-                        </datalist>
-                    </td>
-                </tr>
-                <tr>
-                    <td>
-                        <div style="display: flex; align-items: center;">
-                            <span style="min-width: 100px; display: inline-block;">Spectrum floor:</span>
-                            <button id="baseline_down" style="width:45px; margin-left: 4px;" onclick="baselineDown()" title="Lower spectrum baseline position">-</button>
-                            <button id="baseline_up" style="width:45px; margin-left: 3px;" onclick="baselineUp()" title="Raise spectrum baseline position">+</button>
-                            <input type="number" id="spectrum_min" style="width:54px; margin-left: 4px;" value="" onchange="setSpectrumMin()" title="Spectrum floor dBm" />
-                        </div>
-                    </td>
-                    <td style="padding-left: 4px;">
-                        <label for="band_category">Band:</label>
-                        <select name="band_category" id="band_category" title="Select band category.">
-                            <!--<option value="" disabled selected hidden>Select Category</option>-->
-                            <option value="amateur">Amateur</option>
-                            <option value="broadcast">Broadcast</option>
-                            <option value="utility">Utility</option>
-                            <option value="cb">CB</option>
-                        </select>
-                        <label for="band"> &gt; </label>
-                        <select name="band" id="band" title="Select Channel.">
-                            <option value="" disabled selected hidden>Band</option>
-                        </select>
-                            <button id="edge_button" onclick="sendFilterEdges()" title="Send filter low/high edges" style="margin-left:2px; padding:2px 6px; font-size:90%">Edge</button>
-                            <button id="filter_drag_button" onclick="toggleFilterEdgeDrag()" aria-pressed="false" title="Enable Drag before dragging a filter edge on the spectrum" style="margin-left:2px; padding:2px 6px; font-size:90%; opacity:0.6">Drag</button>
-                    </td>
-                </tr>
-                <tr>
-                    <td>
-                        <div style="display: flex; align-items: center;">
-                            <span style="min-width: 100px; display: inline-block;">Spectrum size:</span>
-                            <button style="width:45px; margin-left: 4px;" id="spectrum_size_down" onclick="spectrum.decrementSpectrumPercent()" title="Decrease spectrum size">-</button>
-                            <button style="width:45px; margin-left: 3px;" id="spectrum_size_up" onclick="spectrum.incrementSpectrumPercent()" title="Increase spectrum size">+</button>
-                            <button style="width:34px; margin-left: 35px;" id="round_khz_button" onclick="setFrequencyRoundedW(event)" title="Round tuned frequency to nearest 1 kHz">kHz</button>
-                            <button style="width:34px; margin-left: 2px;" id="alternate_freq_buttons" title="Alternate frequency buttons">Alt</button>
-                        </div>
-                    </td>
-                    <td align="center">
-                        <button onmousedown="startDecrement(event,10)" onmouseup="stopDecrement()" onmouseout="stopDecrement()" oncontextmenu="return false" style="width:22px; font-size:14px; margin-right:2px;" title="Left: -10× step. Right: 10× left-click. Alt on: Left -100 Hz, Right -1000 Hz">&lt;</button>
-                        <button onmousedown="startDecrement(event)" onmouseup="stopDecrement()" onmouseout="stopDecrement()" oncontextmenu="return false" style="width:22px; font-size:14px;" title="Left: -step. Right: 10× left-click. Alt on: Left -10 Hz, Right -100 Hz">-</button>
-                        <button style="color:green; border:solid; padding-left:2px; padding-right:2px;" onclick="setFrequencyW(event)" onmousedown="setFrequencyW(event)" oncontextmenu="return false" title="Set frequency (press Alt to round to nearest 1 kHz)">Set</button>
-                        <button onmousedown="startIncrement(event)" onmouseup="stopIncrement()" onmouseout="stopIncrement()" oncontextmenu="return false" style="width:22px; font-size:14px;" title="Left: +step. Right: 10× left-click. Alt on: Left +10 Hz, Right +100 Hz">+</button>
-                        <button onmousedown="startIncrement(event,10)" onmouseup="stopIncrement()" onmouseout="stopIncrement()" oncontextmenu="return false" style="width:22px; font-size:14px; margin-left:2px;" title="Left: +10× step. Right: 10× left-click. Alt on: Left +100 Hz, Right +1000 Hz">&gt;</button>
-                    </td>
-                    <td rowspan=1 colspan=1 align="center">
-                        <label for="meter">Meter:</label>
-                        <select name="meter" id="meter" onchange="meterType = this.value" title="Signal strength, Signal To Noise Ratio, or Overrange rate meter">
-                            <option value="0">Signal</option>
-                            <option value="1">SNR</option>
-                            <option value="2">OVR</option>
-                        </select>
-                        <button id="cw_instant_button" title="Apply alternate bandwidth" style="margin-left:6px; padding:2px 6px; font-size:90%" disabled>QuickBW</button>
-                        <label for="samprate_select" style="margin-left:6px;">Rate:</label>
-                        <select id="samprate_select" title="Audio sample rate" style="font-size:90%;">
-                            <option value="8000">8k</option>
-                            <option value="12000">12k</option>
-                            <option value="16000">16k</option>
-                            <option value="24000">24k</option>
-                            <option value="48000">48k</option>
-                        </select>
-                    </td>
-                    <td align="center">
-                        <label for="ckKeepFreqCentered" style="margin-right:2px;">AZC</label>
-                        <input type="checkbox" id="ckKeepFreqCentered" title="Auto Zoom Center on frequency change" style="margin-right:2px; vertical-align: middle;" />
-                        <button id="zoomminus" onclick="zoomout()" title="Zoom out spectrum">Out</button>
-                        <button id="zoomcenter" onclick="zoomcenter()" title="Move current frequency to spectrum center">Zoom Center</button>
-                        <button id="zoomplus" onclick="zoomin()" title="Zoom in spectrum">In</button>
-                    </td>
-                </tr>
-                <tr>
-                    <td>
-                        <label for="zoom_level">WF ceil:&nbsp;&nbsp;&nbsp;</label>
-                        <input type="range" id="waterfall_max_range" min="-140" value="-80" max="0" oninput="setWaterfallMax()" onwheel="adjustRange(this, event)" title="Adjust Waterfall Ceiling" />
-                        <input type="text" id="waterfall_max" style="width: 38px" value="" readonly title="Max waterfall dBm level (signal color intensity)" />
-                    </td>
-                    <td align="center">
-                        <label for="step">Step:</label>
-                        <select name="step" id="step" onchange="step_changed(this.value)" title="Frequency change step size">
-                            <option value="1">1Hz</option>
-                            <option value="10">10Hz</option>
-                            <option value="100">100Hz</option>
-                            <option value="250">250Hz</option>
-                            <option value="500">500Hz</option>
-                            <option value="1000">1KHz</option>
-                            <option value="5000">5KHz</option>
-                            <option value="9000">9KHz</option>
-                            <option value="10000">10KHz</option>
-                            <option value="100000">100KHz</option>
-                            <option value="1000000">1MHz</option>
-                        </select>
-                    </td>
-                    <td>
-                        <label for="max_hold">Hold:</label>
-                        <input type="checkbox" id="max_hold" onchange="spectrum.setMaxHold(this.checked)" title="Turn Hold On or Off" />
-                        <label for="decay_list">Max Decay:</label>
-                        <select id="decay_list" onchange="spectrum.setDecay(this.value)" title="Set how long the spectrum max hold lives">
-                            <option value="1">Infinite</option>
-                            <option value="1.0001">1.0001</option>
-                            <option value="1.0005">1.0005</option>
-                            <option value="1.001">1.001</option>
-                            <option value="1.005">1.005</option>
-                            <option value="1.05">1.05</option>
-                            <option value="1.01">1.01</option>
-                            <option value="1.1">1.1</option>
-                        </select>
-                        <label for="filter2_select" style="margin-left:6px;">Filter2:</label>
-                        <select id="filter2_select" title="Secondary (sharper) post-filter length" style="font-size:90%;">
-                            <option value="0">Off</option>
-                        </select>
-                    </td>
-                    <td align="center">
-                        <label for="panner_control" style="font-size:15px">Pan:</label>
-                        <input type="range" list="ticks" id="panner_control" min="-1" max="1" step="0.1" value="0" oninput="setPanner(this.value)" onwheel="adjustRange(this, event)" title="Pan audio left to right" />
-                        <datalist id="ticks">
-                            <option value="-1"></option>
-                            <option value="-0.1"></option>
-                            <option value="0"></option>
-                            <option value=".1"></option>
-                            <option value="1"></option>
-                        </datalist>
-                    </td>
-                </tr>
-                <tr>
-                    <td>
-                        <label for="zoom_level"> WF floor:</label>
-                        <input type="range" id="waterfall_min_range" min="-150" value="-110" max="-40" oninput="setWaterfallMin()" onwheel="adjustRange(this, event)" title="Adjust waterfall floor" style="position: relative; left: 5px;" />
-                        <input type="text" id="waterfall_min" style="width: 38px; position: relative; left: 5px;" value="" readonly title="Minimum waterfall dBm level (background brightness)" />
-                    </td>
-                    <td align="center">
-                        <input type="checkbox" id="cursor" onclick="spectrum.cursorCheck()" value=false name="cursor" title="Check to turn on / off frequency cursor" /> <label for="cursor">Activate cursor</label>
-                    </td>
-                    <td align="center"> 
-                        <input type="checkbox" id="freeze_min_max" title="Freeze Min Max Update" /> <label for="freeze_min_max">Freeze</label>
-                        <input type="checkbox" id="check_live" checked title="Show live spectrum" /> <label for="check_live">Live</label>
-                        <input type="checkbox" id="check_max" onclick="checkMaxMinChanged()" title="Show peak spectrum line" /> <label for="check_max">Max</label>
-                        <input type="checkbox" id="check_min" onclick="checkMaxMinChanged()" title="Show min spectrum line" /> <label for="check_min">Min</label>
-                    </td>
-                    <td align="center" rowspan=2>
-                        <label for="volume_control">&nbsp;Vol:&nbsp;&nbsp;</label>
-                        <input type="range" id="volume_control" min="0" max="1" step="0.01" value="1.0" list="markers" oninput="setPlayerVolume(this.value)" onwheel="adjustRange(this, event)" title="Adjust volume"/>
-                        <datalist id="markers">
-                            <option value="0"></option>
-                            <option value=".25"></option>
-                            <option value=".50"></option>
-                            <option value=".75"></option>
-                            <option value="1"></option>
-                        </datalist>
-                    </td>
-                </tr>
-                <tr align="center">
-                    <td>
-                        <button id="OptionsButton" title="Additional options">Options</button>
-                        &nbsp;&nbsp;
-                        <button id="pause" style="color: blue; border:solid; width:120px" onclick="spectrum.togglePaused()" title="Pause or resume spectrum">Pause</button>
-                    </td>
-                    <td>
-                        <button id="autoscale" style="color:brown; border:solid; width:90px;" onclick="autoscaleButtonPush()" title="Autoscale the spectrum baseline and maximum dBm">Autoscale</button>
-                    </td>
-                    <td align="center">
-                        <button id="audio_button" style="color:DarkViolet; border: solid; width:90px" onclick="audio_start_stop()" value="START" title="Start or stop audio">Start Audio</button>
-                        <span id="audiospan" role="status"></span>
-                        &nbsp;&nbsp;
-                        <label title="Use PCM audio (unchecked uses Opus; takes effect on next audio start)"><input type="checkbox" id="pcm_checkbox" onchange="onPcmCheckboxChange(this.checked)" />&nbsp;PCM</label>
-                        &nbsp;&nbsp;
-                        <button id="toggleRecording" style="width:110px" onclick="toggleAudioRecording()" title="Start/Stop Audio Recording. Do not change frequency while recording." style="margin-right: 10px;">Record</button>
-                    </td>
-                </tr>
-            </table>
-        </div>
-        <div style="display: flex; align-items: center; margin-left: 4px;">
-            <div id="analog_smeter_box" style="border: solid; border-color: dimgray; border-radius: 10px; padding: 2px 2px; background: transparent; display: block;">
-                <canvas id="sMeter" width="220" height="140"></canvas>
-            </div>
-        </div>
-    </div>
-    <div style="height:10px;font-size:10px;">&nbsp;</div>      
+          </section>
 
-    <hr>
-    <div style="height:1px;font-size:1px;"></div>
-    <div style="width: 100%;" id="stat_div">
-        <table id="stat_table">
-                        <tr>
-                                <td><span id="rf_gain"></span></td>
-                                <td>
-                                    <label for="fft_avg_input" style="margin-right:4px;">FFT average:</label>
-                                    <input type="number" id="fft_avg_input" min="1" max="50" step="1" style="width:50px;" title="Set FFT averaging (client side) from 1 to 50" />
+          <section class="panel passband-panel" aria-labelledby="passband-title">
+            <h2 class="panel-title">
+              <span id="passband-title">Passband:</span>
+              <output id="bandwidth" aria-labelledby="passband-title" for="filterLowInput filterHighInput">10000 Hz</output>
+            </h2>
+            <div class="filter-edges">
+              <div class="filter-stepper">
+                <input aria-label="Filter low edge in Hz" id="filterLowInput" type="number" step="100" inputmode="numeric" placeholder="Low" title="Filter low edge (units sent-as-is); arrows change by 100" />
+                <div class="filter-caret-buttons">
+                  <button type="button" aria-controls="filterLowInput" aria-label="Increase low filter edge" data-filter-step="1">▴</button>
+                  <button type="button" aria-controls="filterLowInput" aria-label="Decrease low filter edge" data-filter-step="-1">▾</button>
+                </div>
+              </div>
+              <div class="filter-stepper">
+                <input aria-label="Filter high edge in Hz" id="filterHighInput" type="number" step="100" inputmode="numeric" placeholder="High" title="Filter high edge (units sent-as-is); arrows change by 100" />
+                <div class="filter-caret-buttons">
+                  <button type="button" aria-controls="filterHighInput" aria-label="Increase high filter edge" data-filter-step="1">▴</button>
+                  <button type="button" aria-controls="filterHighInput" aria-label="Decrease high filter edge" data-filter-step="-1">▾</button>
+                </div>
+              </div>
+              <button id="cw_instant_button" title="Apply alternate bandwidth" disabled>QuickBW</button>
+            </div>
+            <div class="passband-actions">
+              <button id="edge_button" onclick="sendFilterEdges()" title="Send filter low/high edges">Edge</button>
+              <button id="filter_drag_button" onclick="toggleFilterEdgeDrag()" aria-pressed="false" title="Enable Drag before dragging a filter edge on the spectrum">Drag</button>
+            </div>
+          </section>
+        </div>
+
+        <div class="panel-stack zoom-audio-stack">
+          <section class="panel zoom-panel" aria-labelledby="zoom-title">
+            <h2 class="panel-title" id="zoom-title">Zoom</h2>
+            <div class="slider-row">
+              <label for="zoom_level">Level:</label>
+              <input type="range" id="zoom_level" name="zoom" min="0" max="15" oninput="setZoom()" onmouseup="zoomReleased(); zoomMouseUp()" list="zmarkers" onmousedown="zoomMouseDown()" onwheel="adjustRange(this, event)" title="Adjust spectrum zoom level" />
+              <datalist id="zmarkers">
+                <option value="1"></option>
+                <option value="4"></option>
+                <option value="7"></option>
+                <option value="10"></option>
+                <option value="13"></option>
+                <option value="17"></option>
+              </datalist>
+            </div>
+            <div class="zoom-buttons">
+              <button id="zoomminus" onclick="zoomout()" title="Zoom out spectrum">Out</button>
+              <button id="zoomcenter" onclick="zoomcenter()" title="Move current frequency to spectrum center">Zoom Center</button>
+              <button id="zoomplus" onclick="zoomin()" title="Zoom in spectrum">In</button>
+            </div>
+            <label class="zoom-center-toggle"><input type="checkbox" id="ckKeepFreqCentered" title="Auto Zoom Center on frequency change" /> Auto Zoom Center</label>
+          </section>
+
+          <section class="panel audio-panel" aria-labelledby="audio-title">
+            <h2 class="panel-title" id="audio-title">Audio</h2>
+            <div class="slider-row">
+              <label for="panner_control">L/R Pan:</label>
+              <span class="pan-slider">
+                <input type="range" id="panner_control" min="-1" max="1" step="0.1" value="0" oninput="setPanner(this.value)" onwheel="adjustRange(this, event)" title="Pan audio left to right" />
+              </span>
+            </div>
+            <div class="slider-row">
+              <label for="volume_control">Volume:</label>
+              <input type="range" id="volume_control" min="0" max="1" step="0.01" value="1.0" list="markers" oninput="setPlayerVolume(this.value)" onwheel="adjustRange(this, event)" title="Adjust volume"/>
+              <datalist id="markers">
+                <option value="0"></option>
+                <option value=".25"></option>
+                <option value=".50"></option>
+                <option value=".75"></option>
+                <option value="1"></option>
+              </datalist>
+            </div>
+            <div class="audio-format">
+              <label for="samprate_select">Rate:</label>
+              <select id="samprate_select" title="Audio sample rate">
+                <option value="8000">8k</option>
+                <option value="12000">12k</option>
+                <option value="16000">16k</option>
+                <option value="24000">24k</option>
+                <option value="48000">48k</option>
+              </select>
+              <label class="pcm-control"><input type="checkbox" id="pcm_checkbox" onchange="onPcmCheckboxChange(this.checked)" /> PCM</label>
+            </div>
+            <div class="audio-actions">
+              <button class="audio-button" id="audio_button" onclick="audio_start_stop()" value="START" title="Start or stop audio">Start Audio</button>
+              <button class="record-button" id="toggleRecording" onclick="toggleAudioRecording()" title="Start/Stop Audio Recording. Do not change frequency while recording.">Record</button>
+            </div>
+            <span id="audiospan" role="status"></span>
+          </section>
+        </div>
+
+        <section class="panel meter-panel" aria-label="Signal meter">
+          <svg id="sMeter" class="meter-face" viewBox="0 0 240 122" role="img" aria-labelledby="meter-dial-title" aria-describedby="meter-dial-calibration">
+            <title id="meter-dial-title">Analog S-meter with S-unit and voltage scales</title>
+            <desc id="meter-dial-calibration">S9 is 50 microvolts at 50 ohms. Each S-unit is 6 decibels. The inner scale uses microvolts through S9 and millivolts above S9, reaching 50 millivolts at S9 plus 60 decibels.</desc>
+            <path class="meter-arc" d="M37 108 A83 83 0 0 1 120 25"></path>
+            <path class="meter-arc meter-high" d="M120 25 A83 83 0 0 1 203 108"></path>
+            <g class="meter-marks">
+              <path d="M29 108h8 M36 73l7 3 M56 44l5 5 M85 24l3 7"></path>
+            </g>
+            <g class="meter-marks meter-high">
+              <path d="M120 17v8 M166 29l-5 7 M199 63l-7 4 M211 108h-8"></path>
+            </g>
+            <g class="meter-labels">
+              <text x="18" y="108">S1</text><text x="27" y="69">S3</text><text x="49" y="37">S5</text>
+              <text x="81" y="15">S7</text><text x="120" y="9">S9</text>
+              <text x="170" y="21">+20</text><text x="207" y="58">+40</text><text x="223" y="108">+60</text>
+            </g>
+            <g class="meter-voltage">
+              <path class="meter-voltage-scale" d="M59 108 A61 61 0 0 1 120 47"></path>
+              <path class="meter-voltage-scale" d="M59 108h6 M62 89l6 2 M71 72l5 4 M84 59l4 5 M101 50l2 6"></path>
+              <path class="meter-voltage-scale meter-high" d="M120 47 A61 61 0 0 1 181 108"></path>
+              <path class="meter-voltage-scale meter-high" d="M120 47v6 M150.5 55.2l-3 5.2 M172.8 77.5l-5.2 3 M181 108h-6"></path>
+              <text x="49" y="108">0</text><text x="52" y="86">10</text><text x="63" y="66">20</text>
+              <text x="78" y="51">30</text><text x="98" y="40">40</text><text x="120" y="37">50</text>
+              <text x="155" y="45">0.5</text><text x="181" y="72">5</text><text x="191" y="108">50</text>
+              <text x="89" y="113" class="meter-unit">µV</text>
+              <text x="151" y="113" class="meter-unit">mV</text>
+            </g>
+            <path id="meter-needle" class="meter-needle" d="M120 108 L120 25"></path>
+            <path id="meter-voltage-marker" class="meter-voltage-needle" d="M120 108 L120 47"></path>
+            <circle class="meter-hub" cx="120" cy="108" r="5"></circle>
+          </svg>
+
+          <div class="meter-readings">
+            <div><span>Signal Power:</span> <strong id="signal-power">—</strong></div>
+            <div class="meter-strength"><span>Signal:</span> <strong id="signal-strength">—</strong></div>
+          </div>
+          <div class="snr-meter">
+            <div class="snr-caption">
+              <span id="snr-label">SNR</span>
+              <span id="signal-noise" class="meter-bar-value" aria-hidden="true">—</span>
+            </div>
+            <div id="snr-bar" class="meter-bar snr-bar" role="meter" aria-labelledby="snr-label" aria-valuemin="-40" aria-valuemax="50" aria-valuenow="0" aria-valuetext="Waiting for receiver data"><span></span></div>
+            <div class="snr-scale" role="group" aria-label="Typical minimum SNR by mode at a 2,500 Hz reference bandwidth">
+              <span class="snr-zero-label" aria-hidden="true">0</span>
+              <span class="snr-threshold wspr-threshold" data-snr-low="-29" data-snr-high="-28"><abbr title="−29 to −28 dB, ~6 Hz signal bandwidth. WSPR-15 reaches roughly −38 dB.">WSPR</abbr></span>
+              <span class="snr-threshold ft8-threshold" data-snr-low="-21" data-snr-high="-21"><abbr title="−21 dB, ~50 Hz signal bandwidth.">FT8</abbr></span>
+              <span class="snr-threshold" data-snr-low="-18" data-snr-high="-12"><abbr title="−18 to −12 dB, ~50–200 Hz signal bandwidth.">CW</abbr></span>
+              <span class="snr-threshold" data-snr-low="6" data-snr-high="10"><abbr title="+6 to +10 dB, ~2,400–2,500 Hz signal bandwidth.">SSB</abbr></span>
+              <span class="snr-threshold" data-snr-low="15" data-snr-high="20"><abbr title="+15 to +20 dB, ~6,000–10,000 Hz signal bandwidth.">AM</abbr></span>
+              <span class="snr-reference">2.5 kHz ref.</span>
+            </div>
+          </div>
+          <div class="ovl-meter">
+            <span id="ovl-label">OVL</span>
+            <output id="ovl-value" class="meter-bar ovl-bar" aria-labelledby="ovl-label">0</output>
+          </div>
+        </section>
+      </section>
+
+      <nav class="footer-actions" aria-label="Additional receiver controls" tabindex="0">
+        <a class="footer-display" id="wwv_solar" href="https://www.solarham.com/" target="_blank" rel="noopener">WWV</a>
+        <button type="button" data-dialog="parametrics" aria-haspopup="dialog">Detailed Parametrics</button>
+        <button type="button" id="OptionsButton" data-dialog="optionsDialog" disabled aria-haspopup="dialog">Advanced Controls</button>
+        <button type="button" data-dialog="help" aria-haspopup="dialog">HELP</button>
+        <span class="footer-display footer-address">https://www.qrz.com/db/WA2N</span>
+      </nav>
+    </div>
+    </div>
+
+    <dialog id="parametrics" class="scrolling-dialog" aria-label="Detailed Parametrics">
+      <form method="dialog" class="dialog-close"><button>Close</button></form>
+      <div class="dialog-scroll" role="region" aria-label="Receiver readings and notes" tabindex="0">
+        <div class="receiver-metadata"><strong id="heading">Web SDR + ka9q-radio</strong> <span id="version"></span></div>
+        <div id="stat_div">
+          <table id="stat_table" class="parametrics-table">
+            <colgroup><col class="parametrics-first"><col class="parametrics-second"><col></colgroup>
+            <tr>
+            <td><span id="rf_gain"></span></td>
+            <td>
+                                    <label for="fft_avg_input">FFT average:</label>
+                                    <input type="number" id="fft_avg_input" min="1" max="50" step="1" title="Set FFT averaging (client side) from 1 to 50" />
                                 </td>
-                                <td><span id="gps_time"></span></td>
-                        </tr>
-                        <tr>
-                                <td><span id="rf_attn"></span></td>
-                                <td>
-                                    <label for="spectrum_average_input" style="margin-right:4px;">Spectrum average:</label>
-                                    <input type="number" id="spectrum_average_input" min="1" max="150" step="1" style="width:50px;" title="Set Spectrum averaging (server side) from 1 to 150" value="10" />
+            <td><span id="gps_time"></span></td>
+            </tr>
+            <tr>
+            <td><span id="rf_attn"></span></td>
+            <td>
+                                    <label for="spectrum_average_input">Spectrum average:</label>
+                                    <input type="number" id="spectrum_average_input" min="1" max="150" step="1" title="Set Spectrum averaging (server side) from 1 to 150" value="10" />
                                 </td>
-                                <td><span id="uptime"></span></td>
-                        </tr>
-                        <tr>
-                                <td><span id="rf_cal"></span></td>
-                                <td><span id="hz_per_bin"></span></td>
-                                <td><span id="adc_overs"></span></td>
-                        </tr>
-            <tr>
-                <td><span id="rf_agc"></span></td>
-                <td><span id="bins"></span></td>
-                <td><span id="adc_last_over"></span></td>
+            <td><span id="uptime"></span></td>
             </tr>
             <tr>
-                <td><span id="if_power"></span></td>
-                <td><span id="ssrc"></span></td>
-                <td><span id="noise_bw"></span></td>
+            <td><span id="rf_cal"></span></td>
+            <td><span id="hz_per_bin"></span></td>
+            <td><span id="adc_overs"></span></td>
             </tr>
             <tr>
-                <td><span id="noise_density"></span></td>
-                <td><span id="snr"></span></td>
-                <td><span id="cursor_data"></span></td>
+            <td><span id="rf_agc"></span></td>
+            <td><span id="bins"></span></td>
+            <td><span id="adc_last_over"></span></td>
             </tr>
             <tr>
-                <td><span id="span"></span></td>
-                <td><span id="decay"></span></td>
-                <td><span id="rx_rate"></span></td>
+            <td><span id="if_power"></span></td>
+            <td><span id="ssrc"></span></td>
+            <td><span id="noise_bw"></span></td>
             </tr>
             <tr>
-                <td><a id="wwv_solar" href="https://www.solarham.com/" target="_blank" style="text-decoration: underline; color: inherit;"></a></td>
-                <td><span id="adc_samp_rate"></span></td>
-                <td><span id="filter_drops"></span>&nbsp;|&nbsp;<span id="output_errors"></span></td>
+            <td><span id="noise_density"></span></td>
+            <td><span id="snr"></span></td>
+            <td><span id="cursor_data"></span></td>
+            </tr>
+            <tr>
+            <td><span id="span"></span></td>
+            <td><span id="decay"></span></td>
+            <td><span id="rx_rate"></span></td>
+            </tr>
+            <tr>
+            <td colspan="2"><span id="adc_samp_rate"></span></td>
+            <td><span id="filter_drops"></span>&nbsp;|&nbsp;<span id="output_errors"></span></td>
             </tr>
         </table>
-    </div>
-    <!-- Placeholder for the dialog box -->
-    <div id="dialogPlaceholder"></div>
-   
-    <span id="info"> </span>
-    <br><br>
-    <div id="note_div">Notes (free-form entry):&nbsp;<textarea id="note_text" class="no-scrollbars" title="Adds note to the file created by the [write info file] button"></textarea></div>
-    <br>
-    <h4>Help:</h4>
-    <ul>
-        <li>Use left mouse to click to a frequency.</li>
-        <li>Right click and drag the spectrum to shift frequency</li>
-        <li>Left click and drag the spectrum to pan left and right</li>
-        <li>Use mouse wheel to increment or decrement frequency by Step amount.</li>
-        <li>Enter frequency in kHz and hit Return or press Set to change frequency</li>
-        <li>Press Alt button to change behavior of the '&lt; - Set + and &gt;' buttons. In Alt mode, these buttons adjust frequency by larger steps and Set rounds to the nearest 1 kHz with a left mouse click</li>
-        <li>With a right mouse click, the frequency change buttons above change the frequency by 10x the value of the left click </li>
-        <li>Tick the 'Activate cursor' box to enable cursor: use wheel or click to select cursor location</li>
-        <li>Click on the 'Autoscale' button to set amplitude range to fit current spectrum</li>
-        <li>The 'Max hold decay' setting adjusts how slowly the max hold trace decays</li>
-        <li>The Channel Memory box saves / restores up to 100 current frequencies and modes with descriptions</li>
-        <li>Audio starts when connected unless "Start audio on launch" is unchecked in Options. If the browser blocks autoplay, click or press a key to enable sound.</li>
-        <li>Space bar toggles audio (when not in full screen mode)</li>
-        <li>Check AZC to enable Auto Zoom Center to scroll spectrum background and keep tuned frequency centered</li>
-        <li>Use the Edge button to send the filter low and high edge frequencies set in the text boxes next to the mode selector</li>
-        <li>Press QuickBW button to change filter low and high filter edges to change filters to settings saved with Save QuickBW in Options dialog</li>
-        <li>'f' to toggle fullscreen mode on and off</li>
-    </ul>
-   <p><b>If the spectrum display/waterfall is full screen, these keyboard shortcuts are active:</b></p>
-   <ul>
-        <li>Press space to toggle pause/run mode (only when focused on the spectrum display, otherwise audio is toggled)</li>
-        <li>'f' to toggle fullscreen mode on and off</li>
-        <li>'c' to step through the colormap options</li>
-        <li>up/down arrow shifts the spectrum trace up/down</li>
-        <li>left/right arrow increases/decreases amplitude range</li>
-        <li>'s'/'w' to increase/decrease size of spectrum display</li>
-        <li>'+'/'-' to increase/decrease FFT averaging</li>
-        <li>'m' to toggle max hold mode</li>
-        <li>'z' to center spectrum</li>
-        <li>'i' to zoom in spectrum</li>
-        <li>'o' to zoom out spectrum</li>
-        <li>'a' to autoscale</li>
-   </ul>    
-   <div style="font-size:small;">
-        <b>Current:</b> <span id="version"></span>
-        <ul>
-            <li>v2.91: Redesigned as single-session per-client workers managed by systemd socket activation behind nginx, removed libonion with direct RFC 6455 WebSockets, and simplified backend-authoritative state synchronization</li>
-            <li>v2.90: Refactored communication with radiod</li>
-            <li>v2.89: Added continuous averaged autoscale mode and automatic audio startup with an option to start audio manually, fixed memory recall below 100 kHz</li>
-            <li>v2.88: Audio fix for new ka9q-radio backend</li>
-            <li>v2.87: Command verification with radiod uses tags, expand filter2 options</li>
-            <li>v2.86: Shift filter edges with left mouse drag, audio sample rate override, kHz rounding button, Filter2 override, 100 channel memory expansion</li>
-            <li>v2.85: Add ISB mode</li>
-            <li>v2.84: Include lifetime on radiod commands, Start Stop Spectrum stops spectrum network streaming, ssrc's now randomized, IP Blacklist</li>
-            <li>v2.83: Extensive websocket improvements, Audio Pan slider persists and loads, remove CHU</li>
-            <li>v2.82: Per session poll rate, Opus Audio</li>
-            <li>v2.81: Adjustable FFT window and overlap, Auto Zoom Center (AZC), CW shift tone is changeable, right click on frequency buttons changes frequency by 10x the left click value</li>
-            <li>v2.80: Throttled websocket commands. Adopt back end changes checkbox allows KA9Q's control pgm to control the gui. Faster response to GUI changes</li>
-            <li>v2.79: Added CB band selector & channels, more band edges, more zoom levels, spectrum averaging input, waterfall bias setting, Alternate frequency set buttons, Spectrum Window Type - by Phil KA9Q & Wayne WA2N</li>
-            <li>v2.78: Add red "pip" indicator for base frequency when in CWU or CWL mode, add QuickBW function</li>
-            <li>v2.77: Change WWV link to solarhams.com, increase radiod polling max rate to 2000 ms, added band edge arrows, radiod api fixes</li>
-            <li>v2.76: Left click-drag mouse now pans spectrum & waterfall, enunciator added if tuned frequency is outside spectrum, added band edge markers, space toggles audio, set poll rate, adjust filter widths</li>
-            <li>v2.75: Overlay trace load aligns spectrum, spectrum slides to follow mouse at ends, new keyboard shortcuts, up/down input boxes for spectrum floor and fft averaging</li>
-            <li>v2.74: Added export to disk of max, min & current spectrum with load from disk to new trace and clear buttons, Freeze checkbox, Solar conditions and link</li>
-            <li>v2.73: Increased maximum volume by 12 dB, save volume level</li>
-            <li>v2.72: Added channel memories, added band category selector and related channels</li>
-            <li>v2.71: Added analog S Meter, band change to same band resets frequency on firefox, SNR shows negative values, SNR meter is red if SNR is &lt; 0, right click and drag shifts spectrum</li>
-            <li>v2.70: Improved autoscale, added option to slow the waterfall, added tighter zoom levels</li>
-        </ul>
-        <b>Credits:</b>
+        </div>
+        <label class="notes" id="note_div">Notes (free-form entry): <textarea id="note_text" rows="2" title="Adds a note to the Write Info export"></textarea></label>
+      </div>
+    </dialog>
+
+    <dialog id="optionsDialog" class="scrolling-dialog" aria-label="Advanced Controls">
+      <form method="dialog" class="dialog-close"><button>Close</button></form>
+      <div class="dialog-scroll advanced-controls" role="region" aria-label="Advanced settings" tabindex="0">
+        <section class="display-controls" aria-labelledby="advanced-spectrum-title">
+          <h3 id="advanced-spectrum-title">Spectrum and Waterfall</h3>
+          <div class="nudge-row">
+            <label for="spectrum_max">Spectrum ceil:</label>
+            <button id="rangedec" onclick="rangeDecrease()" title="Decrease spectrum ceiling dBm">-</button> <button id="rangeinc" onclick="rangeIncrease()" title="Increase spectrum ceiling dBm">+</button> <input type="number" id="spectrum_max" value="" onchange="setSpectrumMax()" title="Spectrum ceiling dBm" />
+          </div>
+          <div class="nudge-row">
+            <label for="spectrum_min">Spectrum floor:</label>
+            <button id="baseline_down" onclick="baselineDown()" title="Lower spectrum baseline position">-</button> <button id="baseline_up" onclick="baselineUp()" title="Raise spectrum baseline position">+</button> <input type="number" id="spectrum_min" value="" onchange="setSpectrumMin()" title="Spectrum floor dBm" />
+          </div>
+          <div class="nudge-row">
+            <span>Spectrum size:</span>
+            <button id="spectrum_size_down" onclick="spectrum.decrementSpectrumPercent()" title="Decrease spectrum size">-</button> <button id="spectrum_size_up" onclick="spectrum.incrementSpectrumPercent()" title="Increase spectrum size">+</button>
+          </div>
+          <div class="slider-row">
+            <label for="waterfall_max_range">WF ceil:</label>
+            <input type="range" id="waterfall_max_range" min="-140" value="-80" max="0" oninput="setWaterfallMax()" onwheel="adjustRange(this, event)" title="Adjust Waterfall Ceiling" /> <input type="text" id="waterfall_max" value="" readonly title="Max waterfall dBm level (signal color intensity)" />
+          </div>
+          <div class="slider-row">
+            <label for="waterfall_min_range">WF floor:</label>
+            <input type="range" id="waterfall_min_range" min="-150" value="-110" max="-40" oninput="setWaterfallMin()" onwheel="adjustRange(this, event)" title="Adjust waterfall floor" /> <input type="text" id="waterfall_min" value="" readonly title="Minimum waterfall dBm level (background brightness)" />
+          </div>
+          <div class="spectrum-actions"><button type="button" class="autoscale-button" onclick="autoscaleButtonPush()">Autoscale</button> <button id="pause" onclick="spectrum.togglePaused()" title="Pause or resume spectrum">Pause</button></div>
+          <div class="display-options">
+            <label><input type="checkbox" id="max_hold" onchange="spectrum.setMaxHold(this.checked)" title="Turn Hold On or Off" /> Hold</label>
+            <label><input type="checkbox" id="check_live" checked title="Show live spectrum" /> Live</label>
+            <label><input type="checkbox" id="check_max" onclick="checkMaxMinChanged()" title="Show peak spectrum line" /> Max</label>
+            <label><input type="checkbox" id="check_min" onclick="checkMaxMinChanged()" title="Show min spectrum line" /> Min</label>
+            <label><input type="checkbox" id="freeze_min_max" title="Freeze Min Max Update" /> Freeze</label>
+            <label for="decay_list">Max Decay:</label> <select id="decay_list" onchange="spectrum.setDecay(this.value)" title="Set how long the spectrum max hold lives"> <option value="1">Infinite</option> <option value="1.0001">1.0001</option> <option value="1.0005">1.0005</option> <option value="1.001">1.001</option> <option value="1.005">1.005</option> <option value="1.05">1.05</option> <option value="1.01">1.01</option> <option value="1.1">1.1</option> </select>
+            <label for="filter2_select">Filter2:</label> <select id="filter2_select" title="Secondary (sharper) post-filter length"> <option value="0">Off</option> </select>
+          </div>
+        </section>
+        <div id="dialogPlaceholder"></div>
+      </div>
+    </dialog>
+
+    <dialog id="help" class="scrolling-dialog" aria-label="Help">
+      <form method="dialog" class="dialog-close"><button>Close</button></form>
+      <div class="dialog-scroll reference-body" role="region" aria-label="Help instructions" tabindex="0">
+        <div class="help-columns">
+          <section aria-labelledby="help-receiver-title">
+            <h3 id="help-receiver-title">Receiver controls</h3>
+            <ul>
+              <li>Use left mouse to click to a frequency.</li>
+              <li>Right click and drag the spectrum to shift frequency</li>
+              <li>Left click and drag the spectrum to pan left and right</li>
+              <li>Use mouse wheel to increment or decrement frequency by Step amount.</li>
+              <li>Enter frequency in kHz and hit Return or press Set to change frequency</li>
+              <li>Roll the mouse wheel over a digit in the frequency field to change that place value.</li>
+              <li>Press Alt button to change behavior of the '&lt; - Set + and &gt;' buttons. In Alt mode, these buttons adjust frequency by larger steps and Set rounds to the nearest 1 kHz with a left mouse click</li>
+              <li>With a right mouse click, the frequency change buttons above change the frequency by 10x the value of the left click</li>
+              <li>Tick the 'Activate cursor' box to enable cursor: use wheel or click to select cursor location</li>
+              <li>Click on the 'Autoscale' button to set amplitude range to fit current spectrum</li>
+              <li>The 'Max hold decay' setting adjusts how slowly the max hold trace decays</li>
+              <li>The Channel Memory box saves / restores up to 100 current frequencies and modes with descriptions</li>
+              <li>Audio starts when connected unless "Start audio on launch" is unchecked in Advanced Controls. If the browser blocks autoplay, click or press a key to enable sound.</li>
+              <li>Space bar toggles audio (when not in full screen mode)</li>
+              <li>Check Auto Zoom Center to scroll spectrum background and keep tuned frequency centered</li>
+              <li>Use the Edge button in Passband to apply the low and high filter edges.</li>
+              <li>Turn on Drag in Passband to move either filter edge on the spectrum.</li>
+              <li>Press QuickBW button to change filter low and high filter edges to change filters to settings saved with Save QuickBW in the Advanced Controls dialog</li>
+              <li>Press F or tap Fullscreen to cycle through graphs, panels, and the regular view.</li>
+            </ul>
+          </section>
+          <section aria-labelledby="help-shortcuts-title">
+            <h3 id="help-shortcuts-title">If the spectrum display/waterfall is full screen, these keyboard shortcuts are active:</h3>
+            <ul>
+              <li>Press space to toggle pause/run mode (only when focused on the spectrum display, otherwise audio is toggled)</li>
+              <li>Press F or tap Fullscreen to cycle through graphs, panels, and the regular view.</li>
+              <li>'c' to step through the colormap options</li>
+              <li>up/down arrow shifts the spectrum trace up/down</li>
+              <li>left/right arrow increases/decreases amplitude range</li>
+              <li>'s'/'w' to increase/decrease size of spectrum display</li>
+              <li>'+'/'-' to increase/decrease FFT averaging</li>
+              <li>'m' to toggle max hold mode</li>
+              <li>'z' to center spectrum</li>
+              <li>'i' to zoom in spectrum</li>
+              <li>'o' to zoom out spectrum</li>
+              <li>'a' to autoscale</li>
+            </ul>
+          </section>
+        </div>
+        <details class="receiver-credits">
+        <summary>Credits</summary>
         <ul>
             <li>Web Server by John Melton, G0ORX (<a href="https://github.com/g0orx/ka9q-radio">github</a>)</li>
             <li>ka9q-radio by Phil Karn, KA9Q (<a href="https://github.com/ka9q/ka9q-radio">github</a>)</li>
@@ -449,8 +445,9 @@
             <li>Low-level code updates by Scott Newell, N5TNL</li>
             <li>UI added features and updates: Wayne Roth, WA2N, Jim Lill, WA2ZKD and Phil Karn, KA9Q</li>
         </ul>
-    </div>
-    <hr>
-    <br>
+        </details>
+      </div>
+    </dialog>
+  </main>
 </body>
 </html>

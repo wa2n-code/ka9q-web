@@ -268,7 +268,8 @@ function Spectrum(id, options) {
         return validFrequency;
     };
 
-    this.canvas.addEventListener('mousedown', function(e) {
+    this.canvas.addEventListener('pointerdown', function(e) {
+        if (!e.isPrimary) return;
         if (e.button === 0) { // Left mouse button: start possible click or drag, or filter-edge drag
             const edgePixels = window.filterEdgeDragEnabled ? spectrum.getFilterEdgeScreenX() : null;
             if (edgePixels) {
@@ -276,7 +277,7 @@ function Spectrum(id, options) {
                 const distHigh = Math.abs(e.offsetX - edgePixels.xHigh);
                 // Grab whichever edge is closest, as long as it's within the hit tolerance.
                 // This lets the low edge be grabbed even when it sits very near the carrier.
-                if (Math.min(distLow, distHigh) <= FILTER_EDGE_HIT_PX) {
+                if (Math.min(distLow, distHigh) <= (e.pointerType === 'touch' ? 15 : FILTER_EDGE_HIT_PX)) {
                     spectrum._filterDragEdge = (distLow <= distHigh) ? 'low' : 'high';
                     spectrum.canvas.style.cursor = 'ew-resize';
                     e.preventDefault();
@@ -306,7 +307,8 @@ function Spectrum(id, options) {
     });
 
     // Hover feedback: show a resize cursor when over a filter edge (not while dragging)
-    this.canvas.addEventListener('mousemove', function(e) {
+    this.canvas.addEventListener('pointermove', function(e) {
+        if (e.pointerType === 'touch') return;
         if (leftDown || isDragging || spectrum._filterDragEdge) return;
         const edgePixels = window.filterEdgeDragEnabled ? spectrum.getFilterEdgeScreenX() : null;
         if (!edgePixels) { spectrum.canvas.style.cursor = ""; return; }
@@ -315,7 +317,8 @@ function Spectrum(id, options) {
         spectrum.canvas.style.cursor = (Math.min(distLow, distHigh) <= FILTER_EDGE_HIT_PX) ? "ew-resize" : "";
     });
 
-    window.addEventListener('mousemove', function(e) {
+    window.addEventListener('pointermove', function(e) {
+        if (!e.isPrimary) return;
         const rect = spectrum.canvas.getBoundingClientRect();
         // Dragging a filter edge (low or high) takes priority over spectrum panning
         if (spectrum._filterDragEdge) {
@@ -438,7 +441,7 @@ function Spectrum(id, options) {
         }
 
         spectrum.setFrequency(pendingFreqHz);
-        document.getElementById("freq").value = (pendingFreqHz / 1000).toFixed(3);
+        setFrequencyReadout((pendingFreqHz / 1000).toFixed(3));
         const freqMsg = "F:" + (pendingFreqHz / 1000).toFixed(3);
         try {
             if (typeof ws === 'undefined' || !ws || ws.readyState !== WebSocket.OPEN) {
@@ -463,7 +466,8 @@ function Spectrum(id, options) {
             spectrum.drawSpectrumWaterfall(spectrum.bin_copy, false);
         }
     });
-    window.addEventListener('mouseup', function(e) {
+    window.addEventListener('pointerup', function(e) {
+        if (!e.isPrimary) return;
         // Finalize a filter-edge drag: send final edges and bail out before quick-click/pan logic
         if (spectrum._filterDragEdge && e.button === 0) {
             try { if (typeof sendFilterEdges === 'function') sendFilterEdges(true); } catch (err) { console.warn('Failed to send final filter edges', err); }
@@ -476,7 +480,7 @@ function Spectrum(id, options) {
             const dragDuration = Date.now() - leftStartTime;
             // compute distance in canvas coords
             const rect = spectrum.canvas.getBoundingClientRect();
-            const mouseX = (typeof e.offsetX === 'number') ? e.offsetX : (e.clientX - rect.left);
+            const mouseX = e.clientX - rect.left;
             const dragDistance = Math.abs(mouseX - leftStartX);
             if (!leftDragStarted && dragDuration < 250 && dragDistance < dragThreshold) {
                 const hzPerPixel = spectrum.spanHz / spectrum.canvas.width;
@@ -490,7 +494,7 @@ function Spectrum(id, options) {
                         spectrum.drawSpectrumWaterfall(spectrum.bin_copy, false);
                     }
                 } else {
-                    document.getElementById("freq").value = snapped_khz.toFixed(3);
+                    setFrequencyReadout(snapped_khz.toFixed(3));
                     const snapMsg = "F:" + snapped_khz.toFixed(3);
                     if (typeof sendControl === 'function') sendControl('freq', snapMsg, 200);
                     else ws.send(snapMsg);
@@ -591,7 +595,7 @@ function Spectrum(id, options) {
                     return;
                 }
                 spectrum.setFrequency(snapped_freq);
-                document.getElementById("freq").value = (snapped_freq / 1000).toFixed(3);
+                setFrequencyReadout((snapped_freq / 1000).toFixed(3));
                     const snapFreqMsg = "F:" + (snapped_freq / 1000).toFixed(3);
                     if (typeof sendControl === 'function') sendControl('freq', snapFreqMsg, 200);
                     else ws.send(snapFreqMsg);
@@ -603,6 +607,21 @@ function Spectrum(id, options) {
                 tryFlushPendingFreq();
             } catch (e) {}
         }
+    });
+    window.addEventListener('pointercancel', function(e) {
+        if (!e.isPrimary) return;
+        if (spectrum._filterDragEdge) sendFilterEdges(true);
+        spectrum._filterDragEdge = null;
+        spectrum._leftDragging = false;
+        spectrum._dragShiftPx = 0;
+        spectrum._leftStartCenterHz = undefined;
+        spectrum._lastDragDx = undefined;
+        leftDown = false;
+        leftDragStarted = false;
+        isDragging = false;
+        dragStarted = false;
+        pendingFreqHz = null;
+        spectrum.canvas.style.cursor = '';
     });
 }
 
@@ -830,18 +849,20 @@ Spectrum.prototype.addWaterfallRow = function(bins) {
         }
     }
 
-    // Always copy the waterfall to the main canvas
-    var width = this.ctx.canvas.width;
-    var height = this.ctx.canvas.height;
+    this.paintWaterfall();
+    if (lineDecimation > 1000000) lineDecimation = 0;
+};
+
+Spectrum.prototype.paintWaterfall = function() {
+    const { width, height } = this.canvas;
+    const waterfallHeight = height - this.spectrumHeight;
+    const rows = Math.min(this.wf_rows, waterfallHeight);
+    if (width < 1 || rows < 1 || this.wf_size < 1) return;
     this.ctx.imageSmoothingEnabled = false;
-    var rows = Math.min(this.wf_rows, height - this.spectrumHeight);
     this.ctx.drawImage(this.ctx_wf.canvas,
         0, 0, this.wf_size, rows,
-        0, this.spectrumHeight, width, height - this.spectrumHeight);
-
-    // Reset lineDecimation to avoid overflow
-    if (lineDecimation > 1000000) lineDecimation = 0;
-}
+        0, this.spectrumHeight, width, waterfallHeight);
+};
 
 /**
  * Draws the FFT (Fast Fourier Transform) trace on the spectrum display canvas.
@@ -1506,7 +1527,7 @@ Spectrum.prototype.addData = function(data) {
  * - Calls `resize` to ensure the display is properly sized.
  * The function applies optional biases to the spectrum and waterfall ranges for optimal visual presentation.
  */
-Spectrum.prototype.drawSpectrumWaterfall = function(data,getNewMinMax, force) 
+Spectrum.prototype.drawSpectrumWaterfall = function(data, getNewMinMax, force, repaintOnly)
 {
     // If a suppression window is active (user-initiated change), skip
     // remote-driven draws unless `force` is true.
@@ -1528,9 +1549,10 @@ Spectrum.prototype.drawSpectrumWaterfall = function(data,getNewMinMax, force)
                 }
             }
         }
-        this.drawSpectrum(data);
-        this.addWaterfallRow(data);
         this.resize();
+        this.drawSpectrum(data);
+        if (repaintOnly) this.paintWaterfall();
+        else this.addWaterfallRow(data);
 }
 
 /**
@@ -1630,8 +1652,16 @@ Spectrum.prototype.measureMinMax = function(data) {
             return true;
 }
 
+Spectrum.prototype.getSpectrumHeight = function(height) {
+    const phoneWaterfall = parseFloat(this.canvas.parentElement.style.getPropertyValue('--phone-waterfall-height'));
+    const pixels = phoneWaterfall > 0
+        ? (height - phoneWaterfall) * this.spectrumPercent / 65
+        : height * this.spectrumPercent / 100;
+    return Math.max(0, Math.min(height, Math.round(pixels)));
+};
+
 Spectrum.prototype.updateSpectrumRatio = function() {
-    this.spectrumHeight = Math.round(this.canvas.height * this.spectrumPercent / 100.0);
+    this.spectrumHeight = this.getSpectrumHeight(this.canvas.height);
 
     this.gradient = this.ctx.createLinearGradient(0, 0, 0, this.spectrumHeight);
     for (var i = 0; i < this.colormap.length; i++) {
@@ -1645,9 +1675,10 @@ Spectrum.prototype.updateSpectrumRatio = function() {
 Spectrum.prototype.resize = function() {
     var width = this.canvas.clientWidth;
     var height = this.canvas.clientHeight;
+    if (width < 1 || height < 1) return;
 
     if (this.canvas.width != width ||
-        this.canvas.height != height) {
+        this.canvas.height != height || this.spectrumHeight !== this.getSpectrumHeight(height)) {
         this.canvas.width = width;
         this.canvas.height = height;
         this.updateSpectrumRatio();
@@ -1677,6 +1708,8 @@ Spectrum.prototype.setSpectrumPercent = function(percent) {
         this.spectrumPercent = percent;
         this.updateSpectrumRatio();
     }
+    this.resize();
+    if (this.bin_copy?.length) this.drawSpectrumWaterfall(this.bin_copy, false, true, true);
     this.saveSettings();
 }
 
@@ -1946,42 +1979,6 @@ Spectrum.prototype.saveSettings = function() {
     }
 }
 
-Spectrum.prototype.toggleFullscreen = function() {
-    if (!this.fullscreen) {
-        if (this.canvas.requestFullscreen) {
-            this.canvas.requestFullscreen();
-        } else if (this.canvas.mozRequestFullScreen) {
-            this.canvas.mozRequestFullScreen();
-        } else if (this.canvas.webkitRequestFullscreen) {
-            this.canvas.webkitRequestFullscreen();
-        } else if (this.canvas.msRequestFullscreen) {
-            this.canvas.msRequestFullscreen();
-        }
-        this.fullscreen = true;
-    } else {
-        if (document.exitFullscreen) {
-            document.exitFullscreen();
-        } else if (document.mozCancelFullScreen) {
-            document.mozCancelFullScreen();
-        } else if (document.webkitExitFullscreen) {
-            document.webkitExitFullscreen();
-        } else if (document.msExitFullscreen) {
-            document.msExitFullscreen();
-        }
-        this.fullscreen = false;
-        // If the user exits fullscreen and the spectrum was paused, resume it so
-        // the display updates continue (user likely wants to return to live view).
-        try {
-            if (this.paused) {
-                this.togglePaused();
-            }
-        } catch (e) {
-            // don't let errors prevent fullscreen exit
-            console.warn('Failed to auto-resume after exiting fullscreen', e);
-        }
-    }
-}
-
 Spectrum.prototype.forceAutoscale = function(autoScaleCounterStart,waitToAutoscale = true) {
     this.autoscale = true;
     if(waitToAutoscale)
@@ -2028,16 +2025,10 @@ Spectrum.prototype.applyAveragedAutoscale = function() {
 }
 
 Spectrum.prototype.onKeypress = function(e) {
-    // Allow 'f' to toggle fullscreen at any time. All other keys should only respond
-    // when the spectrum is in fullscreen mode to avoid accidental key actions.
-    if (e.key !== "f" && !this.fullscreen) {
-        return;
-    }
+    if (!this.fullscreen) return;
 
     if (e.key == " ") {
         this.togglePaused();
-    } else if (e.key == "f") {
-        this.toggleFullscreen();
     } else if (e.key == "c") {
         this.toggleColor();
     } else if (e.key == "ArrowUp") {
@@ -2378,8 +2369,7 @@ Spectrum.prototype.loadOverlayTrace = function() {
                     
                     // Always update frequency and span input boxes in the UI
                     if (fileCenterHz !== null && !isNaN(fileCenterHz)) {
-                        let freqElem = document.getElementById('freq'); // get the current frequency input box
-                        if (freqElem) freqElem.value = (fileCenterHz / 1000).toFixed(3);    // set to file center frequency in kHz to start, may put it back later
+                        setFrequencyReadout((fileCenterHz / 1000).toFixed(3));
                     }
                     if (fileLowHz !== null && fileHighHz !== null && !isNaN(fileLowHz) && !isNaN(fileHighHz)) {
                         let spanElem = document.getElementById('span'); // get the current span input box   
@@ -2484,8 +2474,7 @@ Spectrum.prototype.loadOverlayTrace = function() {
                             }
                             // Send command to backend to restore the tuned frequency
                             if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
-                                let freqElem = document.getElementById('freq');
-                                if (freqElem) freqElem.value = (newTunedFreq / 1000).toFixed(3);
+                                setFrequencyReadout((newTunedFreq / 1000).toFixed(3));
                                 const fm = "F:" + (newTunedFreq / 1000).toFixed(3);
                                 if (typeof sendControl === 'function') sendControl('freq', fm, 80);
                                 else ws.send(fm);
@@ -2660,10 +2649,10 @@ Spectrum.prototype.clearOverlayTrace = function() {
     const origDrawSpectrumWaterfall = Spectrum.prototype.drawSpectrumWaterfall;
     
     // Replace with our patched version that also draws the overlay
-    Spectrum.prototype.drawSpectrumWaterfall = function(bins, updateWaterfall) {
+    Spectrum.prototype.drawSpectrumWaterfall = function(bins, updateWaterfall, force, repaintOnly) {
         try {
             // Call the original function first
-            origDrawSpectrumWaterfall.call(this, bins, updateWaterfall);
+            origDrawSpectrumWaterfall.call(this, bins, updateWaterfall, force, repaintOnly);
 
             // Then draw all overlay traces if present
             if (this._overlayTraces && Array.isArray(this._overlayTraces)) {
@@ -2676,7 +2665,7 @@ Spectrum.prototype.clearOverlayTrace = function() {
                     ctx.globalAlpha = 1.0;
                     ctx.strokeStyle = colors[t % colors.length];
                     ctx.lineWidth = 2;
-                    const spectrumHeight = Math.round(this.canvas.height * (this.spectrumPercent / 100));
+                    const spectrumHeight = this.spectrumHeight;
                     ctx.beginPath();
                     // Improved overlay trace drawing with line clipping at spectrum edges
                     let prevValid = false;

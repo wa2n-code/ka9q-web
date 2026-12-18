@@ -1,0 +1,285 @@
+(() => {
+  'use strict';
+
+  const receiver = document.getElementById('receiver');
+  const canvas = document.getElementById('waterfall');
+  const display = canvas.parentElement;
+  const fullscreenToggle = document.getElementById('fullscreen-toggle');
+  const consoleFrame = document.getElementById('receiver-panels');
+  const receiverConsole = consoleFrame.querySelector('.console');
+  const controlDeck = receiverConsole.querySelector('.control-deck');
+  const frequencyInput = document.getElementById('freq');
+  const frequencyGuides = document.querySelector('.frequency-guides');
+  const frequencyText = document.createElement('canvas').getContext('2d');
+  const portraitPhone = matchMedia('(max-width: 600px) and (orientation: portrait)');
+  const phoneLandscape = matchMedia('(orientation: landscape) and (max-height: 540px) and (max-width: 1100px)');
+
+  let fullscreenView = null;
+  let fullscreenPending = false;
+  let fullscreenPreviousFocus;
+  let frequencyDigits = [];
+  let frequencyPointerX = null;
+  let highlightedFrequencyDigit;
+
+  function findFrequencyDigit(clientX) {
+    const box = frequencyInput.getBoundingClientRect();
+    if (box.width === 0) return;
+    const x = (clientX - box.left) * frequencyInput.offsetWidth / box.width;
+    return frequencyDigits.find(({ left, right }) => x >= left && x < right);
+  }
+
+  function highlightFrequencyDigit() {
+    const next = frequencyPointerX === null ? undefined : findFrequencyDigit(frequencyPointerX)?.guide;
+    if (next === highlightedFrequencyDigit) return;
+    highlightedFrequencyDigit?.classList.remove('is-hovered');
+    next?.classList.add('is-hovered');
+    highlightedFrequencyDigit = next;
+  }
+
+  function positionFrequencyGuides() {
+    const text = frequencyInput.value;
+    frequencyDigits = [];
+    if (/^\d+(?:\.\d{0,3})?$/.test(text) && frequencyInput.clientWidth) {
+      const style = getComputedStyle(frequencyInput);
+      frequencyText.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const digitsWidth = frequencyText.measureText(text).width;
+      const leftPadding = Number.parseFloat(style.paddingLeft);
+      const contentWidth = frequencyInput.clientWidth - leftPadding - Number.parseFloat(style.paddingRight);
+      const availableSpacing = Math.max(0, (contentWidth - digitsWidth) / text.length);
+      frequencyInput.style.setProperty('--available-digit-spacing', `${availableSpacing}px`);
+      const spacing = Number.parseFloat(style.letterSpacing) || 0;
+      const textWidth = digitsWidth + text.length * spacing;
+      const centeredPadding = Math.max(0, (contentWidth - textWidth) / 2);
+      const origin = Number.parseFloat(style.borderLeftWidth) + leftPadding + centeredPadding - frequencyInput.scrollLeft;
+      const decimal = text.includes('.') ? text.indexOf('.') : text.length;
+      const boundary = (index) => {
+        const halfGap = index > 0 && index < text.length ? spacing / 2 : 0;
+        return origin + frequencyText.measureText(text.slice(0, index)).width + index * spacing - halfGap;
+      };
+
+      for (const [index, character] of [...text].entries()) {
+        if (character === '.') continue;
+        const left = boundary(index);
+        const right = boundary(index + 1);
+        const place = index < decimal ? decimal - index - 1 : decimal - index;
+        const guide = document.createElement('span');
+        guide.className = 'frequency-digit';
+        guide.classList.toggle('has-divider', index + 1 < text.length && text[index + 1] !== '.');
+        guide.style.insetInlineStart = `${left}px`;
+        guide.style.inlineSize = `${right - left}px`;
+        frequencyDigits.push({ left, right, incrementHz: 10 ** (place + 3), guide });
+      }
+    }
+    frequencyGuides.replaceChildren(...frequencyDigits.map(({ guide }) => guide));
+    highlightFrequencyDigit();
+  }
+
+  frequencyInput.addEventListener('input', positionFrequencyGuides);
+  frequencyInput.addEventListener('scroll', positionFrequencyGuides, { passive: true });
+  frequencyInput.addEventListener('pointermove', (event) => {
+    if (event.pointerType === 'touch') return;
+    frequencyPointerX = event.clientX;
+    highlightFrequencyDigit();
+  });
+  frequencyInput.addEventListener('pointerleave', () => {
+    frequencyPointerX = null;
+    highlightFrequencyDigit();
+  });
+  frequencyInput.addEventListener('wheel', (event) => {
+    if (!event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY) || event.ctrlKey) return;
+    const digit = findFrequencyDigit(event.clientX);
+    if (!digit) return;
+    event.preventDefault();
+    frequencyPointerX = event.clientX;
+    const currentHz = Math.round(Number(frequencyInput.value) * 1000);
+    const nextHz = currentHz - Math.sign(event.deltaY) * digit.incrementHz;
+    if (!spectrum || !spectrum.checkFrequencyIsValid(nextHz)) return;
+    setFrequencyReadout((nextHz / 1000).toFixed(3));
+    setFrequencyW(event);
+  }, { passive: false });
+
+  function setFullscreenView(view) {
+    if (view === fullscreenView) return;
+    fullscreenView = view;
+    if (spectrum) spectrum.fullscreen = view === 'graphs';
+    if (view) receiver.dataset.fullscreenView = view;
+    else delete receiver.dataset.fullscreenView;
+    document.documentElement.classList.toggle('receiver-fullscreen', Boolean(view));
+    fullscreenToggle.textContent = { graphs: 'Show panels', panels: 'Exit fullscreen' }[view] ?? 'Fullscreen';
+    if (view === 'panels') consoleFrame.scrollTop = 0;
+    fitPhoneConsole();
+    if (view === 'graphs') {
+      canvas.focus({ preventScroll: true });
+    } else if (view === 'panels') {
+      fullscreenToggle.focus({ preventScroll: true });
+    } else {
+      if (spectrum?.paused) spectrum.togglePaused();
+      fullscreenPreviousFocus?.focus({ preventScroll: true });
+    }
+  }
+
+  async function exitReceiverFullscreen() {
+    if (document.fullscreenElement === receiver) {
+      try {
+        await document.exitFullscreen();
+      } catch {
+        return;
+      }
+    }
+    setFullscreenView(null);
+  }
+
+  async function cycleFullscreenView() {
+    if (fullscreenPending || portraitPhone.matches) return;
+    if (fullscreenView === 'graphs') {
+      setFullscreenView('panels');
+      return;
+    }
+
+    fullscreenPending = true;
+    try {
+      if (fullscreenView === 'panels') {
+        await exitReceiverFullscreen();
+        return;
+      }
+
+      fullscreenPreviousFocus = document.activeElement;
+      if (document.fullscreenEnabled && receiver.requestFullscreen) {
+        try {
+          await receiver.requestFullscreen({ navigationUI: 'hide' });
+        } catch {
+          // The same views can fill the browser viewport if native fullscreen is unavailable.
+        }
+      }
+
+      if (portraitPhone.matches) await exitReceiverFullscreen();
+      else setFullscreenView('graphs');
+    } finally {
+      fullscreenPending = false;
+    }
+  }
+
+  fullscreenToggle.addEventListener('click', cycleFullscreenView);
+  receiver.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement !== receiver) setFullscreenView(null);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (document.querySelector('dialog[open]')) return;
+    if (event.key === 'Escape' && fullscreenView && !document.fullscreenElement) {
+      event.preventDefault();
+      exitReceiverFullscreen();
+      return;
+    }
+    if (event.key.toLowerCase() !== 'f' || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
+        document.activeElement?.closest('input, select, textarea, [contenteditable]')) return;
+    event.preventDefault();
+    cycleFullscreenView();
+  });
+
+  function fitPhoneConsole() {
+    display.style.removeProperty('--phone-waterfall-height');
+    if (fullscreenView === 'graphs') return;
+    if (!phoneLandscape.matches) {
+      receiverConsole.style.removeProperty('--phone-fit');
+      return;
+    }
+
+    // Leave very small screens scrollable instead of shrinking the buttons further.
+    const minimumScale = .74;
+    const frameStyle = getComputedStyle(consoleFrame);
+    const paddingX = Number.parseFloat(frameStyle.paddingLeft) + Number.parseFloat(frameStyle.paddingRight);
+    const width = consoleFrame.clientWidth - paddingX;
+    const widthScale = Math.max(minimumScale, Math.min(1, width / 726));
+    receiverConsole.style.setProperty('--phone-fit', widthScale);
+
+    const fullscreenPanels = fullscreenView === 'panels';
+    const bounds = (fullscreenPanels ? receiverConsole : controlDeck).getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const height = viewport?.scale === 1 ? Math.min(window.innerHeight, viewport.height) : window.innerHeight;
+    const availableHeight = fullscreenPanels
+      ? consoleFrame.clientHeight - Number.parseFloat(frameStyle.paddingBottom)
+      : height - bounds.top - window.scrollY;
+    const heightScale = widthScale * availableHeight / Math.max(1, bounds.height);
+    const scale = Math.max(minimumScale, Math.min(widthScale, heightScale));
+    receiverConsole.style.setProperty('--phone-fit', Math.floor(scale * 1000) / 1000);
+
+    if (fullscreenPanels) return;
+
+    // Fill the first screen with the graph and panels. The footer follows below.
+    const baseWaterfall = Number.parseFloat(getComputedStyle(display).getPropertyValue('--phone-waterfall-height'));
+    const deckBottom = controlDeck.getBoundingClientRect().bottom + window.scrollY;
+    const waterfallHeight = Math.max(12, Math.floor(baseWaterfall + height - deckBottom));
+    display.style.setProperty('--phone-waterfall-height', `${waterfallHeight}px`);
+  }
+
+  function placeDeckDialog(dialog) {
+    const consoleBounds = receiverConsole.getBoundingClientRect();
+    const deckTop = controlDeck.getBoundingClientRect().top;
+    const viewportWidth = document.documentElement.clientWidth;
+    const viewport = window.visualViewport;
+    const viewportHeight = viewport?.scale === 1 ? Math.min(window.innerHeight, viewport.height) : window.innerHeight;
+    const width = Math.min(consoleBounds.width, viewportWidth);
+    const height = Math.min(consoleBounds.bottom - deckTop, viewportHeight);
+    const left = Math.max(0, Math.min(consoleBounds.left, viewportWidth - width));
+    const top = Math.max(0, Math.min(deckTop, viewportHeight - height));
+    dialog.style.setProperty('--deck-dialog-left', `${left}px`);
+    dialog.style.setProperty('--deck-dialog-top', `${top}px`);
+    dialog.style.setProperty('--deck-dialog-width', `${width}px`);
+    dialog.style.setProperty('--deck-dialog-height', `${height}px`);
+  }
+
+  function placeOpenDialogs() {
+    document.querySelectorAll('.scrolling-dialog[open]').forEach(placeDeckDialog);
+  }
+
+
+  frequencyInput.addEventListener('frequencyreadoutchange', positionFrequencyGuides);
+  frequencyInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    setFrequencyW(event);
+  });
+
+  for (const button of document.querySelectorAll('[data-filter-step]')) {
+    const input = document.getElementById(button.getAttribute('aria-controls'));
+    button.addEventListener('click', () => nudgeFilterEdge(input, Number(button.dataset.filterStep)));
+  }
+
+  for (const button of document.querySelectorAll('[data-dialog]')) {
+    button.addEventListener('click', () => {
+      const dialog = document.getElementById(button.dataset.dialog);
+      dialog.showModal();
+      placeDeckDialog(dialog);
+      dialog.querySelector('.dialog-scroll').scrollTop = 0;
+    });
+  }
+
+  canvas.addEventListener('keydown', (event) => spectrum?.onKeypress(event));
+  new ResizeObserver(() => {
+    if (!spectrum || !canvas.clientWidth || !canvas.clientHeight) return;
+    if (spectrum.bin_copy?.length) spectrum.drawSpectrumWaterfall(spectrum.bin_copy, false, true, true);
+    else spectrum.resize();
+  }).observe(canvas);
+  new ResizeObserver(positionFrequencyGuides).observe(frequencyInput);
+  new ResizeObserver(fitPhoneConsole).observe(controlDeck);
+
+  window.addEventListener('resize', () => {
+    fitPhoneConsole();
+    placeOpenDialogs();
+  }, { passive: true });
+  window.addEventListener('scroll', placeOpenDialogs, { passive: true });
+  consoleFrame.addEventListener('scroll', placeOpenDialogs, { passive: true });
+  window.visualViewport?.addEventListener('resize', () => {
+    if (window.visualViewport.scale === 1 && !document.activeElement?.matches('input, textarea')) {
+      fitPhoneConsole();
+      placeOpenDialogs();
+    }
+  }, { passive: true });
+  portraitPhone.addEventListener('change', ({ matches }) => {
+    if (!matches) return;
+    exitReceiverFullscreen();
+    for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+  });
+
+  fitPhoneConsole();
+})();

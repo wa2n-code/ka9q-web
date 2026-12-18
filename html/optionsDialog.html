@@ -1,8 +1,5 @@
-<div id="dialogOverlay"></div>
-<div id="optionsDialog">
-     <!-- Add the "X" button -->
-     <button id="closeXButton" title="Close" style="position: absolute;top: 0px; right: 5px; background: none; border: none;font-size: 22px;cursor: pointer;">&times;</button>
-     <form method="dialog">
+<section class="receiver-controls" aria-labelledby="receiver-settings-title">
+  <h3 id="receiver-settings-title">Receiver settings</h3>
         <div>
            <input type="checkbox" id="cksbFrequency" name="cksbFrequency" title="Switch modes to LSB/USB by frequency < or > than 10 MHz">
            <label for="cksbFrequency">Switch Modes by Frequency</label>
@@ -100,6 +97,4 @@
          <input type="number" id="shiftInput" step="10" placeholder="0" title="Enter CW shift value in Hz (e.g. -1000 or 1000)" style="width:72px; font-size:12px;" />
          <button type="button" id="sendShiftButton" title="Set CW frequency offset shift (used for CW carrier offset)" style="font-size:12px; padding:2px 6px; height:24px;">Set Shift</button>
       </div>
-     </form>
-</div>
-   
+</section>

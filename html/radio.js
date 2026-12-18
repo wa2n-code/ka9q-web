@@ -1419,6 +1419,7 @@ function sendFilter2(idx) {
               let statusPreset = null;
               let statusFreqHz = null;
               let statusShiftHz = null;
+              let statusHasFilterEdges = false;
               while(i + 2 <= data.byteLength) {
                 var v = view.getUint8(i++);
                 var l = view.getUint8(i++);
@@ -1461,6 +1462,7 @@ function sendFilter2(idx) {
                   i += l;
                   break;
                 case 39: // LOW_EDGE
+                    statusHasFilterEdges = true;
                     dataBuffer = evt.data.slice(i,i+l);
                     try {
                       // Defensive: ensure we have at least 4 bytes for a float32
@@ -1487,6 +1489,7 @@ function sendFilter2(idx) {
                     i=i+l;
                     break;
                   case 40: // HIGH_EDGE
+                    statusHasFilterEdges = true;
                     dataBuffer = evt.data.slice(i,i+l);
                     try {
                       // Defensive: ensure we have at least 4 bytes for a float32
@@ -1638,7 +1641,10 @@ function sendFilter2(idx) {
                 filter_high = Number(filter_high);
                 if (Number.isFinite(filter_low) && Number.isFinite(filter_high)) {
                   spectrum.setFilter(filter_low, filter_high);
-                  // Client no longer infers mode from filter edges; skip
+                  if (statusHasFilterEdges && !edgeManualDirty && !spectrum._filterDragEdge) {
+                    document.getElementById('filterLowInput').valueAsNumber = Math.round(filter_low);
+                    document.getElementById('filterHighInput').valueAsNumber = Math.round(filter_high);
+                  }
                 } else {
                   console.warn('Invalid filter edges received:', filter_low, filter_high);
                 }
@@ -2009,8 +2015,7 @@ function sendFilter2(idx) {
             })();
             // Attach input handlers now that DOM may be ready
             try { document.getElementById('waterfall').addEventListener("wheel", onWheel, false); } catch (e) {}
-            try { document.getElementById('waterfall').addEventListener("keydown", (event) => { spectrum.onKeypress(event); }, false); } catch (e) {}
-            try { document.getElementById("freq").value = (frequencyHz / 1000.0).toFixed(3); } catch (e) {}
+            try { setFrequencyReadout((frequencyHz / 1000.0).toFixed(3)); } catch (e) {}
             try { document.getElementById('step').value = increment.toString(); } catch (e) {}
             try { document.getElementById('colormap').value = spectrum.colorIndex; } catch (e) {}
             try { document.getElementById('decay_list').value = spectrum.decay.toString(); } catch (e) {}
@@ -2096,7 +2101,7 @@ function sendFilter2(idx) {
       f=Math.round((centerHz-(span/2))+(hzPerPixel*e.pageX));
       f=f-(f%increment);
       if (!spectrum.cursor_active) {
-        document.getElementById("freq").value = (f / 1000.0).toFixed(3);
+        setFrequencyReadout((f / 1000.0).toFixed(3));
         setFrequencyW(false);
       } else {
         spectrum.cursor_freq = spectrum.limitCursor(Math.round((centerHz - (span / 2)) + (hzPerPixel * e.pageX)));
@@ -2119,7 +2124,7 @@ function sendFilter2(idx) {
         hzPerPixel = binWidthHz / width;
         f=Math.round((centerHz - (binWidthHz / 2)) + (hzPerPixel * e.pageX));
         f=f-(f%increment);
-        document.getElementById("freq").value = (f / 1000.0).toFixed(3);
+        setFrequencyReadout((f / 1000.0).toFixed(3));
         setFrequencyW(false);
       }
       saveSettings();
@@ -2171,7 +2176,7 @@ function sendFilter2(idx) {
         if (!spectrum.checkFrequencyIsValid(value)) {
             return;
         }
-        document.getElementById("freq").value = (value / 1000.0).toFixed(3);
+        setFrequencyReadout((value / 1000.0).toFixed(3));
       // Suppress remote-driven redraws for a short window so our immediate
       // local redraw isn't overwritten by incoming data — only when KFC is enabled.
       try { if (typeof window.keepFreqCentered !== 'undefined' && window.keepFreqCentered) { if (typeof spectrum !== 'undefined') spectrum._suppressRemoteDrawUntil = Date.now() + (Number.isFinite(window.remoteDrawSuppressMs) ? window.remoteDrawSuppressMs : 300); } } catch (e) {}
@@ -2218,7 +2223,7 @@ function sendFilter2(idx) {
             console.warn("Requested frequency is out of range: " + value);
             return;
         }
-        document.getElementById("freq").value = (value / 1000.0).toFixed(3);
+        setFrequencyReadout((value / 1000.0).toFixed(3));
       // Suppress remote-driven redraws for a short window so our immediate
       // local redraw isn't overwritten by incoming data — only when KFC is enabled.
       try { if (typeof window.keepFreqCentered !== 'undefined' && window.keepFreqCentered) { if (typeof spectrum !== 'undefined') spectrum._suppressRemoteDrawUntil = Date.now() + (Number.isFinite(window.remoteDrawSuppressMs) ? window.remoteDrawSuppressMs : 300); } } catch (e) {}
@@ -2414,44 +2419,6 @@ function sendFilter2(idx) {
       }
     });
 
-    // Allow 'f' to toggle spectrum fullscreen even when the waterfall/canvas does not have focus.
-    // If the waterfall canvas already has focus, Spectrum.prototype.onKeypress will handle 'f'.
-    document.addEventListener('keydown', function(e) {
-      if (e.key === 'f' || e.code === 'KeyF') {
-        try {
-          const waterfall = document.getElementById('waterfall');
-          const active = document.activeElement;
-          // If the memory description input has focus, don't treat 'f' as the global fullscreen hotkey
-          if (active && active.id === 'memory_desc') {
-            return;
-          }
-          // Only handle here when the waterfall does NOT have focus
-          if (!(waterfall && active === waterfall)) {
-            if (typeof spectrum !== 'undefined' && spectrum) {
-              spectrum.toggleFullscreen();
-              e.preventDefault();
-            }
-          }
-        } catch (err) {
-          // ignore
-        }
-      }
-    }, false);
-
-    // When an element enters fullscreen, ensure the waterfall canvas receives keyboard focus
-    // so subsequent keypresses are handled by Spectrum.prototype.onKeypress.
-    document.addEventListener('fullscreenchange', function() {
-      try {
-        const wf = document.getElementById('waterfall');
-        if (document.fullscreenElement === wf) {
-          // give it focus so it receives keyboard events
-          wf.focus();
-        }
-      } catch (e) {
-        // ignore
-      }
-    });
-
     // Space bar toggles audio (calls audio_start_stop defined in radio.html)
     // Placed here next to other keyboard handlers for readability.
     document.addEventListener('keydown', function(e) {
@@ -2462,8 +2429,7 @@ function sendFilter2(idx) {
         try {
           const active = document.activeElement;
           if (active) {
-            const tag = (active.tagName || '').toLowerCase();
-            if (tag === 'input' || tag === 'textarea' || active.isContentEditable) {
+            if (active.closest('input, textarea, select, button, a, [contenteditable], dialog')) {
               return;
             }
           }
@@ -2487,14 +2453,19 @@ function sendFilter2(idx) {
 
     // ...existing code...
 
+    function setFrequencyReadout(value) {
+        const field = document.getElementById('freq');
+        field.value = value;
+        field.dispatchEvent(new Event('frequencyreadoutchange'));
+    }
+
     // Rounds the frequency input to the nearest 1 kHz and sets it, regardless of Alt state.
     function setFrequencyRoundedW(evt)
     {
         try {
-          const freqEl = document.getElementById("freq");
-          let f = parseFloat(freqEl.value, 10) * 1000.0;
+          let f = parseFloat(document.getElementById('freq').value) * 1000.0;
           f = Math.round(f / 1000.0) * 1000.0;
-          freqEl.value = (f / 1000.0).toFixed(3);
+          setFrequencyReadout((f / 1000.0).toFixed(3));
         } catch (e) {}
         setFrequencyW(evt);
     }
@@ -2519,15 +2490,15 @@ function sendFilter2(idx) {
 
         var asCount = 0;
         // need to see how far away we'll move in frequency to set the waitToAutoscale value wdr
-        let f = parseFloat(document.getElementById("freq").value,10) * 1000.0;
-        if (!spectrum.checkFrequencyIsValid(f)) {
+        let f = parseFloat(document.getElementById('freq').value.replace(',', '.')) * 1000.0;
+        if (!spectrum || !spectrum.checkFrequencyIsValid(f)) {
             return;
         }
         // If the Alt-button is active when clicking the Set button, round to nearest 1 kHz
         try {
-          if (typeof window.isAlternateFreqActive === 'function' && window.isAlternateFreqActive()) {
+          if (evt?.type !== 'wheel' && window.isAlternateFreqActive?.()) {
             f = Math.round(f / 1000.0) * 1000.0;
-            document.getElementById("freq").value = (f / 1000.0).toFixed(3);
+            setFrequencyReadout((f / 1000.0).toFixed(3));
           }
         } catch (e) {}
         stopDecrement();  // stop decrementing if runaway
@@ -2543,6 +2514,7 @@ function sendFilter2(idx) {
           else
             asCount = 3; // set the autoscale counter to 17 between 100 kHz and 3 MHz
         }
+        setFrequencyReadout((f / 1000).toFixed(3));
         //console.log("setFrequencyW() f= ",f," waitToAutoscale=",waitToAutoscale,"freq diff = ",frequencyDifference, " asCount= ",asCount);
         sendControl('freq', "F:" + (f / 1000.0).toFixed(3));
         // Update the local tuned frequency first so overlays render correctly
@@ -2594,7 +2566,7 @@ function sendFilter2(idx) {
     function setBand(freq) {
       //console.log("setBand() called with freq=",freq);
       var f = parseInt(freq);
-      document.getElementById("freq").value = (freq / 1000.0).toFixed(3);
+      setFrequencyReadout((freq / 1000.0).toFixed(3));
       if (!spectrum.checkFrequencyIsValid(f)) {
         return;
       }
@@ -2637,7 +2609,7 @@ function sendFilter2(idx) {
       try {
         const freqEl = document.getElementById('freq');
         if (freqEl && !(document.activeElement === freqEl && userTypedFreq)) {
-          freqEl.value = (hz / 1000.0).toFixed(3);
+          setFrequencyReadout((hz / 1000.0).toFixed(3));
         }
         if (typeof spectrum !== 'undefined' && spectrum) {
           spectrum.setFrequency(hz);
@@ -2828,8 +2800,8 @@ function sendFilter2(idx) {
           // pointer-based changes are auto-sent; ensure manual dirty flag is cleared
           edgeManualDirty = false;
           updateEdgeButtonState();
-        } else if (lastEdgeInteraction === 'keyboard') {
-          // user is typing digits manually -> require explicit press of Edge button
+        } else {
+          // Keyboard input and on-screen keyboards need an explicit press of Edge.
           edgeManualDirty = true;
           updateEdgeButtonState();
         }
@@ -2839,19 +2811,21 @@ function sendFilter2(idx) {
       highEl.addEventListener('input', inputHandler);
     }
 
-    // Attach custom step behavior for filter edge inputs so up/down change by 100Hz
-    // when magnitude >= 1000, but switch to 10Hz when moving from 1000 toward 0.
+    function filterEdgeStep(value, direction) {
+      const magnitude = Math.abs(value);
+      return magnitude < 1000 || (magnitude === 1000 && value * direction < 0) ? 10 : 100;
+    }
+
+    function nudgeFilterEdge(input, direction) {
+      const value = Math.trunc(input.valueAsNumber || 0);
+      input.valueAsNumber = value + direction * filterEdgeStep(value, direction);
+      if (!suppressEdgeAutoSend) sendFilterEdges();
+    }
+
+    // Use finer edge steps near zero for keyboard arrows and native number controls.
     (function attachFilterStepBehavior(){
       function byId(id){ return document.getElementById(id); }
       function parseVal(input){ const v = parseInt(input.value,10); return Number.isNaN(v) ? 0 : v; }
-      function computeStep(v, dir){
-        const abs = Math.abs(v);
-        if(abs > 1000) return 100;
-        if(abs < 1000) return 10;
-        // abs == 1000 -> if moving toward zero use 10, otherwise 100
-        if((v === 1000 && dir === -1) || (v === -1000 && dir === 1)) return 10;
-        return 100;
-      }
       function attach(id){
         const input = byId(id);
         if(!input) return;
@@ -2861,13 +2835,8 @@ function sendFilter2(idx) {
           if(e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
           e.preventDefault();
           const dir = e.key === 'ArrowUp' ? 1 : -1;
-          const v = parseVal(input);
-          const step = computeStep(v, dir);
-          input.value = String(v + dir * step);
-          try { e.stopImmediatePropagation(); } catch (err) {}
-          if (!suppressEdgeAutoSend) {
-            try { sendFilterEdges(); } catch (err) { console.error('sendFilterEdges failed', err); }
-          }
+          e.stopImmediatePropagation();
+          nudgeFilterEdge(input, dir);
         });
 
         // Pointerdown: set `step` appropriately so spinner clicks use the computed step
@@ -2877,7 +2846,7 @@ function sendFilter2(idx) {
             const isTop = (e.clientY - rect.top) < (rect.height/2);
             const dir = isTop ? 1 : -1;
             const v = parseVal(input);
-            input.step = computeStep(v, dir);
+            input.step = filterEdgeStep(v, dir);
           }catch(err){ }
         }, {passive:true});
 
@@ -3273,6 +3242,13 @@ function update_stats() {
   document.getElementById('adc_samp_rate').innerHTML = "Fs in: " + (input_samprate / 1e6).toFixed(3) + " MHz";
   document.getElementById('adc_overs').innerHTML = "Overranges: " + ad_over.toLocaleString();
   let seconds_since_over = Number(samples_since_over) / Number(input_samprate);
+  // The receiver reports elapsed samples since the last overload, not a fixed-scale meter value.
+  const overloadSeen = Number(ad_over) > 0;
+  const overloadRate = overloadSeen && seconds_since_over > 0 ? 1 / seconds_since_over : 0;
+  const overload = document.getElementById('ovl-value');
+  overload.value = overloadSeen && seconds_since_over === 0
+    ? 'Now'
+    : overloadRate > 0 ? `${Number(overloadRate.toPrecision(2))}/s` : '0';
   document.getElementById('adc_last_over').innerHTML = "Last overrange: " + formatUptimeDHMS(Number(seconds_since_over));
   try {
     document.getElementById('filter_drops').textContent = `Filter Drops: ${filter_drops.toLocaleString()}`;
@@ -3326,17 +3302,10 @@ function update_stats() {
   const centerKHz = Math.round(centerHz) / 1000; // rounds , then divides to get kHz
   document.getElementById("span").textContent = `Span (kHz): ${(lowHz / 1000.0).toLocaleString()} to ${(highHz / 1000.0).toLocaleString()} width: ${((highHz - lowHz)/1000).toLocaleString()} center: ${centerKHz.toLocaleString(undefined, {minimumFractionDigits: 3, maximumFractionDigits: 3})}`;
 
-  // Show reordered info into ge_data left table column 1
-
-  if(!spectrum.cursor_active)
-    document.getElementById("ge_data").textContent = `Channel Frequency: ${(spectrum.frequency / 1e3).toLocaleString(3)} kHz | BW: ${Math.abs(filter_high - filter_low).toLocaleString(0)} Hz |`;
-  else
-  {
-    document.getElementById("ge_data").textContent =  "Cursor: " + level_to_string(spectrum.cursor_freq) + " | ";
-  }
-    // print units in 3rd column
-  document.getElementById("pwr_units").textContent = "dBm | Signal:";
-  // Show power in 2nd column and S Units in 4th column from computeSUnits function
+  document.getElementById('bandwidth').value = Number.isFinite(bw) ? `${bw.toLocaleString()} Hz` : '—';
+  const cursorReadout = document.getElementById('ge_data');
+  cursorReadout.hidden = !spectrum.cursor_active;
+  if (spectrum.cursor_active) cursorReadout.textContent = 'Cursor: ' + level_to_string(spectrum.cursor_freq);
   return;
 }
 // --- FFT Averaging input box event handler ---
@@ -3644,7 +3613,6 @@ function saveSettings() {
   localStorage.setItem("preset", document.getElementById("mode").value);
   localStorage.setItem("step", document.getElementById("step").value.toString());
   localStorage.setItem("colorIndex", document.getElementById("colormap").value.toString());
-  localStorage.setItem("meterIndex", document.getElementById("meter").value.toString());
   localStorage.setItem("cursor_freq", spectrum.cursor_freq.toString());
   localStorage.setItem("check_max", document.getElementById("check_max").checked.toString());
   localStorage.setItem("check_min", document.getElementById("check_min").checked.toString());
@@ -3756,8 +3724,6 @@ function setDefaultSettings(writeToStorage = true) {
   increment = 1000;
   document.getElementById("colormap").value = 9;
   spectrum.colorIndex = 9;
-  document.getElementById("meter").value = 0;
-  meterType = 0;
   document.getElementById("zoom_level").value =6;
   target_zoom_level = 6;
   spectrum.cursor_freq = 10000000;
@@ -3820,7 +3786,6 @@ function setDefaultSettings(writeToStorage = true) {
     try { localStorage.setItem("preset", document.getElementById("mode").value); } catch (e) {}
     try { localStorage.setItem("step", document.getElementById("step").value.toString()); } catch (e) {}
     try { localStorage.setItem("colorIndex", document.getElementById("colormap").value.toString()); } catch (e) {}
-    try { localStorage.setItem("meterIndex", document.getElementById("meter").value.toString()); } catch (e) {}
     try { localStorage.setItem("cursor_freq", spectrum.cursor_freq.toString()); } catch (e) {}
     try { localStorage.setItem("check_max", (document.getElementById("check_max") && document.getElementById("check_max").checked) ? "true" : "false"); } catch (e) {}
     try { localStorage.setItem("check_min", (document.getElementById("check_min") && document.getElementById("check_min").checked) ? "true" : "false"); } catch (e) {}
@@ -3905,9 +3870,6 @@ function loadSettings() {
   try { document.getElementById("colormap").value = colorIndex; } catch (e) {}
   spectrum.colorIndex = colorIndex;
 
-  const meterIndex = getLS("meterIndex", v => parseInt(v, 10), meterType);
-  try { document.getElementById("meter").value = meterIndex; } catch (e) {}
-  meterType = meterIndex;
 
   const zoomLv = getLS("zoom_level", v => parseInt(v, 10), target_zoom_level);
   try { document.getElementById("zoom_level").value = zoomLv; } catch (e) {}
@@ -4199,26 +4161,8 @@ const bandOptions = {
 
 // --- Ensure setAnalogMeterVisible is defined before use ---
 function setAnalogMeterVisible(visible) {
-    //console.log(`Setting analog S-Meter visibility to: ${visible}`);
-    const analogBox = document.getElementById("analog_smeter_box");
-    if (analogBox) {
-        analogBox.style.display = visible ? "block" : "none";
-    }
-    // Also hide the canvas directly for safety (legacy)
-    const meter = document.getElementById("sMeter");
-    if (meter) {
-        meter.style.display = visible ? "" : "none";
-    }
-    // Adjust the top table's margin-left based on S meter visibility
-    const topTableDiv = document.querySelector('div[style*="justify-content: center"][style*="margin-top: 10px"]');
-    if (topTableDiv) {
-        if (visible) {
-            topTableDiv.style.marginLeft = "0px"; //"-164px";
-        } else {
-            topTableDiv.style.marginLeft = "0px";
-        }
-    }
-    enableAnalogSMeter = visible; // Update the global variable
+    document.getElementById('sMeter').hidden = !visible;
+    enableAnalogSMeter = visible;
     saveSettings();
 }
 
@@ -4343,68 +4287,6 @@ function normalizeStoredMemoryFrequency(value) {
 
 
 function initializeDialogEventListeners() {
-  const optionsButton = document.getElementById('OptionsButton'); // The launch button
-  const optionsDialog = document.getElementById('optionsDialog'); // The dialog box
-  const dialogOverlay = document.getElementById('dialogOverlay'); // The overlay
-  const closeButton = document.getElementById('closeXButton'); // The X close button
-
-  // Ensure the elements exist before attaching event listeners
-  if (!optionsButton || !optionsDialog || !dialogOverlay || !closeButton) {
-    console.error('One or more elements are missing. Ensure optionsDialog.html is loaded correctly.');
-    return;
-  }
-
-  // Open the options dialog
-  optionsButton.addEventListener('click', function () {
-    // Get the position of the launch button
-    const buttonRect = optionsButton.getBoundingClientRect();
-
-    // Position the dialog with a smart vertical placement so it stays visible
-    optionsDialog.style.position = 'absolute'; // Use absolute positioning
-    optionsDialog.style.left = `${buttonRect.left + window.scrollX}px`; // Adjust for horizontal scrolling
-    optionsDialog.style.transform = 'none'; // Reset any transform applied by CSS
-
-    // Measure the dialog height without flashing it on-screen
-    optionsDialog.style.visibility = 'hidden';
-    optionsDialog.classList.add('open');
-    const dialogHeight = optionsDialog.offsetHeight || 0;
-    optionsDialog.classList.remove('open');
-    optionsDialog.style.visibility = '';
-
-    // Default desired placement is just below the button with 10px spacing
-    const desiredTop = buttonRect.bottom + window.scrollY + 10;
-    // Maximum top that keeps the dialog inside the viewport with a 10px margin
-    const maxTop = window.scrollY + window.innerHeight - dialogHeight - 10;
-    // Choose the smaller of the two so it doesn't overflow the bottom
-    let top = Math.min(desiredTop, maxTop);
-    // If there's still not enough room, try placing above the button
-    if (top < window.scrollY + 10) {
-      const aboveTop = buttonRect.top + window.scrollY - dialogHeight - 10;
-      top = Math.max(window.scrollY + 10, aboveTop);
-    }
-    optionsDialog.style.top = `${top}px`;
-
-    // Show the dialog
-    optionsDialog.classList.add('open');
-    dialogOverlay.classList.add('open');
-
-    // Setup the overlay buttons when the dialog is opened
-    if (typeof spectrum !== 'undefined' && spectrum && typeof spectrum.setupOverlayButtons === 'function') {
-      //console.log('Dialog opened, setting up overlay buttons');
-      setTimeout(function() {
-        spectrum.setupOverlayButtons();
-      }, 50); // Small delay to ensure dialog is fully visible
-    } else {
-      console.warn('Spectrum not available when opening dialog');
-    }
-  });
-
-  // Attach the event handler to the close button
-  closeButton.addEventListener('click', function () {
-    optionsDialog.classList.remove('open');
-    dialogOverlay.classList.remove('open');
-  });
-
   // Add event listeners to the checkboxes
   document.getElementById('cksbFrequency').addEventListener('change', function () {
     switchModesByFrequency = this.checked;
@@ -4749,17 +4631,6 @@ function enableBandSelectAlwaysCallsSetBand() {
 
 // --- Unified Initialization ---
 window.addEventListener('DOMContentLoaded', function() {
-    // Move the original OptionsButton DOMContentLoaded handler here, before dialogPlaceholder fetch for order preservation
-    var optionsButton = document.getElementById('OptionsButton');
-    if (optionsButton) {
-        optionsButton.addEventListener('click', function() {
-            var dialog = document.getElementById('optionsDialog');
-            if (dialog) dialog.classList.add('open');
-            var overlay = document.getElementById('dialogOverlay');
-            if (overlay) overlay.classList.add('open');
-        });
-    }
-
     // Defensive: check for dialogPlaceholder
     var dialogPlaceholder = document.getElementById('dialogPlaceholder');
     if (!dialogPlaceholder) {
@@ -4768,7 +4639,10 @@ window.addEventListener('DOMContentLoaded', function() {
     }
     // Load the dialog box content from optionsDialog.html
     fetch('optionsDialog.html')
-        .then(response => response.text())
+        .then(response => {
+            if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
+            return response.text();
+        })
         .then(data => {
             dialogPlaceholder.innerHTML = data;
 
@@ -4777,22 +4651,10 @@ window.addEventListener('DOMContentLoaded', function() {
                 spectrum.setupOverlayButtons();
             }
 
-            // Defensive: check for required dialog elements
-            var closeXButton = document.getElementById('closeXButton');
-            var optionsDialog = document.getElementById('optionsDialog');
-            var dialogOverlay = document.getElementById('dialogOverlay');
-            if (closeXButton && optionsDialog && dialogOverlay) {
-                closeXButton.onclick = function() {
-                    optionsDialog.classList.remove('open');
-                    dialogOverlay.classList.remove('open');
-                };
-            } else {
-                console.error('Dialog elements missing after loading optionsDialog.html');
-            }
-
             // Initialize dialog event listeners
             if (typeof initializeDialogEventListeners === "function") {
                 initializeDialogEventListeners();
+                document.getElementById('OptionsButton').disabled = false;
             }
             // Now that all DOM is loaded, call init()
             if (typeof init === "function") {
@@ -4872,10 +4734,9 @@ window.addEventListener('DOMContentLoaded', function() {
                 }
                 // Apply frequency in UI and to spectrum, then send to backend
                 try {
-                  const freqEl = document.getElementById('freq');
                   const fHz = Number(m.freq);
                   const fKHz = (Number.isFinite(fHz) && fHz !== 0) ? (fHz / 1000.0).toFixed(3) : m.freq;
-                  if (freqEl) freqEl.value = fKHz;
+                  setFrequencyReadout(fKHz);
                   descBox.value = m.desc || '';
                   const fVal = Number(fHz);
                   if (!Number.isNaN(fVal) && typeof spectrum !== 'undefined' && spectrum) {
