@@ -38,7 +38,7 @@ function createRadioContext() {
   vm.runInContext(section(radio, '    async function audio_start_stop()', 'function updateRangeValues()'), context);
   context.receiveSsrc = value => {
     context.args = ['S', value];
-    vm.runInContext(section(radio, "          if(args[0]=='S')", '          // BFREQ:'), context);
+    vm.runInContext(section(radio, "          if(args[0]=='S')", '        } else if(evt.data instanceof ArrayBuffer) {'), context);
   };
   return { context, button, status, startAudioOnLaunch };
 }
