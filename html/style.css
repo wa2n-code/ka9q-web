@@ -402,6 +402,7 @@ input[type="checkbox"] { margin: 0; }
 .meter-dial-tick { font: bold 12px Arial, sans-serif; }
 .meter-high { stroke: var(--meter-high); }
 .meter-noise-scale { stroke: var(--control-blue); }
+.meter-noise-negative { stroke-dasharray: 4 3; }
 .meter-reference-arc { stroke: var(--meter-mark); opacity: .45; }
 .meter-noise-readout { paint-order: stroke fill; stroke: var(--panel-background); stroke-width: 3px; }
 .meter-needle { stroke: var(--meter-needle); stroke-width: 2; }

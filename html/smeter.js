@@ -10,7 +10,10 @@ const meterCalibration = document.getElementById('meter-dial-calibration');
 const noiseReadout = document.getElementById('meter-noise-readout');
 const passbandSnrReading = document.getElementById('meter-passband-snr');
 const passbandSnrType = 'passband-snr';
-const passbandSnrDescription = 'Signal-to-noise ratio in the selected passband. The needle shows signal power. The 0 dB mark follows the noise.';
+const minPassbandDialSnr = 0;
+const minPassbandReferenceSnr = -10;
+const passbandDialSpanDb = 65;
+const passbandSnrDescription = 'Signal-to-noise ratio in the selected passband. The 0 dB mark follows the noise. The dashed arc marks −10 to 0 dB.';
 const snrBar = document.getElementById('snr-bar');
 const snrFill = snrBar.firstElementChild;
 const snrReading = document.getElementById('signal-noise');
@@ -65,6 +68,7 @@ let analogHoldFrames = 0;
 let analogLivePower = -Infinity;
 let analogNoiseDbm;
 let drawnNoiseDbm;
+let passbandDialReferenceDbm;
 const updateSMeter = createUpdateSMeter();
 
 function normalizeSignalS(dbm) {
@@ -154,6 +158,7 @@ function updateAnalogMeterScale(scale, s9Position) {
     const dial = document.getElementById('meter-selected-scale');
     dial.replaceChildren();
     drawnNoiseDbm = undefined;
+    passbandDialReferenceDbm = undefined;
     if (isPassbandSnr) drawNoiseReferenceScale();
     if (isSUnits || isPassbandSnr) return;
 
@@ -179,22 +184,31 @@ function drawNoiseReferenceScale() {
     dial.replaceChildren(makeMeterSvg('path', { class: 'meter-arc meter-reference-arc', d: 'M37 108 A83 83 0 0 1 203 108' }));
     if (noise === null) return;
 
-    const { min, max } = meterScales[passbandSnrType];
-    const start = noiseDialPosition(noise, min);
+    passbandDialReferenceDbm ??= noise;
+    const { max } = meterScales[passbandSnrType];
+    const referenceStart = noiseDialPosition(noise, minPassbandReferenceSnr);
+    const start = noiseDialPosition(noise, minPassbandDialSnr);
     const end = noiseDialPosition(noise, max);
+    const [referenceX, referenceY] = meterPoint(referenceStart, 83);
     const [x, y] = meterPoint(start, 83);
     const [endX, endY] = meterPoint(end, 83);
-    dial.append(makeMeterSvg('path', { class: 'meter-arc meter-noise-scale', d: `M${x} ${y} A83 83 0 0 1 ${endX} ${endY}` }));
-    for (let db = min; db <= max; db += 10) {
-        addMeterTick(dial, noiseDialPosition(noise, db), String(db).replace('-', '−'), 'meter-marks meter-noise-scale');
+    dial.append(
+        makeMeterSvg('path', { class: 'meter-arc meter-noise-scale meter-noise-negative', d: `M${referenceX} ${referenceY} A83 83 0 0 1 ${x} ${y}` }),
+        makeMeterSvg('path', { class: 'meter-arc meter-noise-scale', d: `M${x} ${y} A83 83 0 0 1 ${endX} ${endY}` })
+    );
+    addMeterTick(dial, referenceStart, '−10', 'meter-marks meter-noise-scale');
+    for (let db = minPassbandDialSnr; db <= max; db += 10) {
+        addMeterTick(dial, noiseDialPosition(noise, db), String(db), 'meter-marks meter-noise-scale');
     }
 }
 
 function noiseDialPosition(noise, snr) {
-    const { min, max } = meterScales[passbandSnrType];
-    const span = meterScales.dbm.max - meterScales.dbm.min;
-    const left = Math.min(noise + min, Math.max(meterScales.dbm.min, noise + max - span));
-    return (noise + Math.max(min, Math.min(max, snr)) - left) / span;
+    const { max } = meterScales[passbandSnrType];
+    // Center the scale around the first noise reading, then leave room for it to rotate.
+    const margin = (passbandDialSpanDb - (max - minPassbandReferenceSnr)) / 2;
+    const referenceLeft = passbandDialReferenceDbm + minPassbandReferenceSnr - margin;
+    const left = Math.min(noise + minPassbandReferenceSnr, Math.max(referenceLeft, noise + max - passbandDialSpanDb));
+    return (noise + snr - left) / passbandDialSpanDb;
 }
 
 function showPassbandSnr() {
@@ -203,6 +217,9 @@ function showPassbandSnr() {
     if (Number.isNaN(snr)) {
         passbandSnrReading.textContent = '—';
         meterCalibration.textContent = passbandSnrDescription;
+    } else if (snr < minPassbandDialSnr) {
+        passbandSnrReading.textContent = '<0 dB';
+        meterCalibration.textContent = `${passbandSnrDescription} SNR below 0 dB.`;
     } else {
         const reading = formatRatioDb(snr);
         passbandSnrReading.textContent = reading;
@@ -371,7 +388,7 @@ function refreshAnalogNeedle() {
     const reading = isPassbandSnr ? showPassbandSnr() : scale.value(analogPeakPower);
     if (Number.isNaN(reading) || (!isPassbandSnr && !Number.isFinite(analogPeakPower))) return;
     const position = isPassbandSnr
-        ? noiseDialPosition(drawnNoiseDbm, reading)
+        ? noiseDialPosition(drawnNoiseDbm, Math.max(minPassbandDialSnr, Math.min(scale.max, reading)))
         : signalPosition(scale, reading);
     let angle = position * 180 - 90;
     if (type === 's-meter') {
