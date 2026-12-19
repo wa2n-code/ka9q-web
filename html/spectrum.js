@@ -168,15 +168,13 @@ function Spectrum(id, options) {
         }, 100); // Small delay to ensure DOM is fully loaded
     });
 
-    // Drag spectrum with right mouse button
-
-    let isDragging = false;
+    // Tune by dragging with the right mouse button or in touch Tune mode.
+    let tuneDragButton = null;
     let dragStarted = false;
-    let dragThreshold = 4; // pixels
+    const dragThreshold = 4; // CSS pixels
+    const touchDragThreshold = 8;
     let startX = 0;
     let startY = 0;
-    let startCenterHz = 0;
-    let pendingCenterHz = null;
     let startFreqHz = 0;
     let pendingFreqHz = null;
     // Pending frequency message to hold latest desired frequency when WS backpressure is high
@@ -186,6 +184,7 @@ function Spectrum(id, options) {
     let leftDown = false;
     let leftDragStarted = false;
     let leftStartX = 0;
+    let leftStartY = 0;
     let leftStartTime = 0;
     let leftStartCenterHz = 0;
     // Throttle sending center requests to backend during drag (ms)
@@ -218,6 +217,31 @@ function Spectrum(id, options) {
     }
     // Periodically attempt to flush pending frequency messages
     setInterval(tryFlushPendingFreq, 200);
+
+    function beginTuneDrag(e) {
+        tuneDragButton = e.button;
+        dragStarted = false;
+        startX = e.clientX;
+        startY = e.clientY;
+        startFreqHz = spectrum.frequency;
+        pendingFreqHz = null;
+    }
+
+    function tuneByDrag(frequency) {
+        spectrum.setFrequency(frequency);
+        const frequencyKHz = (frequency / 1000).toFixed(3);
+        setFrequencyReadout(frequencyKHz);
+        pendingFreqMsg = 'F:' + frequencyKHz;
+        if (typeof ws === 'undefined' || !ws || ws.readyState !== WebSocket.OPEN ||
+            ws.bufferedAmount > WS_BUFFER_BACKPRESSURE_THRESHOLD) return;
+        try {
+            if (typeof sendControl === 'function') sendControl('freq', pendingFreqMsg, 200);
+            else ws.send(pendingFreqMsg);
+            pendingFreqMsg = null;
+        } catch (e) {
+            // Keep the most recent frequency for the next flush.
+        }
+    }
 
     // Helper to save and set FFT averaging for the duration of a drag
     this._savedAveraging = undefined;
@@ -270,7 +294,7 @@ function Spectrum(id, options) {
 
     this.canvas.addEventListener('pointerdown', function(e) {
         if (!e.isPrimary) return;
-        if (e.button === 0) { // Left mouse button: start possible click or drag, or filter-edge drag
+        if (e.button === 0) { // Primary button or touch: tap, pan, or grab a filter edge.
             const edgePixels = window.filterEdgeDragEnabled ? spectrum.getFilterEdgeScreenX() : null;
             if (edgePixels) {
                 const distLow = Math.abs(e.offsetX - edgePixels.xLow);
@@ -286,16 +310,13 @@ function Spectrum(id, options) {
             }
             leftDown = true;
             leftDragStarted = false;
-            leftStartX = e.offsetX;
+            leftStartX = e.clientX;
+            leftStartY = e.clientY;
             leftStartTime = Date.now();
             leftStartCenterHz = spectrum.centerHz;
+            if (e.pointerType === 'touch' && spectrum.canvas.dataset.touchDragMode === 'tune') beginTuneDrag(e);
         } else if (e.button === 2) { // Right mouse button: start drag to move tuned frequency
-            isDragging = true;
-            dragStarted = false;
-            startX = e.offsetX;
-            startY = e.offsetY;
-            startFreqHz = spectrum.frequency;
-            pendingFreqHz = null;
+            beginTuneDrag(e);
             spectrum.canvas.style.cursor = "grabbing";
             e.preventDefault(); // Prevent context menu
         }
@@ -309,7 +330,7 @@ function Spectrum(id, options) {
     // Hover feedback: show a resize cursor when over a filter edge (not while dragging)
     this.canvas.addEventListener('pointermove', function(e) {
         if (e.pointerType === 'touch') return;
-        if (leftDown || isDragging || spectrum._filterDragEdge) return;
+        if (leftDown || tuneDragButton !== null || spectrum._filterDragEdge) return;
         const edgePixels = window.filterEdgeDragEnabled ? spectrum.getFilterEdgeScreenX() : null;
         if (!edgePixels) { spectrum.canvas.style.cursor = ""; return; }
         const distLow = Math.abs(e.offsetX - edgePixels.xLow);
@@ -320,6 +341,8 @@ function Spectrum(id, options) {
     window.addEventListener('pointermove', function(e) {
         if (!e.isPrimary) return;
         const rect = spectrum.canvas.getBoundingClientRect();
+        const touch = e.pointerType === 'touch';
+        const threshold = touch ? touchDragThreshold : dragThreshold;
         // Dragging a filter edge (low or high) takes priority over spectrum panning
         if (spectrum._filterDragEdge) {
             if (!(e.buttons & 1)) { // button released outside the canvas
@@ -360,11 +383,10 @@ function Spectrum(id, options) {
             if (spectrum.bin_copy) spectrum.drawSpectrumWaterfall(spectrum.bin_copy, false);
             return;
         }
-        // Left mouse drag: shift spectrum center
-        if (leftDown && (e.buttons & 1)) {
-            const mouseX = e.clientX - rect.left;
-            const dx = mouseX - leftStartX;
-            if (!leftDragStarted && Math.abs(dx) > dragThreshold) {
+        // Pan from the primary button or a touch in Pan mode.
+        if (leftDown && tuneDragButton !== 0 && (e.buttons & 1)) {
+            const dx = e.clientX - leftStartX;
+            if (!leftDragStarted && Math.abs(dx) > threshold && (!touch || Math.abs(dx) > Math.abs(e.clientY - leftStartY))) {
                 leftDragStarted = true;
                 // begin drag: lower FFT averaging to make visual updates smoother
                 try { spectrum._saveAndSetAveraging(4); } catch (e) { }
@@ -422,45 +444,23 @@ function Spectrum(id, options) {
             return;
         }
 
-        // Right mouse drag: change tuned frequency
-        if (!isDragging || (e.buttons & 2) === 0) return;
-        const mouseX = e.clientX - rect.left;
-        const dx = mouseX - startX;
-        if (!dragStarted && Math.abs(dx) > dragThreshold) {
+        // Tune from the secondary button or a touch in Tune mode.
+        if (tuneDragButton === null || (e.buttons & (tuneDragButton === 0 ? 1 : 2)) === 0) return;
+        const dx = e.clientX - startX;
+        if (!dragStarted && Math.abs(dx) > threshold && (!touch || Math.abs(dx) > Math.abs(e.clientY - startY))) {
             dragStarted = true;
         }
         if (!dragStarted) return; // Don't start drag logic until threshold passed
 
         const hzPerPixel = spectrum.spanHz / spectrum.canvas.width;
-        pendingFreqHz = startFreqHz + dx * hzPerPixel;
-        if (!spectrum.checkFrequencyIsValid(pendingFreqHz)) {
-            return;
-        }
+        const frequency = startFreqHz + dx * hzPerPixel;
+        if (!spectrum.checkFrequencyIsValid(frequency)) return;
+        pendingFreqHz = frequency;
         if (spectrum && spectrum._overlayTraces && spectrum._overlayTraces.length > 0) {
             spectrum.clearOverlayTrace();
         }
 
-        spectrum.setFrequency(pendingFreqHz);
-        setFrequencyReadout((pendingFreqHz / 1000).toFixed(3));
-        const freqMsg = "F:" + (pendingFreqHz / 1000).toFixed(3);
-        try {
-            if (typeof ws === 'undefined' || !ws || ws.readyState !== WebSocket.OPEN) {
-                // WebSocket not open: keep the latest pending message
-                pendingFreqMsg = freqMsg;
-            } else {
-                const buffered = ws.bufferedAmount || 0;
-                if (buffered > WS_BUFFER_BACKPRESSURE_THRESHOLD) {
-                    // Backpressure: coalesce to pending and avoid sending now
-                    pendingFreqMsg = freqMsg;
-                } else {
-                    if (typeof sendControl === 'function') sendControl('freq', freqMsg, 200);
-                    else ws.send(freqMsg);
-                }
-            }
-        } catch (e) {
-            // On any error, keep latest pending and avoid throwing from mousemove
-            pendingFreqMsg = freqMsg;
-        }
+        tuneByDrag(pendingFreqHz);
 
         if (spectrum.bin_copy) {
             spectrum.drawSpectrumWaterfall(spectrum.bin_copy, false);
@@ -475,16 +475,17 @@ function Spectrum(id, options) {
             spectrum.canvas.style.cursor = "";
             return;
         }
-        // Left mouse quick click: change tuned frequency
+        // A short tap or primary click tunes to the point in either drag mode.
         if (leftDown && e.button === 0) {
             const dragDuration = Date.now() - leftStartTime;
-            // compute distance in canvas coords
             const rect = spectrum.canvas.getBoundingClientRect();
-            const mouseX = e.clientX - rect.left;
-            const dragDistance = Math.abs(mouseX - leftStartX);
-            if (!leftDragStarted && dragDuration < 250 && dragDistance < dragThreshold) {
+            const touch = e.pointerType === 'touch';
+            const threshold = touch ? touchDragThreshold : dragThreshold;
+            const distanceX = Math.abs(e.clientX - leftStartX);
+            const distanceY = Math.abs(e.clientY - leftStartY);
+            if (!leftDragStarted && !dragStarted && dragDuration < 250 && distanceX < threshold && (!touch || distanceY < threshold)) {
                 const hzPerPixel = spectrum.spanHz / spectrum.canvas.width;
-                let clickedHz = spectrum.centerHz - ((spectrum.canvas.width / 2 - leftStartX) * hzPerPixel);
+                const clickedHz = spectrum.centerHz + (leftStartX - rect.left - spectrum.canvas.width / 2) * hzPerPixel;
                 let freq_khz = clickedHz / 1000;
                 let step = increment / 1000;
                 let snapped_khz = Math.round(freq_khz / step) * step;
@@ -582,25 +583,14 @@ function Spectrum(id, options) {
             leftDragStarted = false;
         }
 
-        // Right mouse drag end
-        if (isDragging && e.button === 2) {
+        // End a tune drag and snap the final frequency to the configured step.
+        if (e.button === tuneDragButton) {
             spectrum.canvas.style.cursor = "";
             if (pendingFreqHz !== null && dragStarted) {
-                // Snap frequency to step
-                let freq_khz = pendingFreqHz / 1000;
-                let step = increment / 1000;
-                let snapped_freq = Math.round(freq_khz / step) * step * 1000;
-                if (!spectrum.checkFrequencyIsValid(snapped_freq)) {
-                    console.warn("Snapped frequency is out of range: " + snapped_freq);
-                    return;
-                }
-                spectrum.setFrequency(snapped_freq);
-                setFrequencyReadout((snapped_freq / 1000).toFixed(3));
-                    const snapFreqMsg = "F:" + (snapped_freq / 1000).toFixed(3);
-                    if (typeof sendControl === 'function') sendControl('freq', snapFreqMsg, 200);
-                    else ws.send(snapFreqMsg);
+                const snapped = Math.round(pendingFreqHz / increment) * increment;
+                if (spectrum.checkFrequencyIsValid(snapped)) tuneByDrag(snapped);
             }
-            isDragging = false;
+            tuneDragButton = null;
             dragStarted = false;
             pendingFreqHz = null;
             try {
@@ -612,13 +602,14 @@ function Spectrum(id, options) {
         if (!e.isPrimary) return;
         if (spectrum._filterDragEdge) sendFilterEdges(true);
         spectrum._filterDragEdge = null;
+        if (leftDragStarted) spectrum._restoreAveraging();
         spectrum._leftDragging = false;
         spectrum._dragShiftPx = 0;
         spectrum._leftStartCenterHz = undefined;
         spectrum._lastDragDx = undefined;
         leftDown = false;
         leftDragStarted = false;
-        isDragging = false;
+        tuneDragButton = null;
         dragStarted = false;
         pendingFreqHz = null;
         spectrum.canvas.style.cursor = '';

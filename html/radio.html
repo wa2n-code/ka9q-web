@@ -4,14 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Web SDR + ka9q-radio</title>
-  <link rel="stylesheet" href="style.css?v=2.92.1">
-  <script src="colormap.js?v=2.92.1" defer></script>
-  <script src="spectrum.js?v=2.92.1" defer></script>
-  <script src="pcm-player.js?v=2.92.1" defer></script>
-  <script src="opus-decoder.min.js?v=2.92.1" defer></script>
-  <script src="radio.js?v=2.92.1" defer></script>
-  <script src="smeter.js?v=2.92.1" defer></script>
-  <script src="receiver-ui.js?v=2.92.1" defer></script>
+  <script>
+    try {
+      document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="style.css?v=2.92.2">
+  <script src="colormap.js?v=2.92.2" defer></script>
+  <script src="spectrum.js?v=2.92.2" defer></script>
+  <script src="pcm-player.js?v=2.92.2" defer></script>
+  <script src="opus-decoder.min.js?v=2.92.2" defer></script>
+  <script src="radio.js?v=2.92.2" defer></script>
+  <script src="smeter.js?v=2.92.2" defer></script>
+  <script src="receiver-ui.js?v=2.92.2" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -26,10 +31,16 @@
   <main id="receiver">
     <audio id="audio"></audio>
     <section class="display" aria-label="Spectrum and waterfall">
-      <canvas id="waterfall" tabindex="0" aria-label="Receiver spectrum and waterfall" title="Click or tap the spectrum to tune"></canvas>
+      <canvas id="waterfall" tabindex="0" data-touch-drag-mode="pan" aria-label="Receiver spectrum and waterfall" title="Click or tap the spectrum to tune"></canvas>
       <output id="ge_data" class="cursor-readout" hidden></output>
     </section>
-    <button type="button" id="fullscreen-toggle" aria-controls="waterfall receiver-panels">Fullscreen</button>
+    <div class="plot-actions">
+      <div id="touch-drag-mode" role="group" aria-label="Finger drag mode">
+        <button type="button" value="pan" aria-pressed="true" title="Drag to pan the spectrum">Pan</button>
+        <button type="button" value="tune" aria-pressed="false" title="Drag to tune the receiver">Tune</button>
+      </div>
+      <button type="button" id="fullscreen-toggle" aria-controls="waterfall receiver-panels">Fullscreen</button>
+    </div>
 
     <div class="console-frame" id="receiver-panels">
     <div class="console">
@@ -397,6 +408,7 @@
       <div class="dialog-scroll advanced-controls" role="region" aria-label="Advanced settings" tabindex="0">
         <section class="display-controls" aria-labelledby="advanced-spectrum-title">
           <h3 id="advanced-spectrum-title">Spectrum and Waterfall</h3>
+          <label class="dark-mode-control"><input type="checkbox" id="dark-mode"> Dark Mode</label>
           <div class="nudge-row">
             <label for="spectrum_max">Spectrum ceil:</label>
             <button id="rangedec" onclick="rangeDecrease()" title="Decrease spectrum ceiling dBm">-</button> <button id="rangeinc" onclick="rangeIncrease()" title="Increase spectrum ceiling dBm">+</button> <input type="number" id="spectrum_max" step="0.1" value="" onchange="setSpectrumMax()" title="Spectrum ceiling dBm" />
@@ -441,6 +453,7 @@
               <li>Use left mouse to click to a frequency.</li>
               <li>Right click and drag the spectrum to shift frequency</li>
               <li>Left click and drag the spectrum to pan left and right</li>
+              <li>On a phone, use Pan or Tune in the graph controls to choose what a horizontal drag does. Tap the spectrum to tune to a point.</li>
               <li>Use mouse wheel to increment or decrement frequency by Step amount.</li>
               <li>Enter frequency in kHz and hit Return or press Set to change frequency</li>
               <li>Roll the mouse wheel over a digit in the frequency field to change that place value.</li>
@@ -492,6 +505,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.92.2: Phone Pan and Tune drag modes, panel and dialog Dark Mode, and a divider between the Advanced Controls groups</li>
             <li>v2.92.1: Blue control panels and dialogs, selectable analog and signal-bar scales with peak and average in every mode, and smaller meter readouts</li>
             <li>v2.92: Redesigned receiver console UI with grouped panels, per-digit frequency wheel tuning, analog S-meter with SNR/OVL bars, modal dialogs, and mobile landscape support</li>
             <li>v2.91: Redesigned as single-session per-client workers managed by systemd socket activation behind nginx, removed libonion with direct RFC 6455 WebSockets, and simplified backend-authoritative state synchronization</li>

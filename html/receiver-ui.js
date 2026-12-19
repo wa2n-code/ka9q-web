@@ -13,6 +13,21 @@
   const frequencyText = document.createElement('canvas').getContext('2d');
   const portraitPhone = matchMedia('(max-width: 600px) and (orientation: portrait)');
   const phoneLandscape = matchMedia('(orientation: landscape) and (max-height: 540px) and (max-width: 1100px)');
+  const darkMode = document.getElementById('dark-mode');
+
+  darkMode.checked = document.documentElement.classList.contains('dark-mode');
+  darkMode.addEventListener('change', () => {
+    document.documentElement.classList.toggle('dark-mode', darkMode.checked);
+    try { localStorage.setItem('darkMode', String(darkMode.checked)); } catch {}
+  });
+
+  const touchDragButtons = document.querySelectorAll('#touch-drag-mode button');
+  for (const button of touchDragButtons) {
+    button.addEventListener('click', () => {
+      canvas.dataset.touchDragMode = button.value;
+      for (const option of touchDragButtons) option.setAttribute('aria-pressed', String(option === button));
+    });
+  }
 
   let fullscreenView = null;
   let fullscreenPending = false;
