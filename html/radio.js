@@ -3372,9 +3372,9 @@ function update_stats() {
   // Compute filter bandwidth
   const bw = Math.abs(filter_high - filter_low);
 
-  updateAnalogSMeter(power, spectrum.maxHold);
   // Update the signal bar meter and get the noise power, since it computes it
   var noisePower = updateSMeter(power,noise_density_audio,bw,spectrum.maxHold);
+  updateAnalogSMeter(power, spectrum.maxHold, noisePower);
 
   document.getElementById('gps_time').innerHTML = (new Date(t * 1000)).toTimeString();
   //document.getElementById('adc_samples').innerHTML = "ADC samples: " + (Number(input_samples) / 1e9).toFixed(3) + " G";
@@ -4819,7 +4819,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.92.4')
+    fetch('optionsDialog.html?v=2.92.5')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();

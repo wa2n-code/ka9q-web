@@ -1,10 +1,16 @@
 const signalBar = document.getElementById('signal-bar');
 const signalPeakFill = signalBar ? signalBar.querySelector('.signal-peak') : null;
 const signalAvgFill = signalBar ? signalBar.querySelector('.signal-avg') : null;
+const signalBarLabel = document.getElementById('signal-bar-label');
 const signalBarReading = document.getElementById('signal-bar-reading');
 const signalScaleLabels = document.querySelector('.signal-scale');
 const meterSelect = document.getElementById('signal-power-meter');
 const meterNeedle = document.getElementById('meter-needle');
+const meterCalibration = document.getElementById('meter-dial-calibration');
+const noiseReadout = document.getElementById('meter-noise-readout');
+const passbandSnrReading = document.getElementById('meter-passband-snr');
+const passbandSnrType = 'passband-snr';
+const passbandSnrDescription = 'Signal-to-noise ratio in the selected passband. The needle shows signal power. The 0 dB mark follows the noise.';
 const snrBar = document.getElementById('snr-bar');
 const snrFill = snrBar.firstElementChild;
 const snrReading = document.getElementById('signal-noise');
@@ -47,11 +53,18 @@ const meterScales = {
         min: -130, max: -10, value: Number,
         unit: 'dBm', description: 'Power from −130 to −10 dBm at 50 ohms.',
         ticks: decibelTicks(-130)
+    },
+    [passbandSnrType]: {
+        min: -20, max: 50, value: passbandSnr,
+        ticks: [[-20, '−20'], [-10, '−10'], [0, '0'], [10, '10'], [20, '20'], [30, '30'], [40, '40'], [50, '50']]
     }
 };
 let latestSignalLevels;
 let analogPeakPower = -Infinity;
 let analogHoldFrames = 0;
+let analogLivePower = -Infinity;
+let analogNoiseDbm;
+let drawnNoiseDbm;
 const updateSMeter = createUpdateSMeter();
 
 function normalizeSignalS(dbm) {
@@ -83,7 +96,19 @@ function formatSUnits(dbm) {
     return aboveS9 > 0 ? `S9+${aboveS9}` : `S${Math.max(0, 9 + Math.round(aboveS9 / dbPerSUnit))}`;
 }
 
-function formatSignalPower(dbm, meterType) {
+function formatRatioDb(db) {
+    if (db === -Infinity) return '≤ −20 dB';
+    return `${db.toFixed(1)} dB`.replace('-', '−');
+}
+
+function passbandSnr(totalDbm, noiseDbm) {
+    if (!Number.isFinite(totalDbm) || !Number.isFinite(noiseDbm)) return NaN;
+    // The receiver reports total power. Remove the noise in linear power.
+    const signalToNoise = Math.expm1((totalDbm - noiseDbm) * Math.LN10 / 10);
+    return signalToNoise > 0 ? 10 * Math.log10(signalToNoise) : -Infinity;
+}
+
+function formatSignalPower(dbm, meterType, noiseDbm) {
     switch (meterType) {
         case 's-meter':
             return formatSUnits(dbm);
@@ -91,6 +116,8 @@ function formatSignalPower(dbm, meterType) {
             return `${Number(signalMicrovolts(dbm).toPrecision(3))} µV`;
         case 'dbuv':
             return `${(dbm + dbmToDbuv50Ohms).toFixed(1)} dBµV`.replace('-', '−');
+        case passbandSnrType:
+            return formatRatioDb(passbandSnr(dbm, noiseDbm));
         default:
             return `${Math.round(dbm)} dBm`.replace('-', '−');
     }
@@ -108,13 +135,27 @@ function makeMeterSvg(tag, attributes, label) {
     return node;
 }
 
+function addMeterTick(dial, position, label, tickClass) {
+    const [x1, y1] = meterPoint(position, 83);
+    const [x2, y2] = meterPoint(position, 90);
+    const [x, y] = meterPoint(position, 100);
+    dial.append(
+        makeMeterSvg('line', { class: tickClass, x1, y1, x2, y2 }),
+        makeMeterSvg('text', { class: 'meter-dial-tick', x, y }, label)
+    );
+}
+
 function updateAnalogMeterScale(scale, s9Position) {
     const isSUnits = meterSelect.value === 's-meter';
+    const isPassbandSnr = meterSelect.value === passbandSnrType;
     document.getElementById('meter-s-scale').toggleAttribute('hidden', !isSUnits);
-    document.getElementById('meter-dial-calibration').textContent = scale.description;
+    noiseReadout.toggleAttribute('hidden', !isPassbandSnr);
+    meterCalibration.textContent = isPassbandSnr ? passbandSnrDescription : scale.description;
     const dial = document.getElementById('meter-selected-scale');
     dial.replaceChildren();
-    if (isSUnits) return;
+    drawnNoiseDbm = undefined;
+    if (isPassbandSnr) drawNoiseReferenceScale();
+    if (isSUnits || isPassbandSnr) return;
 
     const [x, y] = meterPoint(s9Position, 83);
     dial.append(
@@ -124,23 +165,67 @@ function updateAnalogMeterScale(scale, s9Position) {
     );
     for (const [value, label] of scale.dialTicks ?? scale.ticks) {
         const position = signalPosition(scale, value);
-        const [x1, y1] = meterPoint(position, 83);
-        const [x2, y2] = meterPoint(position, 90);
-        const [x, y] = meterPoint(position, 100);
         const tickClass = position >= s9Position ? 'meter-marks meter-high' : 'meter-marks';
-        dial.append(
-            makeMeterSvg('line', { class: tickClass, x1, y1, x2, y2 }),
-            makeMeterSvg('text', { class: 'meter-dial-tick', x, y }, label)
-        );
+        addMeterTick(dial, position, label, tickClass);
     }
+}
+
+function drawNoiseReferenceScale() {
+    const noise = Number.isFinite(analogNoiseDbm) ? Math.round(analogNoiseDbm * 10) / 10 : null;
+    if (noise === drawnNoiseDbm) return;
+    drawnNoiseDbm = noise;
+
+    const dial = document.getElementById('meter-selected-scale');
+    dial.replaceChildren(makeMeterSvg('path', { class: 'meter-arc meter-reference-arc', d: 'M37 108 A83 83 0 0 1 203 108' }));
+    if (noise === null) return;
+
+    const { min, max } = meterScales[passbandSnrType];
+    const start = noiseDialPosition(noise, min);
+    const end = noiseDialPosition(noise, max);
+    const [x, y] = meterPoint(start, 83);
+    const [endX, endY] = meterPoint(end, 83);
+    dial.append(makeMeterSvg('path', { class: 'meter-arc meter-noise-scale', d: `M${x} ${y} A83 83 0 0 1 ${endX} ${endY}` }));
+    for (let db = min; db <= max; db += 10) {
+        addMeterTick(dial, noiseDialPosition(noise, db), String(db).replace('-', '−'), 'meter-marks meter-noise-scale');
+    }
+}
+
+function noiseDialPosition(noise, snr) {
+    const { min, max } = meterScales[passbandSnrType];
+    const span = meterScales.dbm.max - meterScales.dbm.min;
+    const left = Math.min(noise + min, Math.max(meterScales.dbm.min, noise + max - span));
+    return (noise + Math.max(min, Math.min(max, snr)) - left) / span;
+}
+
+function showPassbandSnr() {
+    drawNoiseReferenceScale();
+    const snr = passbandSnr(analogLivePower, analogNoiseDbm);
+    if (Number.isNaN(snr)) {
+        passbandSnrReading.textContent = '—';
+        meterCalibration.textContent = passbandSnrDescription;
+    } else {
+        const reading = formatRatioDb(snr);
+        passbandSnrReading.textContent = reading;
+        meterCalibration.textContent = `${passbandSnrDescription} SNR ${reading}.`;
+    }
+    return snr;
+}
+
+function updateSignalBarReference(scale) {
+    const reference = meterSelect.value === passbandSnrType ? 0 : scale.value(s9Dbm);
+    const position = signalPosition(scale, reference);
+    signalBar.style.setProperty('--signal-s9-position', `${position * 100}%`);
+    return position;
 }
 
 function updateSignalMeterScale() {
     const scale = meterScales[meterSelect.value];
-    const s9Position = signalPosition(scale, scale.value(s9Dbm));
-    updateAnalogMeterScale(scale, s9Position);
+    const isPassbandSnr = meterSelect.value === passbandSnrType;
+    signalBarLabel.textContent = isPassbandSnr ? 'Passband SNR' : 'Signal';
+    signalBar.classList.toggle('passband-snr', isPassbandSnr);
+    const referencePosition = updateSignalBarReference(scale);
+    updateAnalogMeterScale(scale, referencePosition);
     refreshAnalogNeedle();
-    signalBar.style.setProperty('--signal-s9-position', `${s9Position * 100}%`);
     signalBar.setAttribute('aria-valuemin', scale.min);
     signalBar.setAttribute('aria-valuemax', scale.max);
     signalScaleLabels.replaceChildren();
@@ -158,22 +243,32 @@ function updateSignalMeterScale() {
     else signalBar.setAttribute('aria-valuenow', scale.min);
 }
 
-function updateSignalBar({ avgDbm, peakDbm }) {
+function updateSignalBar({ avgDbm, peakDbm, noiseDbm }) {
     const type = meterSelect.value;
     const scale = meterScales[type];
-    const average = scale.value(avgDbm);
+    const average = scale.value(avgDbm, noiseDbm);
+    const peak = scale.value(peakDbm, noiseDbm);
+    if (Number.isNaN(average) || Number.isNaN(peak)) {
+        signalAvgFill.style.setProperty('--bar-pct', '0%');
+        signalPeakFill.style.setProperty('--bar-pct', '0%');
+        signalBarReading.textContent = '—';
+        signalBar.setAttribute('aria-valuenow', scale.min);
+        signalBar.setAttribute('aria-valuetext', 'Waiting for noise data');
+        return;
+    }
     const avgPct = (signalPosition(scale, average) * 100).toFixed(1);
-    const peakPct = (signalPosition(scale, scale.value(peakDbm)) * 100).toFixed(1);
+    const peakPct = (signalPosition(scale, peak) * 100).toFixed(1);
     signalAvgFill.style.setProperty('--bar-pct', `${avgPct}%`);
     signalPeakFill.style.setProperty('--bar-pct', `${peakPct}%`);
 
-    const avgLabel = formatSignalPower(avgDbm, type);
-    const peakLabel = formatSignalPower(peakDbm, type);
+    const avgLabel = formatSignalPower(avgDbm, type, noiseDbm);
+    const peakLabel = formatSignalPower(peakDbm, type, noiseDbm);
     signalBarReading.textContent = avgLabel;
     const clampedAvg = Math.max(scale.min, Math.min(scale.max, average));
     signalBar.setAttribute('aria-valuenow', Number(clampedAvg.toPrecision(4)));
     signalBar.setAttribute('aria-valuetext', `${avgLabel} average, ${peakLabel} peak`);
-    const tip = `Signal (2 s window): Avg ${avgLabel} | Peak ${peakLabel}`;
+    const label = type === passbandSnrType ? 'Passband SNR' : 'Signal';
+    const tip = `${label} (2 s window): Avg ${avgLabel} | Peak ${peakLabel}`;
     signalBar.title = tip;
     signalBar.parentElement.title = tip;
 }
@@ -201,6 +296,8 @@ function createUpdateSMeter() {
     let signalHoldFrames = 0;
 
     return function updateSMeter(signalLevel, noiseDensity, bandwidth, maxHold) {
+        const noisePower = 10 ** (noiseDensity / 10) * bandwidth;
+        const noiseDbm = 10 * Math.log10(noisePower);
         // Signal bar shows the 2-second average below and the peak on top.
         if (signalBar && Number.isFinite(signalLevel)) {
             const nowMs = Date.now();
@@ -231,11 +328,10 @@ function createUpdateSMeter() {
                 heldSignalPeakDbm = windowPeakDbm;
             }
 
-            latestSignalLevels = { avgDbm, peakDbm: displayPeakDbm };
+            latestSignalLevels = { avgDbm, peakDbm: displayPeakDbm, noiseDbm };
             updateSignalBar(latestSignalLevels);
         }
 
-        const noisePower = 10 ** (noiseDensity / 10) * bandwidth;
         const signalPower = 10 ** (signalLevel / 10) - noisePower;
         const measurable = signalPower > 0 && noisePower > 0;
         const snr = measurable ? 10 * Math.log10(signalPower / noisePower) : -100;
@@ -263,15 +359,21 @@ function createUpdateSMeter() {
         snrBar.classList.toggle('is-negative', value < 0);
         snrFill.style.insetInlineStart = `${Math.min(position, snrZero)}%`;
         snrFill.style.width = `${Math.abs(position - snrZero)}%`;
-        return 10 * Math.log10(noisePower);
+        return noiseDbm;
     };
 }
 
 function refreshAnalogNeedle() {
-    if (!Number.isFinite(analogPeakPower) || !enableAnalogSMeter) return;
+    if (!enableAnalogSMeter) return;
     const type = meterSelect.value;
+    const isPassbandSnr = type === passbandSnrType;
     const scale = meterScales[type];
-    let angle = signalPosition(scale, scale.value(analogPeakPower)) * 180 - 90;
+    const reading = isPassbandSnr ? showPassbandSnr() : scale.value(analogPeakPower);
+    if (Number.isNaN(reading) || (!isPassbandSnr && !Number.isFinite(analogPeakPower))) return;
+    const position = isPassbandSnr
+        ? noiseDialPosition(drawnNoiseDbm, reading)
+        : signalPosition(scale, reading);
+    let angle = position * 180 - 90;
     if (type === 's-meter') {
         const aboveS9 = Math.round(analogPeakPower) - s9Dbm;
         angle = aboveS9 >= 0
@@ -281,13 +383,16 @@ function refreshAnalogNeedle() {
     meterNeedle.setAttribute('transform', `rotate(${angle} 120 108)`);
 }
 
-function updateAnalogSMeter(signalLevel, maxHold) {
-    if (!Number.isFinite(signalLevel)) return;
-    if (!maxHold || ++analogHoldFrames > 20) {
-        analogPeakPower = signalLevel;
-        analogHoldFrames = 0;
-    } else {
-        analogPeakPower = Math.max(analogPeakPower, signalLevel);
+function updateAnalogSMeter(signalLevel, maxHold, noiseDbm) {
+    analogLivePower = signalLevel;
+    analogNoiseDbm = noiseDbm;
+    if (Number.isFinite(signalLevel)) {
+        if (!maxHold || ++analogHoldFrames > 20) {
+            analogPeakPower = signalLevel;
+            analogHoldFrames = 0;
+        } else {
+            analogPeakPower = Math.max(analogPeakPower, signalLevel);
+        }
     }
     refreshAnalogNeedle();
 }

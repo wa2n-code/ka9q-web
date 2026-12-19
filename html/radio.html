@@ -9,14 +9,14 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.92.4">
-  <script src="colormap.js?v=2.92.4" defer></script>
-  <script src="spectrum.js?v=2.92.4" defer></script>
-  <script src="pcm-player.js?v=2.92.4" defer></script>
-  <script src="opus-decoder.min.js?v=2.92.4" defer></script>
-  <script src="radio.js?v=2.92.4" defer></script>
-  <script src="smeter.js?v=2.92.4" defer></script>
-  <script src="receiver-ui.js?v=2.92.4" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.92.5">
+  <script src="colormap.js?v=2.92.5" defer></script>
+  <script src="spectrum.js?v=2.92.5" defer></script>
+  <script src="pcm-player.js?v=2.92.5" defer></script>
+  <script src="opus-decoder.min.js?v=2.92.5" defer></script>
+  <script src="radio.js?v=2.92.5" defer></script>
+  <script src="smeter.js?v=2.92.5" defer></script>
+  <script src="receiver-ui.js?v=2.92.5" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -294,6 +294,10 @@
             <g id="meter-selected-scale"></g>
             <path id="meter-needle" class="meter-needle" d="M120 108 L120 25"></path>
             <circle class="meter-hub" cx="120" cy="108" r="5"></circle>
+            <g id="meter-noise-readout" class="meter-noise-readout" aria-hidden="true" hidden>
+              <text class="meter-dial-tick" x="120" y="76">SNR</text>
+              <text id="meter-passband-snr" class="meter-dial-tick" x="120" y="93">—</text>
+            </g>
           </svg>
 
           <div class="signal-meter" title="Signal strength (2 s window): top 30% = peak, bottom 70% = average (green up to S9, red above S9)">
@@ -312,6 +316,7 @@
             <option value="uv">µV</option>
             <option value="dbuv">dBµV</option>
             <option value="dbm" selected>dBm / 50 Ω</option>
+            <option value="passband-snr">SNR</option>
           </select>
           <div class="snr-meter">
             <div class="snr-caption">
@@ -461,6 +466,7 @@
               <li>Left click and drag the spectrum to pan left and right</li>
               <li>On a phone or tablet, use Pan or Tune in the graph controls to choose what a horizontal drag does. Tap the spectrum to tune to a point.</li>
               <li>Drag the line between the spectrum and waterfall up or down to change how much space each gets. Use the Up and Down keys when the line has focus.</li>
+              <li>Select SNR on the analog meter to read signal-to-noise ratio in the current passband. The dial runs from −20 to +50 dB, with 0 dB at the noise level.</li>
               <li>Use mouse wheel to increment or decrement frequency by Step amount.</li>
               <li>Enter frequency in kHz and hit Return or press Set to change frequency</li>
               <li>Roll the mouse wheel over a digit in the frequency field to change that place value.</li>
@@ -512,6 +518,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.92.5: Added a passband SNR meter and moved the spectrum/waterfall divider handle to the left edge</li>
             <li>v2.92.4: Expanded SSB preset filters up to 6.0 kHz (4.0K, 4.5K, 5.0K, 5.5K, 6.0K)</li>
             <li>v2.92.3: Full-height desktop graphs, a draggable spectrum and waterfall divider, and improved Pan and Tune gestures on touchscreens</li>
             <li>v2.92.2: Phone Pan and Tune drag modes, panel and dialog Dark Mode, and a divider between the Advanced Controls groups</li>
