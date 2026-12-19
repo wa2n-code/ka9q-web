@@ -657,6 +657,7 @@ input[type="checkbox"] { margin: 0; }
 }
 
 @media (any-pointer: coarse) {
+  #touch-drag-mode { display: flex; }
   input[type="text"], input[type="number"], select, textarea { font-size: max(1rem, 1em); }
   .display-controls button, .dialog-close button { min-height: 40px; }
 }
