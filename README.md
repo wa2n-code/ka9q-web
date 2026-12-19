@@ -2,6 +2,12 @@
 
 A browser-based SDR front end for [`ka9q-radio`](https://github.com/ka9q/ka9q-radio), originally created by John Melton (G0ORX) and updated for single-session per-client isolation behind `nginx` and `systemd` socket activation.
 
+## What's new in v2.92.2
+
+- In phone landscape, **Pan** moves the spectrum view and **Tune** changes the receiver frequency when you drag. Tap the graph to tune to a frequency in either mode. Both controls are available in graph fullscreen.
+- The **Dark Mode** checkbox under **Advanced Controls → Spectrum and Waterfall** themes the control panels and their dialogs. Your browser remembers the setting.
+- Advanced Controls gives the Spectrum and Waterfall and Receiver Settings groups more room, with a divider between them. The groups stack on narrow screens.
+
 ## What's new in v2.92.1
 
 - The receiver controls have a blue background with lighter panels and dialogs.
@@ -73,7 +79,7 @@ Optional: if you need the sample RX888 `radiod` configuration installed into `/e
 sudo make install-config
 ```
 
-> **Side-by-side testing:** If you already have an older `libonion`-based `ka9q-web` installed and want to test v2.92.1 without overwriting it, run `sudo make install-alt` instead. That installs `/usr/local/sbin/ka9q-web-ws` and `/usr/local/share/ka9q-web-ws/html/`, which pair with `ka9q-web-ws.socket`, `ka9q-web-ws@.service`, and `nginx-ka9q-web-ws.conf` (port `8083`).
+> **Side-by-side testing:** If you already have an older `libonion`-based `ka9q-web` installed and want to test v2.92.2 without overwriting it, run `sudo make install-alt` instead. That installs `/usr/local/sbin/ka9q-web-ws` and `/usr/local/share/ka9q-web-ws/html/`, which pair with `ka9q-web-ws.socket`, `ka9q-web-ws@.service`, and `nginx-ka9q-web-ws.conf` (port `8083`).
 
 ---
 
@@ -262,7 +268,7 @@ Blocked clients receive `403 Forbidden` directly from `nginx` before any static 
 - **Locally on the host:** `http://localhost:8081/`
 - **From another computer on your LAN:** `http://<hostname>.local:8081/` or `http://<host-ip>:8081/`
 
-The current version and build index appear in Detailed Parametrics (`Version: v2.92.1 (...)`). If upgrading from an earlier version and your browser still shows cached styles, press `Ctrl+F5` (or `Ctrl+Shift+R`) once.
+The current version and build index appear in Detailed Parametrics (`Version: v2.92.2 (...)`). If upgrading from an earlier version and your browser still shows cached styles, press `Ctrl+F5` (or `Ctrl+Shift+R`) once.
 
 ### View live worker logs and active sessions
 
