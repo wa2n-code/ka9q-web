@@ -5,6 +5,8 @@ A browser-based SDR front end for [`ka9q-radio`](https://github.com/ka9q/ka9q-ra
 ## What's new in v2.92.3
 
 - The **Pan** and **Tune** touch drag controls now appear on iPads, tablets, and other touchscreens (`any-pointer: coarse`) in both portrait and landscape, while remaining hidden on mouse-only desktops.
+- Pan and Tune track a single finger directly. Vertical swipes still scroll the page, and a tap on the graph tunes to a frequency.
+- On desktop, the spectrum and waterfall expand to fill the space above the controls. Drag the divider up or down to adjust the split. With the divider focused, the **Up** and **Down** keys also adjust it. The receiver remembers the split.
 
 ## What's new in v2.92.2
 
