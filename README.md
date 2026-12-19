@@ -60,7 +60,7 @@ What `make` and `sudo make install` do:
 - `make` compiles `ka9q-web` (linking only `-lbsd -lm -pthread`) and generates `html/version.json` with the current version and git commit count.
 - `sudo make install` installs:
   - Binary: `/usr/local/sbin/ka9q-web`
-  - Static web assets: `/usr/local/share/ka9q-web/html/` (including `radio.html`, `radio.js`, and `version.json`)
+  - Static web assets: `/usr/local/share/ka9q-web/html/` (including `radio.html`, `radio.js`, `receiver-ui.js`, `style.css`, and `version.json`)
 
 Optional: if you need the sample RX888 `radiod` configuration installed into `/etc/radio/`:
 ```bash
@@ -170,7 +170,7 @@ sudo nginx -t
 sudo systemctl enable --now nginx
 ```
 
-If `nginx` was already running, reload it cleanly instead:
+If `nginx` was already running (or when upgrading from v2.91 to pick up `Cache-Control: no-cache` for HTML/CSS/JS), reload it cleanly instead:
 ```bash
 sudo systemctl reload nginx
 ```
@@ -256,7 +256,7 @@ Blocked clients receive `403 Forbidden` directly from `nginx` before any static 
 - **Locally on the host:** `http://localhost:8081/`
 - **From another computer on your LAN:** `http://<hostname>.local:8081/` or `http://<host-ip>:8081/`
 
-The current version and build index appear in Detailed Parametrics (`Version: v2.92 (...)`).
+The current version and build index appear in Detailed Parametrics (`Version: v2.92 (...)`). If upgrading from an earlier version and your browser still shows cached styles, press `Ctrl+F5` (or `Ctrl+Shift+R`) once.
 
 ### View live worker logs and active sessions
 

@@ -590,6 +590,76 @@ function applyQuickBW() {
   sendFilterEdges();
 }
 
+// Apply a standard SDR passband preset from #passband_preset.
+// SSB presets use a 50 Hz carrier-side low edge (+50..+H for USB, -H..-50 for LSB);
+// CW and AM presets are symmetric around 0 Hz (-W/2..+W/2) per ka9q-radio conventions.
+function applyPassbandPreset(spec) {
+  if (!spec || typeof spec !== 'string') return;
+  const parts = spec.split(':');
+  if (parts.length !== 2) return;
+  const group = parts[0];
+  const hz = Number(parts[1]);
+  if (!Number.isFinite(hz) || hz <= 0) return;
+
+  const lowEl = document.getElementById('filterLowInput');
+  const highEl = document.getElementById('filterHighInput');
+  const modeEl = document.getElementById('mode');
+  if (!lowEl || !highEl) return;
+
+  const m = modeEl ? (modeEl.value || '').toLowerCase() : '';
+  let lowVal, highVal;
+  if (group === 'ssb') {
+    const lowCarrierEdge = 50;
+    if (m === 'lsb' || m === 'wlsb' || m === 'cwl') {
+      lowVal = -Math.round(hz);
+      highVal = -lowCarrierEdge;
+    } else {
+      lowVal = lowCarrierEdge;
+      highVal = Math.round(hz);
+    }
+  } else {
+    // CW and AM are symmetric around 0 Hz in ka9q-radio
+    const half = Math.round(hz / 2);
+    lowVal = -half;
+    highVal = half;
+  }
+
+  suppressEdgeAutoSend = true;
+  lowEl.value = lowVal;
+  highEl.value = highVal;
+  suppressEdgeAutoSend = false;
+
+  if (quickBWActive) {
+    quickBWActive = false;
+    quickBWPrevEdges = null;
+    updateQuickBWButtonState();
+  }
+  sendFilterEdges(true);
+}
+
+// Keep #passband_preset in sync with settled backend filter edges (falls back to
+// "Presets" when custom edges are active so any preset can always be re-selected).
+function syncPassbandPresetUI(lowVal, highVal) {
+  try {
+    const sel = document.getElementById('passband_preset');
+    if (!sel || document.activeElement === sel) return;
+    let match = '';
+    if (lowVal === 50 && highVal > 50) {
+      match = 'ssb:' + String(highVal);
+    } else if (highVal === -50 && lowVal < -50) {
+      match = 'ssb:' + String(-lowVal);
+    } else if (lowVal < 0 && highVal === -lowVal) {
+      const width = highVal * 2;
+      const cwCandidate = 'cw:' + String(width);
+      const amCandidate = 'am:' + String(width);
+      if (sel.querySelector(`option[value="${cwCandidate}"]`)) match = cwCandidate;
+      else if (sel.querySelector(`option[value="${amCandidate}"]`)) match = amCandidate;
+    }
+    if (match && !sel.querySelector(`option[value="${match}"]`)) match = '';
+    if (sel.value !== match) sel.value = match;
+  } catch (e) {}
+}
+
 // Sample rate control: a plain dropdown of Opus-legal audio sample rates,
 // placed next to the QuickBW button. Tracks/highlights the backend-reported
 // current rate (backendOutputSampleRate) via <select>.value.
@@ -1642,8 +1712,11 @@ function sendFilter2(idx) {
                 if (Number.isFinite(filter_low) && Number.isFinite(filter_high)) {
                   spectrum.setFilter(filter_low, filter_high);
                   if (statusHasFilterEdges && !edgeManualDirty && !spectrum._filterDragEdge) {
-                    document.getElementById('filterLowInput').valueAsNumber = Math.round(filter_low);
-                    document.getElementById('filterHighInput').valueAsNumber = Math.round(filter_high);
+                    const lowRounded = Math.round(filter_low);
+                    const highRounded = Math.round(filter_high);
+                    document.getElementById('filterLowInput').valueAsNumber = lowRounded;
+                    document.getElementById('filterHighInput').valueAsNumber = highRounded;
+                    syncPassbandPresetUI(lowRounded, highRounded);
                   }
                 } else {
                   console.warn('Invalid filter edges received:', filter_low, filter_high);
@@ -3242,13 +3315,48 @@ function update_stats() {
   document.getElementById('adc_samp_rate').innerHTML = "Fs in: " + (input_samprate / 1e6).toFixed(3) + " MHz";
   document.getElementById('adc_overs').innerHTML = "Overranges: " + ad_over.toLocaleString();
   let seconds_since_over = Number(samples_since_over) / Number(input_samprate);
-  // The receiver reports elapsed samples since the last overload, not a fixed-scale meter value.
-  const overloadSeen = Number(ad_over) > 0;
-  const overloadRate = overloadSeen && seconds_since_over > 0 ? 1 / seconds_since_over : 0;
+  // Compute live ADC overload rate (overloads/sec) over a 2-second sliding window.
+  const ovlNowMs = Date.now();
+  const ovlCount = Number(ad_over) || 0;
+  if (!Array.isArray(window._ovlHistory)) window._ovlHistory = [];
+  const ovlHist = window._ovlHistory;
+  if (ovlHist.length > 0 && ovlCount < ovlHist[ovlHist.length - 1].count) {
+    ovlHist.length = 0; // radiod counter reset
+  }
+  ovlHist.push({ t: ovlNowMs, count: ovlCount });
+  const ovlWindowMs = 2000;
+  while (ovlHist.length > 2 && ovlNowMs - ovlHist[1].t >= ovlWindowMs) {
+    ovlHist.shift();
+  }
+  let overloadRate = 0;
+  if (ovlHist.length >= 2) {
+    const dtSec = (ovlHist[ovlHist.length - 1].t - ovlHist[0].t) / 1000;
+    const dCount = ovlHist[ovlHist.length - 1].count - ovlHist[0].count;
+    if (dtSec > 0 && dCount > 0) overloadRate = dCount / dtSec;
+  }
   const overload = document.getElementById('ovl-value');
-  overload.value = overloadSeen && seconds_since_over === 0
-    ? 'Now'
-    : overloadRate > 0 ? `${Number(overloadRate.toPrecision(2))}/s` : '0';
+  if (overload) {
+    if (overloadRate > 0) {
+      overload.value = overloadRate >= 1000
+        ? `${(overloadRate / 1000).toFixed(1)}k/s`
+        : overloadRate >= 10
+          ? `${Math.round(overloadRate)}/s`
+          : `${overloadRate.toFixed(1)}/s`;
+      const pct = Math.max(15, Math.min(100, 15 + ((Math.log10(Math.max(overloadRate, 0.25)) + 0.6) / 3.6) * 85));
+      overload.style.setProperty('--ovl-pct', `${pct.toFixed(1)}%`);
+      overload.classList.toggle('is-warn', overloadRate < 10);
+      overload.classList.toggle('is-alert', overloadRate >= 10);
+    } else {
+      overload.value = '0/s';
+      overload.style.setProperty('--ovl-pct', '0%');
+      overload.classList.remove('is-warn', 'is-alert');
+    }
+    const ovlTip = ovlCount > 0
+      ? `ADC overload rate (2 s window) — Total overranges: ${ad_over.toLocaleString()} | Last overrange: ${formatUptimeDHMS(Number(seconds_since_over))} ago`
+      : 'ADC overload rate (2 s window) — No overranges since radiod start';
+    overload.title = ovlTip;
+    if (overload.parentElement) overload.parentElement.title = ovlTip;
+  }
   document.getElementById('adc_last_over').innerHTML = "Last overrange: " + formatUptimeDHMS(Number(seconds_since_over));
   try {
     document.getElementById('filter_drops').textContent = `Filter Drops: ${filter_drops.toLocaleString()}`;
@@ -3295,7 +3403,11 @@ function update_stats() {
   if (typeof ssrc !== 'undefined') {
     document.getElementById('ssrc').innerHTML = "SSRC: " + ssrc.toString();
   }
-  document.getElementById('version').innerHTML = "Version: v" + webserver_version;
+  const versionText = "Version: v" + webserver_version;
+  const versionEl = document.getElementById('version');
+  if (versionEl) versionEl.textContent = versionText;
+  const helpVersionEl = document.getElementById('help_version');
+  if (helpVersionEl) helpVersionEl.textContent = versionText;
   let bin = spectrum.hz_to_bin(spectrum.frequency);
   document.getElementById("cursor_data").textContent = "Tune: " + level_to_string(spectrum.frequency) + " @bin: " + bin.toLocaleString();
   // Use Math.round and .toLocaleString for centerHz to avoid floating-point artifacts
@@ -3456,6 +3568,11 @@ async function getVersion() {
     const json = await response.json();
     console.log("Webserver version reply: ", json);
     webserver_version = json.Version;
+    const versionText = "Version: v" + webserver_version;
+    const versionEl = document.getElementById('version');
+    if (versionEl) versionEl.textContent = versionText;
+    const helpVersionEl = document.getElementById('help_version');
+    if (helpVersionEl) helpVersionEl.textContent = versionText;
   } catch (error) {
     console.error(error.message);
   }
@@ -4638,7 +4755,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html')
+    fetch('optionsDialog.html?v=2.92')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();

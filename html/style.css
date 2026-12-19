@@ -224,8 +224,9 @@ input[type="checkbox"] { margin: 0; }
 .filter-edges .filter-caret-buttons button:hover { background: #ededff; }
 .filter-caret-buttons button:focus-visible { outline-offset: -2px; }
 .filter-edges > button { padding-inline: 5px; white-space: nowrap; }
-.passband-actions { display: flex; justify-content: center; gap: 6px; }
+.passband-actions { display: flex; justify-content: center; align-items: center; gap: 6px; }
 .passband-actions > button { min-inline-size: 4rem; }
+#passband_preset { min-inline-size: 5.5rem; padding-inline: 8px 22px; }
 #bandwidth { white-space: nowrap; }
 
 .panel-stack {
@@ -282,7 +283,18 @@ input[type="checkbox"] { margin: 0; }
 .snr-caption { display: flex; justify-content: space-between; align-items: baseline; gap: 5px; margin-bottom: 2px; }
 .ovl-meter { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; column-gap: 5px; }
 .meter-bar { position: relative; height: 16px; background: #fff; border: 1px solid #222; border-radius: 3px; overflow: hidden; }
-.ovl-bar { display: flex; align-items: center; justify-content: flex-start; padding-inline: 3px; font-size: .6875rem; line-height: 1; }
+.ovl-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding-inline: 4px;
+  font-size: .6875rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(to right, var(--ovl-color, transparent) var(--ovl-pct, 0%), #fff var(--ovl-pct, 0%));
+}
+.ovl-bar.is-warn { --ovl-color: #f0c419; color: #151515; }
+.ovl-bar.is-alert { --ovl-color: #c9252e; color: #fff; }
 .meter-bar-value { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .snr-bar::after {
   content: "";
@@ -391,6 +403,9 @@ input[type="checkbox"] { margin: 0; }
 }
 .reference-body { line-height: 1.45; }
 .receiver-credits { margin-top: 12px; }
+.version-history { margin-top: 14px; padding-top: 10px; border-top: 1px solid #c6c6c6; font-size: .875rem; }
+.version-history h3 { margin: 0 0 6px; }
+.version-history .current-version { margin: 0 0 8px; }
 .reference-body h3 { font-size: 1rem; }
 .reference-body ul { padding-inline-start: 1.35em; }
 .reference-body li + li { margin-top: 5px; }

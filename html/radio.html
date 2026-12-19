@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Web SDR + ka9q-radio</title>
-  <link rel="stylesheet" href="style.css">
-  <script src="colormap.js" defer></script>
-  <script src="spectrum.js" defer></script>
-  <script src="pcm-player.js" defer></script>
-  <script src="opus-decoder.min.js" defer></script>
-  <script src="radio.js" defer></script>
-  <script src="smeter.js" defer></script>
-  <script src="receiver-ui.js" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.92">
+  <script src="colormap.js?v=2.92" defer></script>
+  <script src="spectrum.js?v=2.92" defer></script>
+  <script src="pcm-player.js?v=2.92" defer></script>
+  <script src="opus-decoder.min.js?v=2.92" defer></script>
+  <script src="radio.js?v=2.92" defer></script>
+  <script src="smeter.js?v=2.92" defer></script>
+  <script src="receiver-ui.js?v=2.92" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -154,6 +154,38 @@
               <button id="cw_instant_button" title="Apply alternate bandwidth" disabled>QuickBW</button>
             </div>
             <div class="passband-actions">
+              <label for="passband_preset">Filters:</label>
+              <select id="passband_preset" aria-label="Preset filter widths" onchange="applyPassbandPreset(this.value)" title="Select a common SSB (50 Hz low edge), CW, or AM passband width">
+                <option value="" disabled selected>Custom</option>
+                <optgroup label="SSB">
+                  <option value="ssb:1800">1.8K</option>
+                  <option value="ssb:2100">2.1K</option>
+                  <option value="ssb:2400">2.4K</option>
+                  <option value="ssb:2700">2.7K</option>
+                  <option value="ssb:3000">3.0K</option>
+                  <option value="ssb:3800">3.8K</option>
+                </optgroup>
+                <optgroup label="CW">
+                  <option value="cw:50">50</option>
+                  <option value="cw:100">100</option>
+                  <option value="cw:250">250</option>
+                  <option value="cw:400">400</option>
+                  <option value="cw:500">500</option>
+                  <option value="cw:600">600</option>
+                  <option value="cw:800">800</option>
+                  <option value="cw:1000">1K</option>
+                </optgroup>
+                <optgroup label="AM">
+                  <option value="am:5600">5.6K</option>
+                  <option value="am:6000">6K</option>
+                  <option value="am:8000">8K</option>
+                  <option value="am:10000">10K</option>
+                  <option value="am:12000">12K</option>
+                  <option value="am:14000">14K</option>
+                  <option value="am:16000">16K</option>
+                  <option value="am:20000">20K</option>
+                </optgroup>
+              </select>
               <button id="edge_button" onclick="sendFilterEdges()" title="Send filter low/high edges">Edge</button>
               <button id="filter_drag_button" onclick="toggleFilterEdgeDrag()" aria-pressed="false" title="Enable Drag before dragging a filter edge on the spectrum">Drag</button>
             </div>
@@ -274,19 +306,19 @@
               <span class="snr-reference">2.5 kHz ref.</span>
             </div>
           </div>
-          <div class="ovl-meter">
+          <div class="ovl-meter" title="ADC overload rate (2 s window)">
             <span id="ovl-label">OVL</span>
-            <output id="ovl-value" class="meter-bar ovl-bar" aria-labelledby="ovl-label">0</output>
+            <output id="ovl-value" class="meter-bar ovl-bar" aria-labelledby="ovl-label">0/s</output>
           </div>
         </section>
       </section>
 
       <nav class="footer-actions" aria-label="Additional receiver controls" tabindex="0">
-        <a class="footer-display" id="wwv_solar" href="https://www.solarham.com/" target="_blank" rel="noopener">WWV</a>
-        <button type="button" data-dialog="parametrics" aria-haspopup="dialog">Detailed Parametrics</button>
-        <button type="button" id="OptionsButton" data-dialog="optionsDialog" disabled aria-haspopup="dialog">Advanced Controls</button>
-        <button type="button" data-dialog="help" aria-haspopup="dialog">HELP</button>
-        <span class="footer-display footer-address">https://www.qrz.com/db/WA2N</span>
+        <a class="footer-display" id="wwv_solar" href="https://www.solarham.com/" target="_blank" rel="noopener" title="Live solar and geomagnetic conditions (click to open SolarHam.com)">WWV</a>
+        <button type="button" data-dialog="parametrics" aria-haspopup="dialog" title="Open Detailed Parametrics: live RF/IF telemetry, FFT and spectrum averaging, receiver metrics, and export notes">Detailed Parametrics</button>
+        <button type="button" id="OptionsButton" data-dialog="optionsDialog" disabled aria-haspopup="dialog" title="Open Advanced Controls: spectrum/waterfall floor &amp; ceiling, traces, FFT window &amp; overlap, sample rate, CW shift, and receiver settings">Advanced Controls</button>
+        <button type="button" data-dialog="help" aria-haspopup="dialog" title="Open Help / About: operating instructions, fullscreen keyboard shortcuts, current build version, version history, and credits">Help / About</button>
+        <span class="footer-display footer-address" title="Station callsign / QRZ page">https://www.qrz.com/db/WA2N</span>
       </nav>
     </div>
     </div>
@@ -389,9 +421,9 @@
       </div>
     </dialog>
 
-    <dialog id="help" class="scrolling-dialog" aria-label="Help">
+    <dialog id="help" class="scrolling-dialog" aria-label="Help / About">
       <form method="dialog" class="dialog-close"><button>Close</button></form>
-      <div class="dialog-scroll reference-body" role="region" aria-label="Help instructions" tabindex="0">
+      <div class="dialog-scroll reference-body" role="region" aria-label="Help and version history" tabindex="0">
         <div class="help-columns">
           <section aria-labelledby="help-receiver-title">
             <h3 id="help-receiver-title">Receiver controls</h3>
@@ -446,6 +478,35 @@
             <li>UI added features and updates: Wayne Roth, WA2N, Jim Lill, WA2ZKD and Phil Karn, KA9Q</li>
         </ul>
         </details>
+        <section class="version-history" aria-labelledby="help-version-title">
+          <h3 id="help-version-title">About &amp; Version History</h3>
+          <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
+          <ul>
+            <li>v2.92: Redesigned receiver console UI with grouped panels, per-digit frequency wheel tuning, analog S-meter with SNR/OVL bars, modal dialogs, and mobile landscape support</li>
+            <li>v2.91: Redesigned as single-session per-client workers managed by systemd socket activation behind nginx, removed libonion with direct RFC 6455 WebSockets, and simplified backend-authoritative state synchronization</li>
+            <li>v2.90: Refactored communication with radiod</li>
+            <li>v2.89: Added continuous averaged autoscale mode and automatic audio startup with an option to start audio manually, fixed memory recall below 100 kHz</li>
+            <li>v2.88: Audio fix for new ka9q-radio backend</li>
+            <li>v2.87: Command verification with radiod uses tags, expand filter2 options</li>
+            <li>v2.86: Shift filter edges with left mouse drag, audio sample rate override, kHz rounding button, Filter2 override, 100 channel memory expansion</li>
+            <li>v2.85: Add ISB mode</li>
+            <li>v2.84: Include lifetime on radiod commands, Start Stop Spectrum stops spectrum network streaming, ssrc's now randomized, IP Blacklist</li>
+            <li>v2.83: Extensive websocket improvements, Audio Pan slider persists and loads, remove CHU</li>
+            <li>v2.82: Per session poll rate, Opus Audio</li>
+            <li>v2.81: Adjustable FFT window and overlap, Auto Zoom Center (AZC), CW shift tone is changeable, right click on frequency buttons changes frequency by 10x the left click value</li>
+            <li>v2.80: Throttled websocket commands. Adopt back end changes checkbox allows KA9Q's control pgm to control the gui. Faster response to GUI changes</li>
+            <li>v2.79: Added CB band selector &amp; channels, more band edges, more zoom levels, spectrum averaging input, waterfall bias setting, Alternate frequency set buttons, Spectrum Window Type - by Phil KA9Q &amp; Wayne WA2N</li>
+            <li>v2.78: Add red "pip" indicator for base frequency when in CWU or CWL mode, add QuickBW function</li>
+            <li>v2.77: Change WWV link to solarhams.com, increase radiod polling max rate to 2000 ms, added band edge arrows, radiod api fixes</li>
+            <li>v2.76: Left click-drag mouse now pans spectrum &amp; waterfall, enunciator added if tuned frequency is outside spectrum, added band edge markers, space toggles audio, set poll rate, adjust filter widths</li>
+            <li>v2.75: Overlay trace load aligns spectrum, spectrum slides to follow mouse at ends, new keyboard shortcuts, up/down input boxes for spectrum floor and fft averaging</li>
+            <li>v2.74: Added export to disk of max, min &amp; current spectrum with load from disk to new trace and clear buttons, Freeze checkbox, Solar conditions and link</li>
+            <li>v2.73: Increased maximum volume by 12 dB, save volume level</li>
+            <li>v2.72: Added channel memories, added band category selector and related channels</li>
+            <li>v2.71: Added analog S Meter, band change to same band resets frequency on firefox, SNR shows negative values, SNR meter is red if SNR is &lt; 0, right click and drag shifts spectrum</li>
+            <li>v2.70: Improved autoscale, added option to slow the waterfall, added tighter zoom levels</li>
+          </ul>
+        </section>
       </div>
     </dialog>
   </main>
