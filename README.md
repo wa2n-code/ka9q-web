@@ -2,6 +2,12 @@
 
 A browser-based SDR front end for [`ka9q-radio`](https://github.com/ka9q/ka9q-radio), originally created by John Melton (G0ORX) and updated for single-session per-client isolation behind `nginx` and `systemd` socket activation.
 
+## What's new in v2.9.2.1
+
+- The receiver controls have a blue background with lighter panels and dialogs.
+- A compact meter selector switches the analog dial and signal bar between S units, µV, dBµV, and dBm at 50 Ω. The signal bar shows the two-second peak above the average in every mode.
+- Signal, SNR, and OVL use smaller readout text to make room for their scales.
+
 ## What's new in v2.92
 
 - The redesigned receiver groups Channel Memory, Main Tuning and Passband, Zoom and Audio, and the meters below the spectrum and waterfall.
@@ -67,7 +73,7 @@ Optional: if you need the sample RX888 `radiod` configuration installed into `/e
 sudo make install-config
 ```
 
-> **Side-by-side testing:** If you already have an older `libonion`-based `ka9q-web` installed and want to test v2.92 without overwriting it, run `sudo make install-alt` instead. That installs `/usr/local/sbin/ka9q-web-ws` and `/usr/local/share/ka9q-web-ws/html/`, which pair with `ka9q-web-ws.socket`, `ka9q-web-ws@.service`, and `nginx-ka9q-web-ws.conf` (port `8083`).
+> **Side-by-side testing:** If you already have an older `libonion`-based `ka9q-web` installed and want to test v2.9.2.1 without overwriting it, run `sudo make install-alt` instead. That installs `/usr/local/sbin/ka9q-web-ws` and `/usr/local/share/ka9q-web-ws/html/`, which pair with `ka9q-web-ws.socket`, `ka9q-web-ws@.service`, and `nginx-ka9q-web-ws.conf` (port `8083`).
 
 ---
 
@@ -256,7 +262,7 @@ Blocked clients receive `403 Forbidden` directly from `nginx` before any static 
 - **Locally on the host:** `http://localhost:8081/`
 - **From another computer on your LAN:** `http://<hostname>.local:8081/` or `http://<host-ip>:8081/`
 
-The current version and build index appear in Detailed Parametrics (`Version: v2.92 (...)`). If upgrading from an earlier version and your browser still shows cached styles, press `Ctrl+F5` (or `Ctrl+Shift+R`) once.
+The current version and build index appear in Detailed Parametrics (`Version: v2.9.2.1 (...)`). If upgrading from an earlier version and your browser still shows cached styles, press `Ctrl+F5` (or `Ctrl+Shift+R`) once.
 
 ### View live worker logs and active sessions
 
