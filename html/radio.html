@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Web SDR + ka9q-radio</title>
-  <link rel="stylesheet" href="style.css?v=2.92">
-  <script src="colormap.js?v=2.92" defer></script>
-  <script src="spectrum.js?v=2.92" defer></script>
-  <script src="pcm-player.js?v=2.92" defer></script>
-  <script src="opus-decoder.min.js?v=2.92" defer></script>
-  <script src="radio.js?v=2.92" defer></script>
-  <script src="smeter.js?v=2.92" defer></script>
-  <script src="receiver-ui.js?v=2.92" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.9.2.1">
+  <script src="colormap.js?v=2.9.2.1" defer></script>
+  <script src="spectrum.js?v=2.9.2.1" defer></script>
+  <script src="pcm-player.js?v=2.9.2.1" defer></script>
+  <script src="opus-decoder.min.js?v=2.9.2.1" defer></script>
+  <script src="radio.js?v=2.9.2.1" defer></script>
+  <script src="smeter.js?v=2.9.2.1" defer></script>
+  <script src="receiver-ui.js?v=2.9.2.1" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -257,59 +257,45 @@
 
         <section class="panel meter-panel" aria-label="Signal meter">
           <svg id="sMeter" class="meter-face" viewBox="0 0 240 122" role="img" aria-labelledby="meter-dial-title" aria-describedby="meter-dial-calibration">
-            <title id="meter-dial-title">Analog S-meter with S-unit and voltage scales</title>
-            <desc id="meter-dial-calibration">S9 is 50 microvolts at 50 ohms. Each S-unit is 6 decibels. The inner scale uses microvolts through S9 and millivolts above S9, reaching 50 millivolts at S9 plus 60 decibels.</desc>
-            <path class="meter-arc" d="M37 108 A83 83 0 0 1 120 25"></path>
-            <path class="meter-arc meter-high" d="M120 25 A83 83 0 0 1 203 108"></path>
-            <g class="meter-marks">
-              <path d="M29 108h8 M36 73l7 3 M56 44l5 5 M85 24l3 7"></path>
+            <title id="meter-dial-title">Analog signal meter</title>
+            <desc id="meter-dial-calibration">Calibrated from −130 to −10 dBm.</desc>
+            <g id="meter-s-scale" hidden>
+              <path class="meter-arc" d="M37 108 A83 83 0 0 1 120 25"></path>
+              <path class="meter-arc meter-high" d="M120 25 A83 83 0 0 1 203 108"></path>
+              <g class="meter-marks">
+                <path d="M29 108h8 M36 73l7 3 M56 44l5 5 M85 24l3 7"></path>
+              </g>
+              <g class="meter-marks meter-high">
+                <path d="M120 17v8 M166 29l-5 7 M199 63l-7 4 M211 108h-8"></path>
+              </g>
+              <g class="meter-labels">
+                <text x="18" y="108">S1</text><text x="27" y="69">S3</text><text x="49" y="37">S5</text>
+                <text x="81" y="15">S7</text><text x="120" y="9">S9</text>
+                <text x="170" y="21">+20</text><text x="207" y="58">+40</text><text x="223" y="108">+60</text>
+              </g>
             </g>
-            <g class="meter-marks meter-high">
-              <path d="M120 17v8 M166 29l-5 7 M199 63l-7 4 M211 108h-8"></path>
-            </g>
-            <g class="meter-labels">
-              <text x="18" y="108">S1</text><text x="27" y="69">S3</text><text x="49" y="37">S5</text>
-              <text x="81" y="15">S7</text><text x="120" y="9">S9</text>
-              <text x="170" y="21">+20</text><text x="207" y="58">+40</text><text x="223" y="108">+60</text>
-            </g>
-            <g class="meter-voltage">
-              <path class="meter-voltage-scale" d="M59 108 A61 61 0 0 1 120 47"></path>
-              <path class="meter-voltage-scale" d="M59 108h6 M62 89l6 2 M71 72l5 4 M84 59l4 5 M101 50l2 6"></path>
-              <path class="meter-voltage-scale meter-high" d="M120 47 A61 61 0 0 1 181 108"></path>
-              <path class="meter-voltage-scale meter-high" d="M120 47v6 M150.5 55.2l-3 5.2 M172.8 77.5l-5.2 3 M181 108h-6"></path>
-              <text x="49" y="108">0</text><text x="52" y="86">10</text><text x="63" y="66">20</text>
-              <text x="78" y="51">30</text><text x="98" y="40">40</text><text x="120" y="37">50</text>
-              <text x="155" y="45">0.5</text><text x="181" y="72">5</text><text x="191" y="108">50</text>
-              <text x="89" y="113" class="meter-unit">µV</text>
-              <text x="151" y="113" class="meter-unit">mV</text>
-            </g>
+            <g id="meter-selected-scale"></g>
             <path id="meter-needle" class="meter-needle" d="M120 108 L120 25"></path>
-            <path id="meter-voltage-marker" class="meter-voltage-needle" d="M120 108 L120 47"></path>
             <circle class="meter-hub" cx="120" cy="108" r="5"></circle>
           </svg>
 
-          <div class="meter-readings">
-            <div><span>Signal Power:</span> <strong id="signal-power">—</strong></div>
-            <div class="meter-strength"><span>Signal:</span> <strong id="signal-strength">—</strong></div>
-          </div>
           <div class="signal-meter" title="Signal strength (2 s window): top 30% = peak, bottom 70% = average (green up to S9, red above S9)">
             <div class="signal-caption">
               <span id="signal-bar-label">Signal</span>
               <span id="signal-bar-reading" class="meter-bar-value" aria-hidden="true">—</span>
             </div>
-            <div id="signal-bar" class="meter-bar signal-bar" role="meter" aria-labelledby="signal-bar-label" aria-valuemin="-127" aria-valuemax="-13" aria-valuenow="-127" aria-valuetext="Waiting for receiver data">
+            <div id="signal-bar" class="meter-bar signal-bar" role="meter" aria-labelledby="signal-bar-label" aria-valuemin="-130" aria-valuemax="-10" aria-valuenow="-130" aria-valuetext="Waiting for receiver data">
               <span class="signal-peak"></span>
               <span class="signal-avg"></span>
             </div>
-            <div class="signal-scale" aria-hidden="true">
-              <span style="inset-inline-start: 6.89%">S1</span>
-              <span style="inset-inline-start: 34.44%">S5</span>
-              <span class="signal-s9-label" style="inset-inline-start: 62%">S9</span>
-              <span style="inset-inline-start: 74.67%">+20</span>
-              <span style="inset-inline-start: 87.33%">+40</span>
-              <span class="signal-end-label">+60</span>
-            </div>
+            <div class="signal-scale" aria-hidden="true"></div>
           </div>
+          <select id="signal-power-meter" class="signal-meter-type" aria-label="Signal meter type" title="Select the signal meter scale">
+            <option value="s-meter">S-Meter</option>
+            <option value="uv">µV</option>
+            <option value="dbuv">dBµV</option>
+            <option value="dbm" selected>dBm / 50 Ω</option>
+          </select>
           <div class="snr-meter">
             <div class="snr-caption">
               <span id="snr-label">SNR</span>
@@ -506,6 +492,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.9.2.1: Blue control panels and dialogs, selectable analog and signal-bar scales with peak and average in every mode, and smaller meter readouts</li>
             <li>v2.92: Redesigned receiver console UI with grouped panels, per-digit frequency wheel tuning, analog S-meter with SNR/OVL bars, modal dialogs, and mobile landscape support</li>
             <li>v2.91: Redesigned as single-session per-client workers managed by systemd socket activation behind nginx, removed libonion with direct RFC 6455 WebSockets, and simplified backend-authoritative state synchronization</li>
             <li>v2.90: Refactored communication with radiod</li>

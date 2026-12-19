@@ -3372,7 +3372,7 @@ function update_stats() {
   // Compute filter bandwidth
   const bw = Math.abs(filter_high - filter_low);
 
-  computeSUnits(power,spectrum.maxHold);
+  updateAnalogSMeter(power, spectrum.maxHold);
   // Update the signal bar meter and get the noise power, since it computes it
   var noisePower = updateSMeter(power,noise_density_audio,bw,spectrum.maxHold);
 
@@ -4819,7 +4819,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.92')
+    fetch('optionsDialog.html?v=2.9.2.1')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();
