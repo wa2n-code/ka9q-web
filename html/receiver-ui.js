@@ -4,6 +4,7 @@
   const receiver = document.getElementById('receiver');
   const canvas = document.getElementById('waterfall');
   const display = canvas.parentElement;
+  const spectrumSplitter = document.getElementById('spectrum-splitter');
   const fullscreenToggle = document.getElementById('fullscreen-toggle');
   const consoleFrame = document.getElementById('receiver-panels');
   const receiverConsole = consoleFrame.querySelector('.console');
@@ -32,9 +33,78 @@
   let fullscreenView = null;
   let fullscreenPending = false;
   let fullscreenPreviousFocus;
+  let splitDrag;
+  let splitFrame = 0;
   let frequencyDigits = [];
   let frequencyPointerX = null;
   let highlightedFrequencyDigit;
+
+  canvas.addEventListener('spectrumlayoutchange', ({ detail }) => {
+    const { spectrumHeight, graphHeight } = detail;
+    spectrumSplitter.hidden = graphHeight < 1;
+    if (spectrumSplitter.hidden) return;
+    const percent = Math.round(spectrumHeight * 100 / graphHeight);
+    spectrumSplitter.style.setProperty('--spectrum-split-y', `${spectrumHeight}px`);
+    spectrumSplitter.setAttribute('aria-valuenow', String(percent));
+    spectrumSplitter.setAttribute('aria-valuetext', `${percent}% spectrum, ${100 - percent}% waterfall`);
+  });
+
+  function resizeSpectrum(spectrumHeight) {
+    if (!spectrum || canvas.height < 1) return;
+    const clampedHeight = Math.max(0, Math.min(canvas.height, spectrumHeight));
+    const percent = Math.round(spectrum.getSpectrumPercentForHeight(canvas.height, clampedHeight) * 10) / 10;
+    if (percent !== spectrum.spectrumPercent) spectrum.setSpectrumPercent(percent);
+  }
+
+  function applySplitDrag() {
+    splitFrame = 0;
+    const bounds = canvas.getBoundingClientRect();
+    if (bounds.height) resizeSpectrum((splitDrag.y - splitDrag.offset - bounds.top) * canvas.height / bounds.height);
+  }
+
+  spectrumSplitter.addEventListener('pointerdown', (event) => {
+    if (splitDrag || !event.isPrimary || event.button !== 0 || !spectrum) return;
+    const { top, height } = spectrumSplitter.getBoundingClientRect();
+    splitDrag = { id: event.pointerId, y: event.clientY, offset: event.clientY - top - height / 2 };
+    spectrumSplitter.setPointerCapture(event.pointerId);
+    spectrumSplitter.focus({ preventScroll: true });
+    event.preventDefault();
+  });
+
+  spectrumSplitter.addEventListener('pointermove', (event) => {
+    if (splitDrag?.id !== event.pointerId) return;
+    splitDrag.y = event.clientY;
+    if (!splitFrame) splitFrame = requestAnimationFrame(applySplitDrag);
+  });
+
+  function finishSplitDrag(event) {
+    if (splitDrag?.id !== event.pointerId) return;
+    cancelAnimationFrame(splitFrame);
+    splitFrame = 0;
+    if (event.type === 'pointerup') {
+      splitDrag.y = event.clientY;
+      applySplitDrag();
+    }
+    splitDrag = undefined;
+  }
+
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    spectrumSplitter.addEventListener(event, finishSplitDrag);
+  }
+
+  spectrumSplitter.addEventListener('keydown', (event) => {
+    if (!spectrum) return;
+    const step = canvas.height * spectrum.spectrumPercentStep / 100;
+    const requested = {
+      ArrowUp: spectrum.spectrumHeight - step,
+      ArrowDown: spectrum.spectrumHeight + step,
+      Home: 0,
+      End: canvas.height
+    }[event.key];
+    if (requested === undefined) return;
+    event.preventDefault();
+    resizeSpectrum(requested);
+  });
 
   function findFrequencyDigit(clientX) {
     const box = frequencyInput.getBoundingClientRect();

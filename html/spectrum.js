@@ -196,6 +196,8 @@ function Spectrum(id, options) {
     let lastFilterEdgeSend = 0;
     const filterEdgeSendInterval = 100; // ms, throttle network sends while dragging a filter edge
     const spectrum = this;
+    const usesTouchEvents = 'ontouchstart' in window;
+    let touchGesture;
 
     // Try to flush any pending frequency message when websocket buffer drains
     function tryFlushPendingFreq() {
@@ -218,11 +220,11 @@ function Spectrum(id, options) {
     // Periodically attempt to flush pending frequency messages
     setInterval(tryFlushPendingFreq, 200);
 
-    function beginTuneDrag(e) {
-        tuneDragButton = e.button;
+    function beginTuneDrag(point, button) {
+        tuneDragButton = button;
         dragStarted = false;
-        startX = e.clientX;
-        startY = e.clientY;
+        startX = point.clientX;
+        startY = point.clientY;
         startFreqHz = spectrum.frequency;
         pendingFreqHz = null;
     }
@@ -292,35 +294,35 @@ function Spectrum(id, options) {
         return validFrequency;
     };
 
-    this.canvas.addEventListener('pointerdown', function(e) {
-        if (!e.isPrimary) return;
-        if (e.button === 0) { // Primary button or touch: tap, pan, or grab a filter edge.
+    function beginGraphGesture(point, button, touch) {
+        if (button === 0) { // Primary button or touch: tap, pan, or grab a filter edge.
             const edgePixels = window.filterEdgeDragEnabled ? spectrum.getFilterEdgeScreenX() : null;
             if (edgePixels) {
-                const distLow = Math.abs(e.offsetX - edgePixels.xLow);
-                const distHigh = Math.abs(e.offsetX - edgePixels.xHigh);
+                const x = point.clientX - spectrum.canvas.getBoundingClientRect().left;
+                const distLow = Math.abs(x - edgePixels.xLow);
+                const distHigh = Math.abs(x - edgePixels.xHigh);
                 // Grab whichever edge is closest, as long as it's within the hit tolerance.
                 // This lets the low edge be grabbed even when it sits very near the carrier.
-                if (Math.min(distLow, distHigh) <= (e.pointerType === 'touch' ? 15 : FILTER_EDGE_HIT_PX)) {
+                if (Math.min(distLow, distHigh) <= (touch ? 15 : FILTER_EDGE_HIT_PX)) {
                     spectrum._filterDragEdge = (distLow <= distHigh) ? 'low' : 'high';
                     spectrum.canvas.style.cursor = 'ew-resize';
-                    e.preventDefault();
-                    return;
+                    return true;
                 }
             }
             leftDown = true;
             leftDragStarted = false;
-            leftStartX = e.clientX;
-            leftStartY = e.clientY;
+            leftStartX = point.clientX;
+            leftStartY = point.clientY;
             leftStartTime = Date.now();
             leftStartCenterHz = spectrum.centerHz;
-            if (e.pointerType === 'touch' && spectrum.canvas.dataset.touchDragMode === 'tune') beginTuneDrag(e);
-        } else if (e.button === 2) { // Right mouse button: start drag to move tuned frequency
-            beginTuneDrag(e);
+            if (touch && spectrum.canvas.dataset.touchDragMode === 'tune') beginTuneDrag(point, 0);
+        } else if (button === 2) { // Right mouse button: start drag to move tuned frequency
+            beginTuneDrag(point, 2);
             spectrum.canvas.style.cursor = "grabbing";
-            e.preventDefault(); // Prevent context menu
+            return true;
         }
-    });
+        return false;
+    }
    
     // Prevent context menu on right click
     this.canvas.addEventListener('contextmenu', function(e) {
@@ -338,19 +340,17 @@ function Spectrum(id, options) {
         spectrum.canvas.style.cursor = (Math.min(distLow, distHigh) <= FILTER_EDGE_HIT_PX) ? "ew-resize" : "";
     });
 
-    window.addEventListener('pointermove', function(e) {
-        if (!e.isPrimary) return;
+    function moveGraphGesture(point, buttons, touch) {
         const rect = spectrum.canvas.getBoundingClientRect();
-        const touch = e.pointerType === 'touch';
         const threshold = touch ? touchDragThreshold : dragThreshold;
         // Dragging a filter edge (low or high) takes priority over spectrum panning
         if (spectrum._filterDragEdge) {
-            if (!(e.buttons & 1)) { // button released outside the canvas
+            if (!touch && !(buttons & 1)) { // button released outside the canvas
                 spectrum._filterDragEdge = null;
                 spectrum.canvas.style.cursor = "";
                 return;
             }
-            const mouseX = e.clientX - rect.left;
+            const mouseX = point.clientX - rect.left;
             const hz_per_pixel = spectrum.spanHz / spectrum.canvas.width;
             const startFreq = spectrum.centerHz - (spectrum.spanHz / 2.0);
             const freqAtMouse = startFreq + (mouseX * hz_per_pixel);
@@ -384,9 +384,9 @@ function Spectrum(id, options) {
             return;
         }
         // Pan from the primary button or a touch in Pan mode.
-        if (leftDown && tuneDragButton !== 0 && (e.buttons & 1)) {
-            const dx = e.clientX - leftStartX;
-            if (!leftDragStarted && Math.abs(dx) > threshold && (!touch || Math.abs(dx) > Math.abs(e.clientY - leftStartY))) {
+        if (leftDown && tuneDragButton !== 0 && (touch || (buttons & 1))) {
+            const dx = point.clientX - leftStartX;
+            if (!leftDragStarted && Math.abs(dx) > threshold && (!touch || Math.abs(dx) > Math.abs(point.clientY - leftStartY))) {
                 leftDragStarted = true;
                 // begin drag: lower FFT averaging to make visual updates smoother
                 try { spectrum._saveAndSetAveraging(4); } catch (e) { }
@@ -445,9 +445,9 @@ function Spectrum(id, options) {
         }
 
         // Tune from the secondary button or a touch in Tune mode.
-        if (tuneDragButton === null || (e.buttons & (tuneDragButton === 0 ? 1 : 2)) === 0) return;
-        const dx = e.clientX - startX;
-        if (!dragStarted && Math.abs(dx) > threshold && (!touch || Math.abs(dx) > Math.abs(e.clientY - startY))) {
+        if (tuneDragButton === null || (!touch && !(buttons & 2))) return;
+        const dx = point.clientX - startX;
+        if (!dragStarted && Math.abs(dx) > threshold && (!touch || Math.abs(dx) > Math.abs(point.clientY - startY))) {
             dragStarted = true;
         }
         if (!dragStarted) return; // Don't start drag logic until threshold passed
@@ -465,24 +465,23 @@ function Spectrum(id, options) {
         if (spectrum.bin_copy) {
             spectrum.drawSpectrumWaterfall(spectrum.bin_copy, false);
         }
-    });
-    window.addEventListener('pointerup', function(e) {
-        if (!e.isPrimary) return;
+    }
+
+    function finishGraphGesture(point, button, touch) {
         // Finalize a filter-edge drag: send final edges and bail out before quick-click/pan logic
-        if (spectrum._filterDragEdge && e.button === 0) {
+        if (spectrum._filterDragEdge && button === 0) {
             try { if (typeof sendFilterEdges === 'function') sendFilterEdges(true); } catch (err) { console.warn('Failed to send final filter edges', err); }
             spectrum._filterDragEdge = null;
             spectrum.canvas.style.cursor = "";
             return;
         }
         // A short tap or primary click tunes to the point in either drag mode.
-        if (leftDown && e.button === 0) {
+        if (leftDown && button === 0) {
             const dragDuration = Date.now() - leftStartTime;
             const rect = spectrum.canvas.getBoundingClientRect();
-            const touch = e.pointerType === 'touch';
             const threshold = touch ? touchDragThreshold : dragThreshold;
-            const distanceX = Math.abs(e.clientX - leftStartX);
-            const distanceY = Math.abs(e.clientY - leftStartY);
+            const distanceX = Math.abs(point.clientX - leftStartX);
+            const distanceY = Math.abs(point.clientY - leftStartY);
             if (!leftDragStarted && !dragStarted && dragDuration < 250 && distanceX < threshold && (!touch || distanceY < threshold)) {
                 const hzPerPixel = spectrum.spanHz / spectrum.canvas.width;
                 const clickedHz = spectrum.centerHz + (leftStartX - rect.left - spectrum.canvas.width / 2) * hzPerPixel;
@@ -584,7 +583,7 @@ function Spectrum(id, options) {
         }
 
         // End a tune drag and snap the final frequency to the configured step.
-        if (e.button === tuneDragButton) {
+        if (button === tuneDragButton) {
             spectrum.canvas.style.cursor = "";
             if (pendingFreqHz !== null && dragStarted) {
                 const snapped = Math.round(pendingFreqHz / increment) * increment;
@@ -597,9 +596,9 @@ function Spectrum(id, options) {
                 tryFlushPendingFreq();
             } catch (e) {}
         }
-    });
-    window.addEventListener('pointercancel', function(e) {
-        if (!e.isPrimary) return;
+    }
+
+    function cancelGraphGesture() {
         if (spectrum._filterDragEdge) sendFilterEdges(true);
         spectrum._filterDragEdge = null;
         if (leftDragStarted) spectrum._restoreAveraging();
@@ -613,7 +612,76 @@ function Spectrum(id, options) {
         dragStarted = false;
         pendingFreqHz = null;
         spectrum.canvas.style.cursor = '';
+    }
+
+    function usePointerGesture(event) {
+        return event.isPrimary && !(usesTouchEvents && event.pointerType === 'touch');
+    }
+
+    this.canvas.addEventListener('pointerdown', (event) => {
+        if (!usePointerGesture(event)) return;
+        const touch = event.pointerType === 'touch';
+        if (beginGraphGesture(event, touch ? 0 : event.button, touch)) event.preventDefault();
     });
+    window.addEventListener('pointermove', (event) => {
+        if (usePointerGesture(event)) moveGraphGesture(event, event.buttons, event.pointerType === 'touch');
+    });
+    window.addEventListener('pointerup', (event) => {
+        if (!usePointerGesture(event)) return;
+        const touch = event.pointerType === 'touch';
+        finishGraphGesture(event, touch ? 0 : event.button, touch);
+    });
+    window.addEventListener('pointercancel', (event) => {
+        if (usePointerGesture(event)) cancelGraphGesture();
+    });
+
+    if (usesTouchEvents) {
+        const cancelTouchGesture = () => {
+            if (!touchGesture) return;
+            touchGesture = undefined;
+            cancelGraphGesture();
+        };
+        this.canvas.addEventListener('touchstart', (event) => {
+            if (event.touches.length !== 1) {
+                cancelTouchGesture();
+                return;
+            }
+            const point = event.changedTouches[0];
+            touchGesture = { id: point.identifier, x: point.clientX, y: point.clientY, horizontal: false };
+            beginGraphGesture(point, 0, true);
+        }, { passive: true });
+        this.canvas.addEventListener('touchmove', (event) => {
+            if (!touchGesture) return;
+            if (event.touches.length !== 1) {
+                cancelTouchGesture();
+                return;
+            }
+            const point = event.touches[0];
+            if (point.identifier !== touchGesture.id) return;
+            if (!touchGesture.horizontal) {
+                const dx = Math.abs(point.clientX - touchGesture.x);
+                const dy = Math.abs(point.clientY - touchGesture.y);
+                if (Math.max(dx, dy) < dragThreshold) return;
+                if (dy >= dx) {
+                    cancelTouchGesture();
+                    return;
+                }
+                touchGesture.horizontal = true;
+            }
+            // Leave vertical scrolling and multi-finger gestures to the browser.
+            if (event.cancelable) event.preventDefault();
+            moveGraphGesture(point, 0, true);
+        }, { passive: false });
+        this.canvas.addEventListener('touchend', (event) => {
+            if (!touchGesture) return;
+            const point = Array.from(event.changedTouches).find(touch => touch.identifier === touchGesture.id);
+            if (!point) return;
+            if (event.cancelable) event.preventDefault();
+            touchGesture = undefined;
+            finishGraphGesture(point, 0, true);
+        }, { passive: false });
+        this.canvas.addEventListener('touchcancel', cancelTouchGesture, { passive: true });
+    }
 }
 
 Spectrum.prototype.setFrequency = function(freq) {
@@ -1643,16 +1711,40 @@ Spectrum.prototype.measureMinMax = function(data) {
             return true;
 }
 
-Spectrum.prototype.getSpectrumHeight = function(height) {
+const defaultPhoneSpectrumPercent = 65;
+
+Spectrum.prototype.getPhoneWaterfallHeight = function(height) {
     const phoneWaterfall = parseFloat(this.canvas.parentElement.style.getPropertyValue('--phone-waterfall-height'));
-    const pixels = phoneWaterfall > 0
-        ? (height - phoneWaterfall) * this.spectrumPercent / 65
-        : height * this.spectrumPercent / 100;
+    return phoneWaterfall > 0 && phoneWaterfall < height ? phoneWaterfall : 0;
+};
+
+Spectrum.prototype.getSpectrumHeight = function(height) {
+    const phoneWaterfall = this.getPhoneWaterfallHeight(height);
+    let pixels = height * this.spectrumPercent / 100;
+    if (phoneWaterfall) {
+        const defaultHeight = height - phoneWaterfall;
+        // Keep the default phone view at its existing split and allow both endpoints.
+        pixels = this.spectrumPercent <= defaultPhoneSpectrumPercent
+            ? defaultHeight * this.spectrumPercent / defaultPhoneSpectrumPercent
+            : defaultHeight + phoneWaterfall * (this.spectrumPercent - defaultPhoneSpectrumPercent) / (100 - defaultPhoneSpectrumPercent);
+    }
     return Math.max(0, Math.min(height, Math.round(pixels)));
+};
+
+Spectrum.prototype.getSpectrumPercentForHeight = function(height, spectrumHeight) {
+    const phoneWaterfall = this.getPhoneWaterfallHeight(height);
+    if (!phoneWaterfall) return spectrumHeight * 100 / height;
+    const defaultHeight = height - phoneWaterfall;
+    return spectrumHeight <= defaultHeight
+        ? spectrumHeight * defaultPhoneSpectrumPercent / defaultHeight
+        : defaultPhoneSpectrumPercent + (spectrumHeight - defaultHeight) * (100 - defaultPhoneSpectrumPercent) / phoneWaterfall;
 };
 
 Spectrum.prototype.updateSpectrumRatio = function() {
     this.spectrumHeight = this.getSpectrumHeight(this.canvas.height);
+    this.canvas.dispatchEvent(new CustomEvent('spectrumlayoutchange', {
+        detail: { spectrumHeight: this.spectrumHeight, graphHeight: this.canvas.height }
+    }));
 
     this.gradient = this.ctx.createLinearGradient(0, 0, 0, this.spectrumHeight);
     for (var i = 0; i < this.colormap.length; i++) {

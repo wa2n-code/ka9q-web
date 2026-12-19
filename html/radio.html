@@ -9,14 +9,14 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.92.3">
+  <link rel="stylesheet" href="style.css?v=2.92.3&amp;rev=2">
   <script src="colormap.js?v=2.92.3" defer></script>
-  <script src="spectrum.js?v=2.92.3" defer></script>
+  <script src="spectrum.js?v=2.92.3&amp;rev=2" defer></script>
   <script src="pcm-player.js?v=2.92.3" defer></script>
   <script src="opus-decoder.min.js?v=2.92.3" defer></script>
   <script src="radio.js?v=2.92.3" defer></script>
   <script src="smeter.js?v=2.92.3" defer></script>
-  <script src="receiver-ui.js?v=2.92.3" defer></script>
+  <script src="receiver-ui.js?v=2.92.3&amp;rev=2" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -32,6 +32,7 @@
     <audio id="audio"></audio>
     <section class="display" aria-label="Spectrum and waterfall">
       <canvas id="waterfall" tabindex="0" data-touch-drag-mode="pan" aria-label="Receiver spectrum and waterfall" title="Click or tap the spectrum to tune"></canvas>
+      <div id="spectrum-splitter" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Spectrum height" aria-controls="waterfall" aria-valuemin="0" aria-valuemax="100" title="Drag up or down to resize the spectrum and waterfall" hidden></div>
       <output id="ge_data" class="cursor-readout" hidden></output>
     </section>
     <div class="plot-actions">
@@ -454,6 +455,7 @@
               <li>Right click and drag the spectrum to shift frequency</li>
               <li>Left click and drag the spectrum to pan left and right</li>
               <li>On a phone or tablet, use Pan or Tune in the graph controls to choose what a horizontal drag does. Tap the spectrum to tune to a point.</li>
+              <li>Drag the line between the spectrum and waterfall up or down to change how much space each gets. Use the Up and Down keys when the line has focus.</li>
               <li>Use mouse wheel to increment or decrement frequency by Step amount.</li>
               <li>Enter frequency in kHz and hit Return or press Set to change frequency</li>
               <li>Roll the mouse wheel over a digit in the frequency field to change that place value.</li>
@@ -505,7 +507,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
-            <li>v2.92.3: Show Pan and Tune touch drag controls on tablets (iPad) and other touchscreens, not just phone landscape</li>
+            <li>v2.92.3: Full-height desktop graphs, a draggable spectrum and waterfall divider, and improved Pan and Tune gestures on touchscreens</li>
             <li>v2.92.2: Phone Pan and Tune drag modes, panel and dialog Dark Mode, and a divider between the Advanced Controls groups</li>
             <li>v2.92.1: Blue control panels and dialogs, selectable analog and signal-bar scales with peak and average in every mode, and smaller meter readouts</li>
             <li>v2.92: Redesigned receiver console UI with grouped panels, per-digit frequency wheel tuning, analog S-meter with SNR/OVL bars, modal dialogs, and mobile landscape support</li>
