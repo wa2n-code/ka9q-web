@@ -862,6 +862,7 @@ function sendFilter2(idx) {
           const freqToSend = (freqEl && freqEl.value) ? parseFloat(freqEl.value) : (target_frequency/1000.0);
           const zoomToSend = (zoomEl && zoomEl.value) ? zoomEl.value : (target_zoom_level || 6);
           try { sendControl('mode', 'M:' + modeToSend); } catch (e) { console.warn('Immediate mode send failed', e); }
+          try { applySavedCWShiftIfCW(modeToSend); } catch (e) { console.warn('Immediate saved CW shift send failed', e); }
           if (!isNaN(freqToSend)) {
             spectrum.setFrequency(1000.0 * Number(freqToSend));
             try { sendControl('freq', 'F:' + Number(freqToSend).toFixed(3)); } catch (e) {}
@@ -1045,7 +1046,51 @@ function sendFilter2(idx) {
         }
       }
 
-      // Send post-detection audio shift (Hz) to backend
+      const CW_SHIFT_STORAGE_KEY = 'cwShift';
+
+      function isCWMode(mode) {
+        const m = (mode || '').toLowerCase();
+        return m === 'cwu' || m === 'cwl';
+      }
+
+      function getSavedCWShift() {
+        try {
+          if (!window.localStorage) return null;
+          const raw = localStorage.getItem(CW_SHIFT_STORAGE_KEY);
+          if (raw === null || raw === '') return null;
+          const v = Number(raw);
+          return Number.isFinite(v) ? v : null;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function saveCWShift(value) {
+        if (!Number.isFinite(value)) return;
+        try {
+          if (!window.localStorage) return;
+          localStorage.setItem(CW_SHIFT_STORAGE_KEY, value.toString());
+        } catch (e) { console.warn('Failed to persist CW shift', e); }
+      }
+
+      function applySavedCWShiftIfCW(mode) {
+        const savedShift = getSavedCWShift();
+        if (savedShift === null) return false;
+        try {
+          const si = document.getElementById('shiftInput');
+          if (si && document.activeElement !== si) si.value = savedShift.toFixed(0);
+        } catch (e) {}
+        if (!isCWMode(mode)) return false;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          try {
+            sendControl('shift', 't:' + savedShift.toString());
+            return true;
+          } catch (e) { console.warn('Failed to send saved CW shift', e); }
+        }
+        return false;
+      }
+
+      // Persist CW shift (Hz) and send to backend when in CW mode
       function sendShift() {
         const el = document.getElementById('shiftInput');
         if (!el) return;
@@ -1054,14 +1099,22 @@ function sendFilter2(idx) {
           console.warn('Invalid shift value', el.value);
           return;
         }
+        saveCWShift(v);
+        el.value = v.toFixed(0);
+        const modeEl = document.getElementById('mode');
+        const curMode = (modeEl && modeEl.value) ? modeEl.value : target_preset;
+        if (!isCWMode(curMode)) {
+          console.log('Saved CW shift (applied when in CW mode):', v);
+          return;
+        }
         // Format: t:<shift_in_Hz>
         if (ws && ws.readyState === WebSocket.OPEN) {
           try {
             sendControl('shift', 't:' + v.toString());
-            console.log('Sent shift request:', v);
+            console.log('Sent CW shift request:', v);
           } catch (e) { console.error('Failed to send shift request', e); }
         } else {
-          console.warn('WebSocket not open, cannot send shift');
+          console.warn('WebSocket not open, saved CW shift locally for reconnect');
         }
       }
 
@@ -1681,7 +1734,18 @@ function sendFilter2(idx) {
                 if (shiftChanged) {
                   try {
                     const si = document.getElementById('shiftInput');
-                    if (si && document.activeElement !== si) si.value = shiftHz.toFixed(0);
+                    const modeEl = document.getElementById('mode');
+                    const curMode = (modeEl && modeEl.value) ? modeEl.value : target_preset;
+                    const savedShift = getSavedCWShift();
+                    if (si && document.activeElement !== si) {
+                      if (isCWMode(curMode)) {
+                        si.value = shiftHz.toFixed(0);
+                      } else if (savedShift !== null) {
+                        si.value = savedShift.toFixed(0);
+                      } else {
+                        si.value = shiftHz.toFixed(0);
+                      }
+                    }
                   } catch (e) {}
                   try { updateCWMarker(); } catch (e) {}
                 }
@@ -2721,6 +2785,7 @@ function sendFilter2(idx) {
       }
 
       sendControl('mode', "M:" + selected_mode);
+      try { applySavedCWShiftIfCW(selected_mode); } catch (e) {}
       applyModeUI(selected_mode);
       // Follow the demodulator mode with the appropriate audio sample rate
       try { applySampleRateForMode(selected_mode); } catch (e) {}
@@ -2973,6 +3038,7 @@ function sendFilter2(idx) {
       // Wait for 500 ms before switching back to the original mode
       setTimeout(() => {
         sendControl('mode', "M:" + originalMode, 100); // Switch back to the original mode
+        try { applySavedCWShiftIfCW(originalMode); } catch (e) {}
         //console.log("Switched back to original mode: " + originalMode);
       }, 100); // 100 ms delay
     }
@@ -3070,6 +3136,7 @@ function sendFilter2(idx) {
           await new Promise((resolve) => setTimeout(resolve, 120));
           try { sendControl('mode', 'M:' + mode, undefined, true); } catch (e) {}
         }
+        try { applySavedCWShiftIfCW(mode); } catch (e) {}
         await new Promise((resolve) => setTimeout(resolve, 220));
         // Re-send current frequency and filter edges after final mode set.
         try {
@@ -3977,6 +4044,11 @@ function loadSettings() {
   if (preset !== null) {
     try { document.getElementById("mode").value = preset; } catch (e) {}
     target_preset = preset;
+  }
+  const savedCWShift = getSavedCWShift();
+  if (savedCWShift !== null) {
+    if (isCWMode(preset || target_preset)) shiftHz = savedCWShift;
+    try { const si = document.getElementById('shiftInput'); if (si) si.value = savedCWShift.toFixed(0); } catch (e) {}
   }
 
   increment = getLS("step", v => parseFloat(v), increment);
