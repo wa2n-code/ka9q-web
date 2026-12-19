@@ -58,7 +58,7 @@
  *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
  * ============================================================================ */
 
-const char *webserver_version = "2.92.5";
+const char *webserver_version = "2.92.6";
 
 #ifndef DEFAULT_CHANNEL_LIFETIME
 #define DEFAULT_CHANNEL_LIFETIME 1000 /* backend ticks (~20 ms each => ~20 s) */
