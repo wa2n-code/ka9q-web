@@ -58,7 +58,11 @@
  *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
  * ============================================================================ */
 
-const char *webserver_version = "2.92.6";
+const char *webserver_version = "2.92.7";
+
+/* Synthetic WebSocket RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range) */
+#define WS_RTP_TYPE_STATUS            0x46 /* 70: authoritative channel status TLVs */
+#define WS_RTP_TYPE_SPECTRUM          0x47 /* 71: spectrum geometry & quantized bins */
 
 #ifndef DEFAULT_CHANNEL_LIFETIME
 #define DEFAULT_CHANNEL_LIFETIME 1000 /* backend ticks (~20 ms each => ~20 s) */
@@ -372,7 +376,7 @@ static unsigned long status_queue_drops = 0;
  * 4. Bounded Outgoing WebSocket Queue & Dedicated Writer Thread
  *
  * All server-to-client WebSocket frames (PING/PONG, S:/ZSIZE: text replies,
- * 0x7F spectrum frames, 0x7E status frames, and raw RTP audio packets) are
+ * 0x47 spectrum frames, 0x46 status frames, and raw RTP audio packets) are
  * funneled through enqueue_ws_frame() onto a single FIFO queue capped at
  * WS_OUT_QUEUE_MAX (256) entries so memory stays bounded under brief lag.
  *
@@ -1447,9 +1451,9 @@ static int extract_noise(double *n0, uint8_t const *buffer, int length) {
  *                              session's SSRC pair, stamps pkt_seq, updates
  *                              tag_cache[], and queues packets for ctrl_thread.
  *   - ctrl_thread:             dispatches queued packets to
- *                              process_spectrum_packet() (RTP 0x7F binary) and
+ *                              process_spectrum_packet() (RTP 0x47 binary) and
  *                              process_status_packet() (tag barrier resolution,
- *                              retries, and authoritative RTP 0x7E TLV frame).
+ *                              retries, and authoritative RTP 0x46 TLV frame).
  *   - audio_thread:            joins the audio multicast stream once radiod
  *                              reports OUTPUT_DATA_DEST_SOCKET and forwards
  *                              matching RTP PCM/Opus frames when audio_active.
@@ -1708,11 +1712,11 @@ static void pending_cmd_process_all(struct session *sp, uint64_t pkt_seq) {
 }
 
 /*
- * Decode an odd-SSRC spectrum STATUS packet from radiod and pack an RTP 0x7F
+ * Decode an odd-SSRC spectrum STATUS packet from radiod and pack an RTP 0x47
  * binary frame (12B RTP hdr + 16B BE geometry + 76B native telemetry/scaling
  * + uint8 quantized bins) for the browser waterfall/spectrum display.
  * Inputs:  sp - session; buffer/rx_length - raw radiod STATUS packet bytes
- * Outputs: updates Frontend/Channel and enqueues an RTP 0x7F binary WS frame
+ * Outputs: updates Frontend/Channel and enqueues an RTP 0x47 binary WS frame
  */
 static void process_spectrum_packet(struct session *sp, uint8_t *buffer, int rx_length) {
   struct rtp_header rtp;
@@ -1724,7 +1728,7 @@ static void process_spectrum_packet(struct session *sp, uint8_t *buffer, int rx_
   decode_radio_status(&Frontend, &Channel, buffer + 1, rx_length - 1);
 
   memset(&rtp, 0, sizeof(rtp));
-  rtp.type = 0x7F;
+  rtp.type = WS_RTP_TYPE_SPECTRUM;
   rtp.version = RTP_VERS;
   rtp.ssrc = sp->ssrc + 1;
   rtp.marker = true;
@@ -1817,10 +1821,10 @@ static void process_spectrum_packet(struct session *sp, uint8_t *buffer, int rx_
 /*
  * Decode an even-SSRC audio/radio STATUS packet from radiod, advance pending
  * COMMAND_TAG barriers and retries, mirror settled backend parameters onto
- * Session, and emit an authoritative RTP 0x7E TLV frame to the browser.
+ * Session, and emit an authoritative RTP 0x46 TLV frame to the browser.
  * Inputs:  sp - session; buffer/rx_length - raw STATUS packet; pkt_seq - monotonic seq
  * Outputs: updates Frontend/Channel/Session, wakes audio_thread if dest_socket is set,
- *          and enqueues an RTP 0x7E binary WS frame
+ *          and enqueues an RTP 0x46 binary WS frame
  */
 static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_length, uint64_t pkt_seq) {
   uint8_t output_buffer[PKTSIZE];
@@ -1884,7 +1888,7 @@ static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_le
 
   struct rtp_header rtp;
   memset(&rtp, 0, sizeof(rtp));
-  rtp.type = 0x7E;
+  rtp.type = WS_RTP_TYPE_STATUS;
   rtp.version = RTP_VERS;
   rtp.ssrc = sp->ssrc;
   rtp.marker = true;
@@ -2032,7 +2036,9 @@ static void *audio_thread(void *arg) {
     if (pkt->len <= 0)
       continue;
 
-    if (pkt->rtp.ssrc == sp->ssrc && sp->audio_active)
+    if (pkt->rtp.ssrc == sp->ssrc && sp->audio_active &&
+        pkt->rtp.type != WS_RTP_TYPE_STATUS &&
+        pkt->rtp.type != WS_RTP_TYPE_SPECTRUM)
       send_ws_binary(sp, pkt->content, (size_t)size);
   }
 

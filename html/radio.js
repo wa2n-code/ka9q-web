@@ -1403,8 +1403,11 @@ function sendFilter2(idx) {
           // i now points to the start of the data
           var data_length = data.byteLength - i;
           var update = 0;
+          // Synthetic ka9q-web WS RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range)
+          const WS_RTP_TYPE_STATUS = 0x46;   // 70: channel status TLVs
+          const WS_RTP_TYPE_SPECTRUM = 0x47; // 71: spectrum geometry & bins
           switch (type) {
-            case 0x7F: // SPECTRUM DATA
+            case WS_RTP_TYPE_SPECTRUM: // 0x47 (71) - SPECTRUM DATA
             const newBinCount = view.getUint32(i, false); i += 4;
             if (binCount != newBinCount) {
               binCount = newBinCount;
@@ -1419,8 +1422,8 @@ function sendFilter2(idx) {
               }
 
 
-              // Skip 4-byte session frequency field in 0x7F header; authoritative
-              // tuned frequency updates arrive via 0x7E RADIO_FREQUENCY TLVs.
+              // Skip 4-byte session frequency field in 0x47 header; authoritative
+              // tuned frequency updates arrive via 0x46 RADIO_FREQUENCY TLVs.
               i = i + 4;
               n = view.getUint32(i);
               i=i+4;
@@ -1531,7 +1534,7 @@ function sendFilter2(idx) {
 
             update_stats();
             break;
-            case 0x7E: // Channel Data
+            case WS_RTP_TYPE_STATUS: // 0x46 (70) - Channel Data
               let statusPreset = null;
               let statusFreqHz = null;
               let statusShiftHz = null;
@@ -1725,7 +1728,7 @@ function sendFilter2(idx) {
                   if (modeEl && (modeEl.value || '').toLowerCase() !== statusPreset) {
                     applyModeUI(statusPreset);
                   }
-                } catch (e) { console.debug('[radio.js] 0x7E PRESET apply failed', e); }
+                } catch (e) { console.debug('[radio.js] 0x46 PRESET apply failed', e); }
               }
               if (statusShiftHz !== null) {
                 const shiftChanged = !backendShiftSeen || Math.abs(shiftHz - statusShiftHz) > 0.0001;
@@ -1786,19 +1789,18 @@ function sendFilter2(idx) {
                 try { cwDebug.lastAck = { low: filter_low, high: filter_high, time: Date.now() }; updateCWDebugOverlay(); } catch (e) {}
               } catch (e) {}
               break;
-            // S16BE PCM audio types from the PT table:
+            // S16BE PCM audio types from radiod's PT table:
             //  112 (0x70) = 48kHz mono,  113 (0x71) = 48kHz stereo
             //  116 (0x74) = 24kHz mono,  117 (0x75) = 24kHz stereo
             //  119 (0x77) = 16kHz mono,  120 (0x78) = 16kHz stereo
-            //  122 (0x7A) = 12kHz mono,  123 (0x7B) = 12kHz stereo  ← ISB uses 0x7B
-            //  125 (0x7D) = 8kHz mono
+            //  122 (0x7A) = 12kHz mono,  123 (0x7B) = 12kHz stereo  ← ISB uses 0x7B at 12 kHz
+            //  125 (0x7D) = 8kHz mono,   126 (0x7E) = 8kHz stereo   ← ISB/IQ uses 0x7E at 8 kHz
             // All big-endian S16BE; player config is driven by backend metadata.
-            // Note: 0x7E (Channel Data) and 0x7F (Spectrum Data) are NOT PCM.
             case 0x70: case 0x71:
             case 0x74: case 0x75:
             case 0x77: case 0x78:
             case 0x7A: case 0x7B:
-            case 0x7D:
+            case 0x7D: case 0x7E:
               // S16BE PCM audio — any sample rate / channel count
               var dataBuffer = evt.data.slice(i,data.byteLength);
               var audio_data=new Uint8Array(dataBuffer,0,data_length);
@@ -4819,7 +4821,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.92.6')
+    fetch('optionsDialog.html?v=2.92.7')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();

@@ -64,7 +64,7 @@ Zero external library dependencies (includes self-contained RFC 3174 SHA-1 and B
 2. **`status_reader_thread` (`ka9q-web.c:1245–1304`):** Sole reader of `Status_fd`. Immediately filters packets at `recvfrom()` by `get_ssrc()` — packets not matching `Session.ssrc` or `Session.ssrc + 1` are discarded before touching `tag_cache` or `status_queue`. For matching `STATUS` packets, assigns a monotonic `uint64_t pkt_seq`, records `(COMMAND_TAG, seen_ms, pkt_seq)` in the 128-slot ring buffer `tag_cache[]`, pushes the raw packet (with `pkt_seq`) into `status_queue[64]` (dropping oldest on overflow), and signals `status_queue_cond`.
 3. **`ctrl_thread` (`ka9q-web.c:1568–1598`):** Consumes `status_queue[]` and dispatches by SSRC:
    - **Odd SSRC (`ssrc == Session.ssrc + 1`) → `process_spectrum_packet()` (`ka9q-web.c:1361–1459`):**
-     - Calls `decode_radio_status()`, checks for `SPECT_DEMOD`/`SPECT2_DEMOD` + `BIN_BYTE_DATA`/`BIN_DATA`, extracts bins with `extract_powers()` (`ka9q-web.c:1046–1154`) (or synthesizes mid-gray `128` placeholders if unavailable), packs an RTP `0x7F` binary frame, and enqueues it via `send_ws_binary()`.
+     - Calls `decode_radio_status()`, checks for `SPECT_DEMOD`/`SPECT2_DEMOD` + `BIN_BYTE_DATA`/`BIN_DATA`, extracts bins with `extract_powers()` (`ka9q-web.c:1046–1154`) (or synthesizes mid-gray `128` placeholders if unavailable), packs an RTP `0x47` binary frame, and enqueues it via `send_ws_binary()`.
    - **Even SSRC (`ssrc == Session.ssrc`) → `process_status_packet()` (`ka9q-web.c:1461–1566`):**
      - Detects explicit `SHIFT_FREQUENCY` via `tlv_has_type()`, clears per-packet `Channel.preset[0]` and `Channel.tune.freq = NAN` before `decode_radio_status()`, and calls `extract_noise()`.
      - Runs **`pending_cmd_process_all(sp, pkt_seq)`** (`ka9q-web.c:1306–1359`) across all 6 command slots (`CMD_MODE`, `CMD_FREQ`, `CMD_SHIFT`, `CMD_EDGES`, `CMD_SAMPRATE`, `CMD_FILTER2`), calling `tag_cache_lookup(tag, sent_ms, pkt_seq)` (`ka9q-web.c:227–245`):
@@ -72,7 +72,7 @@ Zero external library dependencies (includes self-contained RFC 3174 SHA-1 and B
        - `TAG_SEEN_LATER` (`entry.seq > pkt_seq`): confirming packet is already queued ahead of this stale packet; keeps `pending = true` without issuing a duplicate retry.
        - `TAG_NOT_SEEN`: retries on timeout (`mode`: 500 ms × 5; `freq`: 100 ms × 3; `shift`/`edges`/`samprate`/`filter2`: 200 ms × 3) or clears on exhaustion (retries invoke `control_set_*_ex(..., true)` **after** releasing `state_mutex`).
      - Computes per-parameter in-flight barriers (`startup_quiet` and `CMD_MODE` gate all mode-affected parameters; each individual `CMD_*` gates its own parameter).
-     - Syncs settled backend values onto `sp` (`sp->requested_preset`, `sp->shift`, `sp->frequency`), signals `output_dest_socket_cond` once `Channel.output.dest_socket.sa_family != 0`, and packs all authoritative state (including `RADIO_FREQUENCY`, `SHIFT_FREQUENCY`, `PRESET`, `LOW_EDGE`, `HIGH_EDGE`, `OUTPUT_SAMPRATE`, and `FILTER2` when not in flight) into a single RTP `0x7E` binary frame via `send_ws_binary()`.
+     - Syncs settled backend values onto `sp` (`sp->requested_preset`, `sp->shift`, `sp->frequency`), signals `output_dest_socket_cond` once `Channel.output.dest_socket.sa_family != 0`, and packs all authoritative state (including `RADIO_FREQUENCY`, `SHIFT_FREQUENCY`, `PRESET`, `LOW_EDGE`, `HIGH_EDGE`, `OUTPUT_SAMPRATE`, and `FILTER2` when not in flight) into a single RTP `0x46` binary frame via `send_ws_binary()`.
 
 ---
 
@@ -114,9 +114,9 @@ Handled in `on_ws_message()` (`html/radio.js:1213–1240`) and `handleZoomTableS
 ### Server → Client WebSocket Binary Frames (`ws.binaryType = "arraybuffer"`)
 All binary messages begin with a **12-byte big-endian RTP header** (`hton_rtp()` / `ntoh_rtp()` in `rtp.c`, parsed at `html/radio.js:1244–1290`), dispatched on 7-bit RTP payload type `type`:
 
-1. **`0x7F` (127) — Spectrum Geometry & Bins** (`process_spectrum_packet()` `ka9q-web.c:1361–1459` → `html/radio.js:1291–1417`, `rtp.ssrc = sp->ssrc + 1`):
-   - **Bytes 0–11:** RTP header (`type = 0x7F`, `marker = 1`).
-   - **Bytes 12–27 (4 × `uint32` big-endian via `htonl`):** `bins`, `center_frequency`, `frequency` *(skipped by client; tuned frequency comes from `0x7E`)*, `bin_width`.
+1. **`0x47` (71) — Spectrum Geometry & Bins** (`WS_RTP_TYPE_SPECTRUM`, `process_spectrum_packet()` → `html/radio.js`, `rtp.ssrc = sp->ssrc + 1`):
+   - **Bytes 0–11:** RTP header (`type = 0x47`, `marker = 1`).
+   - **Bytes 12–27 (4 × `uint32` big-endian via `htonl`):** `bins`, `center_frequency`, `frequency` *(skipped by client; tuned frequency comes from `0x46`)*, `bin_width`.
    - **Bytes 28–103 (76 bytes, host native / little-endian on x86_64):**
      - `uint32`: `Frontend.samprate`, `Frontend.rf_agc`
      - `uint64` × 4: `Frontend.samples`, `Frontend.overranges`, `Frontend.samp_since_over`, `Channel.clocktime`
@@ -125,16 +125,16 @@ All binary messages begin with a **12-byte big-endian RTP header** (`hton_rtp()`
      - `float32` × 2: `spec_base` (fallback `-150.0`), `spec_step` (fallback `0.5`)
    - **Bytes 104+ (`npower` × `uint8`):** Quantized bin values. Client reconstructs dB as `spec_base + effective_step * bin[k]` and feeds `spectrum.addData(arr)` and `update_stats()`.
 
-2. **`0x7E` (126) — Authoritative Radio/Channel Status** (`process_status_packet()` `ka9q-web.c:1461–1566` → `html/radio.js:1418–1659`, `rtp.ssrc = sp->ssrc`):
-   - **Bytes 0–11:** RTP header (`type = 0x7E`, `marker = 1`).
+2. **`0x46` (70) — Authoritative Radio/Channel Status** (`WS_RTP_TYPE_STATUS`, `process_status_packet()` → `html/radio.js`, `rtp.ssrc = sp->ssrc`):
+   - **Bytes 0–11:** RTP header (`type = 0x46`, `marker = 1`).
    - **Bytes 12+:** Concatenated `[type:1B uint8][len:1B uint8][value:lenB]` TLVs encoded via `status.c` (**no trailing `EOL`**):
      - **Control-state TLVs (omitted while corresponding `CMD_*` or `startup_quiet` is in flight):** `RADIO_FREQUENCY (33)` (big-endian double via `decodeTlvDouble()`), `SHIFT_FREQUENCY (36)` (big-endian double), `PRESET (85)` (UTF-8 string), `LOW_EDGE (39)`, `HIGH_EDGE (40)`, `OUTPUT_SAMPRATE (20)`, `FILTER2 (44)`.
      - **Telemetry/metadata TLVs:** `BASEBAND_POWER (46)`, `OUTPUT_CHANNELS (49)`, `OUTPUT_ENCODING (107)`, `FILTER_BLOCKSIZE (42)`, one-shot `DESCRIPTION (4)`, `INPUT_SAMPRATE (10)`, `INPUT_SAMPLES (13)`, `GPS_TIME (3)`, `IF_POWER (45)`, `NOISE_DENSITY (47)`, `AD_OVER (104)`, `SAMPLES_SINCE_OVER (108)`, `RF_ATTEN (97)`, `RF_GAIN (98)`, `RF_AGC (99)`, `RF_LEVEL_CAL (110)`, `NOISE_BW (15)`.
    - After parsing all TLVs in a frame, the client applies settled state changes in `mode → shift → frequency` order (`applyModeUI()` → `#shiftInput` / `shiftHz` → `applyFrequencyFromServer()`, `html/radio.js:1600–1635`) only when values change, skipping overwrites on actively focused inputs (`#freq` while typing, `#shiftInput`, `#samprate_select`, `#filter2_select`). Never echoes commands back to the server. Also updates stats (`update_stats()`), S-meter (`html/smeter.js`), passband overlay (`spectrum.setFilter()`), and PCM player configuration (`ensurePcmPlayer()`).
    - *(Note: `html/radio.js:1545–1552` includes TLV cases `23` (`OUTPUT_ERRORS`) and `77` (`FILTER_DROPS`), and `decode_radio_status()` decodes them, but `process_status_packet()` does not currently emit those two TLVs.)*
 
-3. **Audio RTP Frames** (forwarded verbatim from multicast `Input_fd` in `audio_thread()`, `ka9q-web.c:1600–1676`, when `sp->audio_active` is true and `rtp.ssrc == Session.ssrc`):
-   - **`0x70, 0x71, 0x74, 0x75, 0x77, 0x78, 0x7A, 0x7B, 0x7D` (S16BE PCM, 8–48 kHz mono/stereo):** `html/radio.js:1661–1689` byte-swaps to little-endian and feeds `PCMPlayer` (`html/pcm-player.js`, flushed every 250 ms into Web Audio).
+3. **Audio RTP Frames** (forwarded verbatim from multicast `Input_fd` in `audio_thread()`, when `sp->audio_active` is true and `rtp.ssrc == Session.ssrc`):
+   - **`0x70, 0x71, 0x74, 0x75, 0x77, 0x78, 0x7A, 0x7B, 0x7D, 0x7E` (S16BE PCM, 8–48 kHz mono/stereo):** `html/radio.js` byte-swaps to little-endian and feeds `PCMPlayer` (`html/pcm-player.js`, flushed every 250 ms into Web Audio).
    - **`0x6F` (111, Opus 48 kHz):** `html/radio.js:1690–1730` decodes with `opus-decoder.min.js` into interleaved `Float32Array` and feeds `PCMPlayer` in `32bitFloat` mode.
 
 ### Per-Process Threads & Browser Loops
@@ -144,7 +144,7 @@ All binary messages begin with a **12-byte big-endian RTP header** (`hton_rtp()`
 | Main thread (`run_single_session`) | Blocking `ws_recv_message(ws_fd)` (500 ms `poll`) | Performs RFC 6455 handshake, dispatches text commands via `handle_ws_message()`, triggers teardown on close/error/signal. |
 | `ws_writer` (`ws_writer_thread`) | Condition-variable consumer (`sp->out_cond`) | Pops `struct ws_msg` from bounded queue (`WS_OUT_QUEUE_MAX = 256`), writes frame via `ws_send_frame()` (500 ms `POLLOUT` timeout). On write stall/error, calls `request_session_shutdown()` to exit the worker cleanly. |
 | `status_reader` (`status_reader_thread`) | Blocking `recvfrom(Status_fd)` (1 s timeout) | Filters multicast status packets to `Session.ssrc` / `Session.ssrc + 1`, assigns monotonic `pkt_seq`, records `(COMMAND_TAG, seen_ms, pkt_seq)` in `tag_cache[128]`, enqueues into `status_queue[64]`. |
-| `ctrl` (`ctrl_thread`) | Condition-variable consumer (`status_queue_cond`) | Decodes spectrum (`ssrc + 1`) and status (`ssrc`) packets, advances `pending_cmd` tag barriers/retries, enqueues `0x7F` / `0x7E` WS binary frames. |
+| `ctrl` (`ctrl_thread`) | Condition-variable consumer (`status_queue_cond`) | Decodes spectrum (`ssrc + 1`) and status (`ssrc`) packets, advances `pending_cmd` tag barriers/retries, enqueues `0x47` / `0x46` WS binary frames. |
 | `audio` (`audio_thread`) | Blocking `recvfrom(Input_fd)` (1 s timeout) | Waits on `output_dest_socket_cond`, joins audio multicast, forwards raw RTP audio frames matching `Session.ssrc` when `audio_active`. |
 | `spectrum` (`spectrum_thread`, on `S:`) | `sp->spectrum_poll_us` (default 100 ms) | Requests `SPECT2_DEMOD` powers on `ssrc+1` and polls `ssrc`. |
 | `lifetime` (`lifetime_refresh_thread`) | 1 s loop | Polls `Session.ssrc` (keeps stats live when spectrum is paused) and refreshes `LIFETIME` (`1000` ticks ≈ 20 s) every half-life (10 s) on `ssrc` and `ssrc+1`. |
@@ -176,8 +176,8 @@ ka9q-web (single-session worker process)
   ├─ status_reader_thread (SSRC-filtered) ──► pkt_seq + tag_cache[128] + status_queue[64]
   │                                                                        │
   ├─ ctrl_thread ◄─────────────────────────────────────────────────────────┘
-  │    ├─ ssrc + 1 ──► process_spectrum_packet() ──► RTP 0x7F (geometry + bins) ──┐
-  │    └─ ssrc     ──► process_status_packet()   ──► tag barriers + RTP 0x7E ─────┼─► bounded out_queue (256)
+  │    ├─ ssrc + 1 ──► process_spectrum_packet() ──► RTP 0x47 (geometry + bins) ──┐
+  │    └─ ssrc     ──► process_status_packet()   ──► tag barriers + RTP 0x46 ─────┼─► bounded out_queue (256)
   │                                                  (freq/shift/mode/edges/etc.) │      │
   │  ◄── UDP Multicast Audio RTP (Input_fd, port 5004) ◄── radiod                 │      ▼
   └─ audio_thread ──► matching ssrc (audio_active) ──► raw RTP ───────────────────┴─► ws_writer_thread ──► ws_send_frame()
@@ -196,6 +196,6 @@ ka9q-web (single-session worker process)
    - `ws_writer_thread` relies directly on `ws_send_frame()`'s 500 ms `POLLOUT` timeout (eliminating the need for a separate watchdog thread). A stalled client triggers `request_session_shutdown(sp)`, stops the spectrum stream on `radiod`, and exits the worker cleanly.
 4. **Status Queue Sizing (`ka9q-web.c:251–263`):**
    - `status_queue[64]` stores `PKTSIZE / sizeof(float)` (16,384 bytes) per slot. Because `status_reader_thread` filters packets to this worker's `ssrc` / `ssrc + 1` at `recvfrom()`, unrelated `radiod` channels never consume slots in `status_queue[64]` or `tag_cache[128]`.
-5. **Binary Protocol Coupling (`0x7F` & `0x7E`):**
-   - **`0x7F` mixed endianness:** Bytes 12–27 (`bins`, `center_frequency`, `frequency`, `bin_width`) are big-endian (`htonl`), whereas bytes 28–103 are host native endianness (little-endian on x86_64) written directly through pointer casts. Any struct/field change must be mirrored byte-for-byte between `process_spectrum_packet()` (`ka9q-web.c:1394–1424`) and `html/radio.js:1291–1445`.
-   - **`0x7E` TLV constraints in `html/radio.js:1422–1425`:** `type` and `len` are read as unsigned 8-bit integers (`view.getUint8()`) without extended-length (`0x80`) decoding. Any TLV added to `process_status_packet()` must have payload length `< 128` bytes, and client decoders must tolerate `len == 0` (how `status.c` encodes `0` / `0.0`).
+5. **Binary Protocol Coupling (`0x47` & `0x46`):**
+   - **`0x47` mixed endianness:** Bytes 12–27 (`bins`, `center_frequency`, `frequency`, `bin_width`) are big-endian (`htonl`), whereas bytes 28–103 are host native endianness (little-endian on x86_64) written directly through pointer casts. Any struct/field change must be mirrored byte-for-byte between `process_spectrum_packet()` and `html/radio.js`.
+   - **`0x46` TLV constraints in `html/radio.js`:** `type` and `len` are read as unsigned 8-bit integers (`view.getUint8()`) without extended-length (`0x80`) decoding. Any TLV added to `process_status_packet()` must have payload length `< 128` bytes, and client decoders must tolerate `len == 0` (how `status.c` encodes `0` / `0.0`).
