@@ -290,6 +290,24 @@
             <div><span>Signal Power:</span> <strong id="signal-power">—</strong></div>
             <div class="meter-strength"><span>Signal:</span> <strong id="signal-strength">—</strong></div>
           </div>
+          <div class="signal-meter" title="Signal strength (2 s window): top 30% = peak, bottom 70% = average (green up to S9, red above S9)">
+            <div class="signal-caption">
+              <span id="signal-bar-label">Signal</span>
+              <span id="signal-bar-reading" class="meter-bar-value" aria-hidden="true">—</span>
+            </div>
+            <div id="signal-bar" class="meter-bar signal-bar" role="meter" aria-labelledby="signal-bar-label" aria-valuemin="-127" aria-valuemax="-13" aria-valuenow="-127" aria-valuetext="Waiting for receiver data">
+              <span class="signal-peak"></span>
+              <span class="signal-avg"></span>
+            </div>
+            <div class="signal-scale" aria-hidden="true">
+              <span style="inset-inline-start: 6.89%">S1</span>
+              <span style="inset-inline-start: 34.44%">S5</span>
+              <span class="signal-s9-label" style="inset-inline-start: 62%">S9</span>
+              <span style="inset-inline-start: 74.67%">+20</span>
+              <span style="inset-inline-start: 87.33%">+40</span>
+              <span class="signal-end-label">+60</span>
+            </div>
+          </div>
           <div class="snr-meter">
             <div class="snr-caption">
               <span id="snr-label">SNR</span>
