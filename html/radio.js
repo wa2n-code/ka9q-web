@@ -4355,9 +4355,10 @@ function normalizeStoredMemoryFrequency(value) {
         window.memories = memories;
     }
 
-    function updateDropdownLabels() {
+    function updateDropdownLabels(showNames) {
         const sel = document.getElementById('memory_select');
         if (!sel) return;
+        const includeDesc = Boolean(showNames);
         if (sel.options.length !== MEMORY_SLOT_COUNT) {
             sel.innerHTML = '';
           for (let i = 0; i < MEMORY_SLOT_COUNT; i++) {
@@ -4367,8 +4368,6 @@ function normalizeStoredMemoryFrequency(value) {
                 sel.appendChild(opt);
             }
         }
-        // Determine the max width for frequency (e.g., 13 chars for extra padding)
-        const PAD_WIDTH = 28;
         for (let i = 0; i < MEMORY_SLOT_COUNT; i++) {
           const m = memories[i];
           let freqStr = '---';
@@ -4381,11 +4380,8 @@ function normalizeStoredMemoryFrequency(value) {
               freqStr = m.freq;
             }
           }
-          // Pad freqStr with non-breaking spaces to PAD_WIDTH
-          let padLen = Math.max(0, PAD_WIDTH - freqStr.length);
-          let paddedFreq = freqStr + '\u00A0'.repeat(padLen);
-          let label = (freqStr !== '---') ? `${i+1}: ${paddedFreq}` : `${i+1}: ---`;
-          if (m && m.desc) label += ` (${m.desc})`;
+          let label = `${i+1}: ${freqStr}`;
+          if (includeDesc && m && m.desc) label += ` (${m.desc})`;
           sel.options[i].text = label;
           sel.options[i].value = i; // Ensure value is always the index
         }
@@ -4805,9 +4801,27 @@ window.addEventListener('DOMContentLoaded', function() {
                 ? 'Automatically recall the selected channel memory'
                 : 'Enable automatic recall when selecting a channel memory';
             };
+            // Expand "(name)" labels when opening the selector list; collapse to
+            // frequency-only once a selection is made or focus leaves the selector.
+            function expandMemoryDropdown() {
+              window.loadMemories();
+              window.updateDropdownLabels(true);
+            }
+            sel.addEventListener('mousedown', expandMemoryDropdown);
+            sel.addEventListener('touchstart', expandMemoryDropdown, { passive: true });
+            sel.addEventListener('keydown', function(e) {
+              if (e.key === ' ' || e.key === 'Enter' || (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp'))) {
+                expandMemoryDropdown();
+              } else if (e.key === 'Escape') {
+                window.updateDropdownLabels(false);
+              }
+            });
+            sel.addEventListener('blur', function() {
+              window.updateDropdownLabels(false);
+            });
             sel.onchange = function() {
               window.loadMemories();
-              window.updateDropdownLabels();
+              window.updateDropdownLabels(false);
               descBox.value = window.memories[parseInt(sel.value, 10)].desc || '';
               if (immediateRecallEnabled) recallBtn.click();
             };
