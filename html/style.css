@@ -455,8 +455,9 @@ input[type="checkbox"] { margin: 0; }
 .help-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .help-columns h3 { margin: 0; }
 .display-controls { display: grid; gap: 6px; }
-.nudge-row { display: grid; grid-template-columns: 1fr 36px 36px 70px; align-items: center; gap: 6px; }
-.display-controls .slider-row { grid-template-columns: 4.5rem minmax(0, 1fr) 3rem; }
+.nudge-row { display: grid; grid-template-columns: 1fr 36px 36px 5.75rem; align-items: center; gap: 6px; }
+.nudge-row input[type="number"] { padding-inline: 6px 4px; font-variant-numeric: tabular-nums; }
+.display-controls .slider-row { grid-template-columns: 4.5rem minmax(0, 1fr) 3.75rem; }
 .display-controls output { text-align: right; }
 .display-options { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .spectrum-actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -481,6 +482,11 @@ input[type="checkbox"] { margin: 0; }
 .display-controls .slider-row input[readonly] { width: 100%; text-align: right; padding-inline: 4px; }
 .receiver-controls > div { flex-wrap: wrap; }
 .receiver-controls :is(input, select, button) { min-height: 26px; }
+.receiver-controls input[type="number"] {
+  width: 5.25rem;
+  padding-inline: 6px 4px;
+  font-variant-numeric: tabular-nums;
+}
 .parametrics-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .9rem; line-height: 1.35; }
 .parametrics-first { width: 45%; }
 .parametrics-second { width: 21%; }

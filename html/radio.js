@@ -650,10 +650,15 @@ function syncPassbandPresetUI(lowVal, highVal) {
       match = 'ssb:' + String(-lowVal);
     } else if (lowVal < 0 && highVal === -lowVal) {
       const width = highVal * 2;
+      const modeEl = document.getElementById('mode');
+      const m = modeEl ? (modeEl.value || '').toLowerCase() : '';
       const cwCandidate = 'cw:' + String(width);
       const amCandidate = 'am:' + String(width);
-      if (sel.querySelector(`option[value="${cwCandidate}"]`)) match = cwCandidate;
-      else if (sel.querySelector(`option[value="${amCandidate}"]`)) match = amCandidate;
+      const preferAM = (m === 'am' || m === 'sam' || m === 'fm' || m === 'iq' || m === 'isb');
+      const first = preferAM ? amCandidate : cwCandidate;
+      const second = preferAM ? cwCandidate : amCandidate;
+      if (sel.querySelector(`option[value="${first}"]`)) match = first;
+      else if (sel.querySelector(`option[value="${second}"]`)) match = second;
     }
     if (match && !sel.querySelector(`option[value="${match}"]`)) match = '';
     if (sel.value !== match) sel.value = match;
@@ -814,18 +819,6 @@ function sendFilter2(idx) {
   } catch (e) { /* ignore */ }
   try { sendControl('filter2', 'X:' + i); } catch (e) { console.warn('Failed to send filter2', e); }
 }
-
-(function attachFilter2Control(){
-  function attach() {
-    const sel = document.getElementById('filter2_select');
-    if (!sel) return;
-    sel.addEventListener('change', function() {
-      sendFilter2(sel.value);
-    });
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attach, { once: true });
-  else attach();
-})();
 
       // Network-to-host helpers (explicit, predictable byte swaps)
       // For this codebase DataView reads explicitly specify endianness where needed.
@@ -3156,14 +3149,19 @@ function sendFilter2(idx) {
         }
     }
 
+function fmtDb1(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n.toFixed(1) : '';
+}
+
 function updateRangeValues(){
   //console.log("updateRangeValues() called", spectrum.wf_min_db, spectrum.wf_max_db, spectrum.min_db, spectrum.max_db);
-  document.getElementById("waterfall_min").value = spectrum.wf_min_db;
-  document.getElementById("waterfall_max").value = spectrum.wf_max_db;
+  document.getElementById("waterfall_min").value = fmtDb1(spectrum.wf_min_db);
+  document.getElementById("waterfall_max").value = fmtDb1(spectrum.wf_max_db);
   document.getElementById("waterfall_min_range").value = spectrum.wf_min_db;
   document.getElementById("waterfall_max_range").value = spectrum.wf_max_db;
-  document.getElementById("spectrum_min").value = spectrum.min_db;
-  document.getElementById("spectrum_max").value = spectrum.max_db;
+  document.getElementById("spectrum_min").value = fmtDb1(spectrum.min_db);
+  document.getElementById("spectrum_max").value = fmtDb1(spectrum.max_db);
   saveSettings();
 }
 
@@ -3181,13 +3179,13 @@ function autoAutoscale(autoScaleCounterStart,waitToAutoscale = false) {     // A
 
 function baselineUp() {
   spectrum.baselineUp();
-  document.getElementById("spectrum_min").value = spectrum.min_db;
+  document.getElementById("spectrum_min").value = fmtDb1(spectrum.min_db);
   saveSettings();
 }
 
 function baselineDown() {
   spectrum.baselineDown();
-  document.getElementById("spectrum_min").value = spectrum.min_db;
+  document.getElementById("spectrum_min").value = fmtDb1(spectrum.min_db);
   saveSettings();
 }
 
@@ -3204,16 +3202,16 @@ function rangeDecrease() {
 }
 
 function setWaterfallMin() {
-  spectrum.wf_min_db = document.getElementById("waterfall_min_range").value;
+  spectrum.wf_min_db = parseFloat(document.getElementById("waterfall_min_range").value);
   //console.log("setWaterfallMin() called with value=",spectrum.wf_min_db);
-  document.getElementById("waterfall_min").value = spectrum.wf_min_db;
+  document.getElementById("waterfall_min").value = fmtDb1(spectrum.wf_min_db);
   saveSettings();
 }
 
 function setWaterfallMax() {
-  spectrum.wf_max_db = document.getElementById("waterfall_max_range").value;
+  spectrum.wf_max_db = parseFloat(document.getElementById("waterfall_max_range").value);
   //console.log("setWaterfallMax() called with value=",spectrum.wf_max_db);
-  document.getElementById("waterfall_max").value = spectrum.wf_max_db;
+  document.getElementById("waterfall_max").value = fmtDb1(spectrum.wf_max_db);
   saveSettings();
 }
 
@@ -3818,14 +3816,14 @@ function setDefaultSettings(writeToStorage = true) {
   frequencyHz = 10000000;
   target_frequency = 10000000;
   spectrum.min_db = -115;
-  document.getElementById("spectrum_min").value = spectrum.min_db;
+  document.getElementById("spectrum_min").value = fmtDb1(spectrum.min_db);
   spectrum.max_db = -35;
-  document.getElementById("spectrum_max").value = spectrum.max_db;
+  document.getElementById("spectrum_max").value = fmtDb1(spectrum.max_db);
   spectrum.wf_min_db = -115;
   spectrum.graticuleIncrement = 10;
-  document.getElementById("waterfall_min").value = spectrum.wf_min_db;
+  document.getElementById("waterfall_min").value = fmtDb1(spectrum.wf_min_db);
   spectrum.wf_max_db = -35;
-  document.getElementById("waterfall_max").value = spectrum.wf_max_db;
+  document.getElementById("waterfall_max").value = fmtDb1(spectrum.wf_max_db);
   spectrum.spectrumPercent = 65;
   spectrum.centerHz = 10000000;
   centerHz = spectrum.centerHz;
@@ -3945,17 +3943,17 @@ function loadSettings() {
   target_frequency = frequencyHz;
 
   spectrum.min_db = getLS("min_db", v => parseFloat(v), spectrum.min_db);
-  try { document.getElementById("spectrum_min").value = spectrum.min_db; } catch (e) {}
+  try { document.getElementById("spectrum_min").value = fmtDb1(spectrum.min_db); } catch (e) {}
 
   spectrum.max_db = getLS("max_db", v => parseFloat(v), spectrum.max_db);
-  try { document.getElementById("spectrum_max").value = spectrum.max_db; } catch (e) {}
+  try { document.getElementById("spectrum_max").value = fmtDb1(spectrum.max_db); } catch (e) {}
 
   spectrum.wf_min_db = getLS("wf_min_db", v => parseFloat(v), spectrum.wf_min_db);
   spectrum.graticuleIncrement = getLS("graticuleIncrement", v => parseFloat(v), spectrum.graticuleIncrement);
-  try { document.getElementById("waterfall_min").value = spectrum.wf_min_db; } catch (e) {}
+  try { document.getElementById("waterfall_min").value = fmtDb1(spectrum.wf_min_db); } catch (e) {}
 
   spectrum.wf_max_db = getLS("wf_max_db", v => parseFloat(v), spectrum.wf_max_db);
-  try { document.getElementById("waterfall_max").value = spectrum.wf_max_db; } catch (e) {}
+  try { document.getElementById("waterfall_max").value = fmtDb1(spectrum.wf_max_db); } catch (e) {}
 
   // waterfall bias: how much to bias waterfall autoscale floor/ceiling (persisted)
   spectrum.waterfallBias = getLS("waterfallBias", v => parseFloat(v), (typeof spectrum.waterfallBias !== 'undefined' ? spectrum.waterfallBias : 5));
@@ -4418,40 +4416,6 @@ function initializeDialogEventListeners() {
   });
 
   // 'Adopt backend changes' option removed from UI; no event handler needed
-
-  // Make the dialog box draggable
-  makeDialogDraggable(optionsDialog);
-}
-
-function makeDialogDraggable(dialog) {
-  let isDragging = false;
-  let offsetX, offsetY;
-
-  dialog.addEventListener('mousedown', function (e) {
-    // Prevent dragging if the target is the slider or any other interactive element
-    if (e.target.id === 'panner_control') {
-      return;
-    }
-
-    isDragging = true;
-    offsetX = e.pageX - dialog.getBoundingClientRect().left - window.scrollX;
-    offsetY = e.pageY - dialog.getBoundingClientRect().top - window.scrollY;
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
-  });
-
-  function onMouseMove(e) {
-    if (isDragging) {
-      dialog.style.left = `${e.pageX - offsetX}px`;
-      dialog.style.top = `${e.pageY - offsetY}px`;
-    }
-  }
-
-  function onMouseUp() {
-    isDragging = false;
-    document.removeEventListener('mousemove', onMouseMove);
-    document.removeEventListener('mouseup', onMouseUp);
-  }
 }
 
 function setPlayerVolume(value) {
@@ -4758,6 +4722,8 @@ window.addEventListener('DOMContentLoaded', function() {
         })
         .then(data => {
             dialogPlaceholder.innerHTML = data;
+            // Populate Filter2 options now that optionsDialog.html is injected
+            try { rebuildFilter2Labels(); updateFilter2UI(); } catch (e) {}
 
             // Setup the overlay buttons if spectrum exists
             if (spectrum && typeof spectrum.setupOverlayButtons === 'function') {

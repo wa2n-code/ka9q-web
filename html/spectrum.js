@@ -1766,8 +1766,8 @@ Spectrum.prototype.setRange = function(min_db, max_db, adjust_waterfall,wf_min_a
     //console.log("spectum.setRange min_db: ",min_db," max_db",max_db);
     this.min_db = min_db;
     this.max_db = max_db;
-    document.getElementById("spectrum_min").value = min_db;
-    document.getElementById("spectrum_max").value = max_db;
+    document.getElementById("spectrum_min").value = Number(min_db).toFixed(1);
+    document.getElementById("spectrum_max").value = Number(max_db).toFixed(1);
     if(this.max_db > (this.min_db) + 50) // set the number of graticule lines based on the range
         this.graticuleIncrement = 10;
     else
@@ -1779,8 +1779,8 @@ Spectrum.prototype.setRange = function(min_db, max_db, adjust_waterfall,wf_min_a
     // Update the waterfall min/max display text boxes
     var wfMinText = document.getElementById("waterfall_min");
     var wfMaxText = document.getElementById("waterfall_max");
-    if (wfMinText) wfMinText.value = this.wf_min_db;
-    if (wfMaxText) wfMaxText.value = this.wf_max_db;
+    if (wfMinText) wfMinText.value = Number(this.wf_min_db).toFixed(1);
+    if (wfMaxText) wfMaxText.value = Number(this.wf_max_db).toFixed(1);
 
     // Also update the corresponding range input controls so the sliders reflect the new values
     var wfMinRange = document.getElementById("waterfall_min_range");
@@ -1798,7 +1798,7 @@ Spectrum.prototype.setRange = function(min_db, max_db, adjust_waterfall,wf_min_a
 Spectrum.prototype.baselineUp = function() {
     this.min_db -=5;
     this.updateAxes();
-    document.getElementById("spectrum_min").value = this.min_db;
+    document.getElementById("spectrum_min").value = Number(this.min_db).toFixed(1);
     //this.setRange(this.min_db - 5, this.max_db - 5, false,0);
     this.saveSettings();
 }
@@ -1806,7 +1806,7 @@ Spectrum.prototype.baselineUp = function() {
 Spectrum.prototype.baselineDown = function() {
     this.min_db +=5;
     this.updateAxes();
-    document.getElementById("spectrum_min").value = this.min_db;
+    document.getElementById("spectrum_min").value = Number(this.min_db).toFixed(1);
     //this.setRange(this.min_db + 5, this.max_db + 5, false,0);
     this.saveSettings();
 }

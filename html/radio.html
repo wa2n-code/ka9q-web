@@ -176,7 +176,9 @@
                   <option value="cw:1000">1K</option>
                 </optgroup>
                 <optgroup label="AM">
-                  <option value="am:5600">5.6K</option>
+                  <option value="am:1000">1K</option>
+                  <option value="am:2500">2.5K</option>
+                  <option value="am:5000">5K</option>
                   <option value="am:6000">6K</option>
                   <option value="am:8000">8K</option>
                   <option value="am:10000">10K</option>
@@ -406,11 +408,11 @@
           <h3 id="advanced-spectrum-title">Spectrum and Waterfall</h3>
           <div class="nudge-row">
             <label for="spectrum_max">Spectrum ceil:</label>
-            <button id="rangedec" onclick="rangeDecrease()" title="Decrease spectrum ceiling dBm">-</button> <button id="rangeinc" onclick="rangeIncrease()" title="Increase spectrum ceiling dBm">+</button> <input type="number" id="spectrum_max" value="" onchange="setSpectrumMax()" title="Spectrum ceiling dBm" />
+            <button id="rangedec" onclick="rangeDecrease()" title="Decrease spectrum ceiling dBm">-</button> <button id="rangeinc" onclick="rangeIncrease()" title="Increase spectrum ceiling dBm">+</button> <input type="number" id="spectrum_max" step="0.1" value="" onchange="setSpectrumMax()" title="Spectrum ceiling dBm" />
           </div>
           <div class="nudge-row">
             <label for="spectrum_min">Spectrum floor:</label>
-            <button id="baseline_down" onclick="baselineDown()" title="Lower spectrum baseline position">-</button> <button id="baseline_up" onclick="baselineUp()" title="Raise spectrum baseline position">+</button> <input type="number" id="spectrum_min" value="" onchange="setSpectrumMin()" title="Spectrum floor dBm" />
+            <button id="baseline_down" onclick="baselineDown()" title="Lower spectrum baseline position">-</button> <button id="baseline_up" onclick="baselineUp()" title="Raise spectrum baseline position">+</button> <input type="number" id="spectrum_min" step="0.1" value="" onchange="setSpectrumMin()" title="Spectrum floor dBm" />
           </div>
           <div class="nudge-row">
             <span>Spectrum size:</span>
@@ -432,7 +434,6 @@
             <label><input type="checkbox" id="check_min" onclick="checkMaxMinChanged()" title="Show min spectrum line" /> Min</label>
             <label><input type="checkbox" id="freeze_min_max" title="Freeze Min Max Update" /> Freeze</label>
             <label for="decay_list">Max Decay:</label> <select id="decay_list" onchange="spectrum.setDecay(this.value)" title="Set how long the spectrum max hold lives"> <option value="1">Infinite</option> <option value="1.0001">1.0001</option> <option value="1.0005">1.0005</option> <option value="1.001">1.001</option> <option value="1.005">1.005</option> <option value="1.05">1.05</option> <option value="1.01">1.01</option> <option value="1.1">1.1</option> </select>
-            <label for="filter2_select">Filter2:</label> <select id="filter2_select" title="Secondary (sharper) post-filter length"> <option value="0">Off</option> </select>
           </div>
         </section>
         <div id="dialogPlaceholder"></div>
