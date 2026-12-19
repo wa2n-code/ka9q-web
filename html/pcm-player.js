@@ -7,15 +7,86 @@ PCMPlayer.prototype.init = function(option) {
         encoding: '16bitInt',
         channels: 1,
         sampleRate: 48000,
-        flushingTime: 500
+        flushingTime: 50,
+        flushThresholdSec: 0.04,
+        targetLatency: 0.10,
+        maxLatency: 0.40,
+        maxRateAdjust: 0.005,
+        rateGain: 0.04
     };
     this.option = Object.assign({}, defaults, option);
-    this.samples = new Float32Array();
+    this.pendingChunks = [];
+    this.pendingSamples = 0;
+    this.activeSources = new Set();
+    this.hasStartedPlayback = false;
+    this.currentRate = 1.0;
+    this.resyncCount = 0;
+    this.underrunCount = 0;
     this.flush = this.flush.bind(this);
     this.interval = setInterval(this.flush, this.option.flushingTime);
     this.maxValue = this.getMaxValue();
     this.typedArray = this.getTypedArray();
     this.createContext();
+};
+
+PCMPlayer.prototype.clearPending = function() {
+    this.pendingChunks = [];
+    this.pendingSamples = 0;
+};
+
+PCMPlayer.prototype.stopActiveSources = function() {
+    if (!this.activeSources) return;
+    this.activeSources.forEach(function(src) {
+        try { src.onended = null; } catch (e) {}
+        try { src.stop(0); } catch (e) {}
+        try { src.disconnect(); } catch (e) {}
+    });
+    this.activeSources.clear();
+};
+
+PCMPlayer.prototype.reset = function() {
+    this.clearPending();
+    this.stopActiveSources();
+    this.hasStartedPlayback = false;
+    this.currentRate = 1.0;
+    if (this.audioCtx) {
+        this.startTime = this.audioCtx.currentTime;
+    }
+};
+
+PCMPlayer.prototype.getStats = function() {
+    if (!this.audioCtx) {
+        return {
+            active: false,
+            state: 'closed',
+            bufferMs: 0,
+            outputLatencyMs: 0,
+            totalLatencyMs: 0,
+            playbackRate: 1.0,
+            resyncs: this.resyncCount || 0,
+            underruns: this.underrunCount || 0
+        };
+    }
+    var now = this.audioCtx.currentTime;
+    var scheduledSec = Math.max(0, (this.startTime || 0) - now);
+    var pendingSec = this.pendingSamples / (this.option.channels * this.option.sampleRate);
+    var bufferSec = scheduledSec + pendingSec;
+    var outputSec = 0;
+    if (typeof this.audioCtx.outputLatency === 'number' && isFinite(this.audioCtx.outputLatency) && this.audioCtx.outputLatency > 0) {
+        outputSec = this.audioCtx.outputLatency;
+    } else if (typeof this.audioCtx.baseLatency === 'number' && isFinite(this.audioCtx.baseLatency) && this.audioCtx.baseLatency > 0) {
+        outputSec = this.audioCtx.baseLatency;
+    }
+    return {
+        active: this.audioCtx.state === 'running' && (scheduledSec > 0 || pendingSec > 0),
+        state: this.audioCtx.state,
+        bufferMs: bufferSec * 1000,
+        outputLatencyMs: outputSec * 1000,
+        totalLatencyMs: (bufferSec + outputSec) * 1000,
+        playbackRate: this.currentRate || 1.0,
+        resyncs: this.resyncCount || 0,
+        underruns: this.underrunCount || 0
+    };
 };
 
 PCMPlayer.prototype.getMaxValue = function () {
@@ -84,22 +155,38 @@ PCMPlayer.prototype.feed = function(data) {
         console.log("feed: not typed array");
         return;
     }
+    if (!this.audioCtx) return;
+    if (this.audioCtx.state === 'suspended') {
+        this.clearPending();
+        this.hasStartedPlayback = false;
+        this.startTime = this.audioCtx.currentTime;
+        if (typeof this.audioCtx.resume === 'function') {
+            try { this.audioCtx.resume().catch(() => {}); } catch (e) {}
+        }
+        return;
+    }
     var fdata = this.getFormatedValue(data);
-    var tmp = new Float32Array(this.samples.length + fdata.length);
-    tmp.set(this.samples, 0);
-    tmp.set(fdata, this.samples.length);
-    this.samples = tmp;
-    if (this.audioCtx && typeof this.audioCtx.resume === 'function') {
-        try { this.audioCtx.resume().catch(() => {}); } catch (e) {}
+    if (!fdata || !fdata.length) return;
+    this.pendingChunks.push(fdata);
+    this.pendingSamples += fdata.length;
+
+    var pendingSec = this.pendingSamples / (this.option.channels * this.option.sampleRate);
+    if (pendingSec >= this.option.flushThresholdSec) {
+        this.flush();
     }
 };
 
 PCMPlayer.prototype.getFormatedValue = function(data) {
-    var ndata = new this.typedArray(data.buffer),
+    if (this.option.encoding === '32bitFloat' && data instanceof Float32Array) {
+        return new Float32Array(data);
+    }
+    var elemCount = Math.floor(data.byteLength / this.typedArray.BYTES_PER_ELEMENT);
+    var ndata = new this.typedArray(data.buffer, data.byteOffset, elemCount),
         float32 = new Float32Array(ndata.length),
+        invMax = 1 / this.maxValue,
         i;
     for (i = 0; i < ndata.length; i++) {
-        float32[i] = ndata[i] / this.maxValue;
+        float32[i] = ndata[i] * invMax;
     }
     return float32;
 };
@@ -114,6 +201,8 @@ PCMPlayer.prototype.destroy = function() {
         clearInterval(this.interval);
         this.interval = null;
     }
+
+    this.stopActiveSources();
 
     // Stop MediaRecorder if active
     try {
@@ -136,7 +225,9 @@ PCMPlayer.prototype.destroy = function() {
     } catch (e) {}
 
     // Release other resources
-    this.samples = new Float32Array();
+    this.clearPending();
+    this.hasStartedPlayback = false;
+    this.currentRate = 1.0;
     this.mediaRecorder = null;
     this.mediaStreamDestination = null;
     this.recordedChunks = null;
@@ -144,18 +235,72 @@ PCMPlayer.prototype.destroy = function() {
 
 PCMPlayer.prototype.flush = function() {
     if (!this.audioCtx) {
-        // AudioContext gone; nothing to flush
-        //console.warn('PCMPlayer.flush: audioCtx missing');
         return;
     }
     if (this.audioCtx.state === 'suspended') {
-        this.samples = new Float32Array();
+        this.clearPending();
+        this.hasStartedPlayback = false;
         this.startTime = this.audioCtx.currentTime;
         return;
     }
-    if (!this.samples || !this.samples.length) return;
+    if (!this.pendingSamples) return;
+
+    // Merge pending chunks into one contiguous Float32Array
+    var merged;
+    if (this.pendingChunks.length === 1) {
+        merged = this.pendingChunks[0];
+    } else {
+        merged = new Float32Array(this.pendingSamples);
+        var pos = 0;
+        for (var c = 0; c < this.pendingChunks.length; c++) {
+            merged.set(this.pendingChunks[c], pos);
+            pos += this.pendingChunks[c].length;
+        }
+    }
+    this.clearPending();
+
+    var channels = this.option.channels;
+    var sampleRate = this.option.sampleRate;
+    var length = Math.floor(merged.length / channels);
+    if (length <= 0) return;
+
+    var now = this.audioCtx.currentTime;
+    var chunkSec = length / sampleRate;
+    var scheduledLead = Math.max(0, this.startTime - now);
+    var totalBacklog = scheduledLead + chunkSec;
+    var applyFadeIn = false;
+
+    if (totalBacklog > this.option.maxLatency) {
+        // Hard backlog ceiling exceeded (e.g. tab throttling or network burst):
+        // drop stale queued audio and resync smoothly near targetLatency.
+        this.stopActiveSources();
+        var keepFrames = Math.floor(this.option.targetLatency * sampleRate);
+        if (keepFrames > 0 && length > keepFrames) {
+            merged = merged.subarray((length - keepFrames) * channels);
+            length = keepFrames;
+        }
+        this.startTime = now + Math.min(0.06, this.option.targetLatency * 0.6);
+        this.currentRate = 1.0;
+        applyFadeIn = true;
+        this.resyncCount++;
+        this.hasStartedPlayback = true;
+    } else if (!this.hasStartedPlayback || this.startTime < now) {
+        if (this.hasStartedPlayback && this.startTime < now - 0.005) {
+            this.underrunCount++;
+        }
+        this.startTime = now + this.option.targetLatency;
+        this.currentRate = 1.0;
+        applyFadeIn = true;
+        this.hasStartedPlayback = true;
+    } else {
+        // Smooth proportional playback-rate servo to track out SDR/DAC clock drift
+        var errorSec = scheduledLead - this.option.targetLatency;
+        var adjust = Math.max(-this.option.maxRateAdjust, Math.min(this.option.maxRateAdjust, errorSec * this.option.rateGain));
+        var desiredRate = 1.0 + adjust;
+        this.currentRate = (this.currentRate * 0.7) + (desiredRate * 0.3);
+    }
+
     var bufferSource = this.audioCtx.createBufferSource(),
-        length = this.samples.length / this.option.channels,
         audioBuffer = null,
         audioData,
         channel,
@@ -163,28 +308,34 @@ PCMPlayer.prototype.flush = function() {
         i;
 
     try {
-        audioBuffer = this.audioCtx.createBuffer(this.option.channels, length, this.option.sampleRate);
+        audioBuffer = this.audioCtx.createBuffer(channels, length, sampleRate);
     } catch (e) {
         console.warn('PCMPlayer.flush: failed to create audio buffer', e);
-        // clear samples to avoid repeated failures
-        this.samples = new Float32Array();
         return;
     }
 
-    for (channel = 0; channel < this.option.channels; channel++) {
+    var fadeFrames = applyFadeIn ? Math.min(length, Math.max(1, Math.round(sampleRate * 0.005))) : 0;
+    for (channel = 0; channel < channels; channel++) {
         audioData = audioBuffer.getChannelData(channel);
-        offset = channel;
-        for (i = 0; i < length; i++) {
-            audioData[i] = this.samples[offset];
-            offset += this.option.channels;
+        if (channels === 1) {
+            audioData.set(merged.subarray(0, length));
+        } else {
+            offset = channel;
+            for (i = 0; i < length; i++) {
+                audioData[i] = merged[offset];
+                offset += channels;
+            }
+        }
+        if (fadeFrames > 0) {
+            for (i = 0; i < fadeFrames; i++) {
+                audioData[i] *= (i / fadeFrames);
+            }
         }
     }
 
-    if (this.startTime < this.audioCtx.currentTime) {
-        this.startTime = this.audioCtx.currentTime;
-    }
-
     bufferSource.buffer = audioBuffer;
+    bufferSource.playbackRate.value = this.currentRate;
+
     // Connect to the best available node: panner -> gain -> destination
     try {
         if (this.pannerNode) {
@@ -194,26 +345,34 @@ PCMPlayer.prototype.flush = function() {
         } else if (this.audioCtx.destination) {
             bufferSource.connect(this.audioCtx.destination);
         } else {
-            // nothing to connect to
-            //console.warn('PCMPlayer.flush: no destination node to connect bufferSource');
-            this.samples = new Float32Array();
             return;
         }
     } catch (e) {
         console.warn('PCMPlayer.flush: connect failed', e);
-        this.samples = new Float32Array();
         return;
     }
+
+    var self = this;
+    this.activeSources.add(bufferSource);
+    bufferSource.onended = function() {
+        self.activeSources.delete(bufferSource);
+        try { bufferSource.disconnect(); } catch (e) {}
+    };
 
     try {
         bufferSource.start(this.startTime);
     } catch (e) {
         // start can fail if context state is not runnable; try resuming once
         try { if (this.audioCtx && typeof this.audioCtx.resume === 'function') this.audioCtx.resume(); } catch (ee) {}
-        try { bufferSource.start(this.startTime); } catch (ee) { /* give up */ }
+        try {
+            bufferSource.start(this.startTime);
+        } catch (ee) {
+            this.activeSources.delete(bufferSource);
+            try { bufferSource.disconnect(); } catch (eee) {}
+            return;
+        }
     }
-    this.startTime += audioBuffer.duration;
-    this.samples = new Float32Array();
+    this.startTime += audioBuffer.duration / this.currentRate;
 };
 
 /* duplicate/old destroy removed; consolidated destroy above is the canonical implementation */

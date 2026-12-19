@@ -306,7 +306,7 @@
         encoding: '16bitInt',
         channels: 1,
         sampleRate: 12000,
-        flushingTime: 250
+        flushingTime: 50
         });
       var initialAudioStartPending = true;
       var audioStartupGeneration = 0;
@@ -391,7 +391,7 @@
             encoding: '16bitInt',
             channels: config.channels,
             sampleRate: config.sampleRate,
-            flushingTime: 250
+            flushingTime: 50
           });
           watchAudioContext();
           try { if (typeof applySavedPanner === 'function') applySavedPanner(); } catch (e) {}
@@ -1848,7 +1848,7 @@ function sendFilter2(idx) {
                         encoding: '32bitFloat',
                         channels: decodedChannels,
                         sampleRate: result.sampleRate,
-                        flushingTime: 250
+                        flushingTime: 50
                       });
                       watchAudioContext();
                       try { if (typeof applySavedPanner === 'function') applySavedPanner(); } catch (e) {}
@@ -3213,6 +3213,7 @@ function sendFilter2(idx) {
                          document.getElementById('pcm_checkbox').checked;
           sendControl('audio', usePcm ? ("O:PCM:" + ssrc.toString()) : ("O:OPUS:" + ssrc.toString()), 50);
           destroyOpusDecoder();
+          try { if (player && typeof player.reset === 'function') player.reset(); } catch (e) {}
         }
     }
 
@@ -3428,6 +3429,37 @@ function update_stats() {
   } catch (e) {}
   try {
     document.getElementById('output_errors').textContent = `Output errors: ${output_errors.toString()}`;
+  } catch (e) {}
+  try {
+    const latEl = document.getElementById('audio_latency');
+    const rateEl = document.getElementById('audio_rate_drift');
+    const syncEl = document.getElementById('audio_sync_counts');
+    const audioBtn = document.getElementById('audio_button');
+    const audioRunning = !!(audioBtn && audioBtn.value === 'STOP');
+    if (player && typeof player.getStats === 'function') {
+      const st = player.getStats();
+      if (latEl) {
+        if (audioRunning && st.active) {
+          latEl.textContent = `Audio latency: ${Math.round(st.totalLatencyMs)} ms (buf ${Math.round(st.bufferMs)} ms)`;
+          latEl.title = `Buffered queue: ${st.bufferMs.toFixed(1)} ms | Browser output latency: ${st.outputLatencyMs.toFixed(1)} ms`;
+        } else {
+          latEl.textContent = audioRunning ? 'Audio latency: waiting' : 'Audio latency: off';
+          latEl.title = 'Live Web Audio playback buffer + output latency';
+        }
+      }
+      if (rateEl) {
+        if (audioRunning && st.active) {
+          const ppm = Math.round((st.playbackRate - 1.0) * 1e6);
+          const sign = ppm > 0 ? '+' : '';
+          rateEl.textContent = `Audio rate: ${st.playbackRate.toFixed(4)}x (${sign}${ppm} ppm)`;
+        } else {
+          rateEl.textContent = 'Audio rate: --';
+        }
+      }
+      if (syncEl) {
+        syncEl.textContent = `Underruns: ${st.underruns} | Resyncs: ${st.resyncs}`;
+      }
+    }
   } catch (e) {}
     document.getElementById('noise_bw').innerHTML = "Noise BW: " + noise_bw.toFixed(1) + " Hz " + (10*Math.log10(noise_bw/binWidthHz)).toFixed(1) + " dB";
   document.getElementById('uptime').innerHTML = "Uptime: " + formatUptimeDHMS(smp);
