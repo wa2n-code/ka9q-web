@@ -2,48 +2,6 @@
 
 A browser-based SDR front end for [`ka9q-radio`](https://github.com/ka9q/ka9q-radio), originally created by John Melton (G0ORX) and updated for single-session per-client isolation behind `nginx` and `systemd` socket activation.
 
-## What's new in v2.92.7
-
-- Fixed an RTP payload type collision where 8 kHz stereo `S16BE` PCM audio (`PT 126 / 0x7E` in `radiod`) conflicted with `ka9q-web`'s synthetic channel status frames. Synthetic WebSocket status and spectrum frames now use unassigned payload types `0x46` (`70`) and `0x47` (`71`), outside `radiod`'s `77–127` payload type range, and the browser now plays `0x7E` PCM audio normally.
-
-## What's new in v2.92.6
-
-- The analog passband SNR meter gives the **0 to +50 dB** range more of the arc, so the needle moves farther for each dB. A dashed **−10 to 0 dB** segment marks the range below the needle's 0 dB stop. The passband bar continues to show negative values.
-
-## What's new in v2.92.5
-
-- Choose **SNR** in the meter selector to see signal-to-noise ratio in the active passband. The analog dial spans **−20 to +50 dB** and its **0 dB** mark follows the noise level. The passband SNR bar shows the average and peak.
-- The spectrum and waterfall divider handle sits at the left edge of the display, where you can drag it up or down to resize the graphs.
-
-## What's new in v2.92.4
-
-- Expanded the **SSB** passband filter presets (`Filters:` dropdown) with 500 Hz steps up to **6.0 kHz** (`4.0K`, `4.5K`, `5.0K`, `5.5K`, `6.0K`).
-
-## What's new in v2.92.3
-
-- The **Pan** and **Tune** touch drag controls now appear on iPads, tablets, and other touchscreens (`any-pointer: coarse`) in both portrait and landscape, while remaining hidden on mouse-only desktops.
-- Pan and Tune track a single finger directly. Vertical swipes still scroll the page, and a tap on the graph tunes to a frequency.
-- On desktop, the spectrum and waterfall expand to fill the space above the controls. Drag the divider up or down to adjust the split. With the divider focused, the **Up** and **Down** keys also adjust it. The receiver remembers the split.
-
-## What's new in v2.92.2
-
-- In phone landscape, **Pan** moves the spectrum view and **Tune** changes the receiver frequency when you drag. Tap the graph to tune to a frequency in either mode. Both controls are available in graph fullscreen.
-- The **Dark Mode** checkbox under **Advanced Controls → Spectrum and Waterfall** themes the control panels and their dialogs. Your browser remembers the setting.
-- Advanced Controls gives the Spectrum and Waterfall and Receiver Settings groups more room, with a divider between them. The groups stack on narrow screens.
-
-## What's new in v2.92.1
-
-- The receiver controls have a blue background with lighter panels and dialogs.
-- A compact meter selector switches the analog dial and signal bar between S units, µV, dBµV, and dBm at 50 Ω. The signal bar shows the two-second peak above the average in every mode.
-- Signal, SNR, and OVL use smaller readout text to make room for their scales.
-
-## What's new in v2.92
-
-- The redesigned receiver groups Channel Memory, Main Tuning and Passband, Zoom and Audio, and the meters below the spectrum and waterfall.
-- Enter a frequency directly or use the mouse wheel over a digit to adjust that place. The Passband panel shows the current bandwidth and includes filter edge controls and QuickBW.
-- The analog meter shows S units and signal voltage. Separate displays show SNR and overload rate.
-- In phone landscape, **Fullscreen** shows the graphs, **Show panels** shows the controls, and **Exit fullscreen** returns to the regular layout. Scroll down in the regular layout to reach Detailed Parametrics, Advanced Controls, and Help.
-
 ## How It Works (v2.91+)
 
 - **`nginx`** serves the static web application (`radio.html`, `radio.js`, CSS, `version.json`), handles optional IP blacklisting, and reverse-proxies WebSocket connections (`/ws`) to `127.0.0.1:8082`.
@@ -101,8 +59,6 @@ Optional: if you need the sample RX888 `radiod` configuration installed into `/e
 ```bash
 sudo make install-config
 ```
-
-> **Side-by-side testing:** If you already have an older `libonion`-based `ka9q-web` installed and want to test v2.92.7 without overwriting it, run `sudo make install-alt` instead. That installs `/usr/local/sbin/ka9q-web-ws` and `/usr/local/share/ka9q-web-ws/html/`, which pair with `ka9q-web-ws.socket`, `ka9q-web-ws@.service`, and `nginx-ka9q-web-ws.conf` (port `8083`).
 
 ---
 
@@ -291,7 +247,7 @@ Blocked clients receive `403 Forbidden` directly from `nginx` before any static 
 - **Locally on the host:** `http://localhost:8081/`
 - **From another computer on your LAN:** `http://<hostname>.local:8081/` or `http://<host-ip>:8081/`
 
-The current version and build index appear in Detailed Parametrics (`Version: v2.92.7 (...)`). If upgrading from an earlier version and your browser still shows cached styles, press `Ctrl+F5` (or `Ctrl+Shift+R`) once.
+The current version and build index appear in Detailed Parametrics and Help / About. If upgrading from an earlier version and your browser still shows cached styles, press `Ctrl+F5` (or `Ctrl+Shift+R`) once.
 
 ### View live worker logs and active sessions
 

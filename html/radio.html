@@ -9,14 +9,14 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.92.7">
-  <script src="colormap.js?v=2.92.7" defer></script>
-  <script src="spectrum.js?v=2.92.7" defer></script>
-  <script src="pcm-player.js?v=2.92.7" defer></script>
-  <script src="opus-decoder.min.js?v=2.92.7" defer></script>
-  <script src="radio.js?v=2.92.7" defer></script>
-  <script src="smeter.js?v=2.92.7" defer></script>
-  <script src="receiver-ui.js?v=2.92.7" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.92.8">
+  <script src="colormap.js?v=2.92.8" defer></script>
+  <script src="spectrum.js?v=2.92.8" defer></script>
+  <script src="pcm-player.js?v=2.92.8" defer></script>
+  <script src="opus-decoder.min.js?v=2.92.8" defer></script>
+  <script src="radio.js?v=2.92.8" defer></script>
+  <script src="smeter.js?v=2.92.8" defer></script>
+  <script src="receiver-ui.js?v=2.92.8" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -518,6 +518,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.92.8: Removed parallel side-by-side ka9q-web-ws install files/target and cleaned up README</li>
             <li>v2.92.7: Fixed RTP payload type conflict for 8 kHz stereo PCM audio (0x7E) by moving synthetic WebSocket status/spectrum frames to 0x46/0x47</li>
             <li>v2.92.6: Expanded needle travel on the 0 to +50 dB SNR dial and added a dashed −10 to 0 dB segment</li>
             <li>v2.92.5: Added a passband SNR meter and moved the spectrum/waterfall divider handle to the left edge</li>

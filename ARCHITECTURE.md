@@ -9,7 +9,7 @@ This document maps how the v2.91 single-session C backend (`ka9q-web.c`, `ws.c`,
 As of v2.91, **`libonion` and all in-process multi-session state have been removed**. Each connected browser client runs in its own isolated OS process with its own SSRC pair, sockets, and failure domain:
 
 ### Reverse Proxy & Static HTTP (`nginx`)
-Configured via `nginx-ka9q-web.conf` (default port `8081`, or `nginx-ka9q-web-ws.conf` on port `8083` for parallel testing):
+Configured via `nginx-ka9q-web.conf` (default port `8081`):
 
 | Route | Handling |
 | :--- | :--- |

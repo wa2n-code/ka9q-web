@@ -56,17 +56,10 @@ install: ka9q-web html/version.json
 	install -m 755 ka9q-web $(PREFIX)/sbin
 	install -m 644 -D html/* -t $(RESOURCES_BASE_DIR)/html/
 
-# Parallel side-by-side install (does not overwrite existing ka9q-web)
-ALT_NAME=ka9q-web-ws
-ALT_RESOURCES_DIR=$(PREFIX)/share/$(ALT_NAME)
-install-alt: ka9q-web html/version.json
-	install -m 755 ka9q-web $(PREFIX)/sbin/$(ALT_NAME)
-	install -m 644 -D html/* -t $(ALT_RESOURCES_DIR)/html/
-
 install-config:
 	install -b -m 644 config/* /etc/radio
 
 clean:
 	-rm -f ka9q-web *.o *.d html/version.json
 
-.PHONY: clean all install install-alt install-config
+.PHONY: clean all install install-config
