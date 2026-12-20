@@ -251,7 +251,17 @@ The current version and build index appear in Detailed Parametrics and Help / Ab
 
 ### Experimental Voice Squelch
 
-Select **Squelch** in the Audio panel to open the Voice Squelch controls over the signal meter. With squelch enabled in AM, SAM, USB, or LSB, the left channel plays continuously for comparison and the right channel is attenuated when the detector closes. It starts in **OFF** and offers **HYBRID**, **VOICE**, and **SNR** modes with adjustable threshold, hang time, attenuation, and look-ahead.
+Select **SQ** in the Audio panel to open the Voice Squelch controls over the signal meter. With squelch enabled in AM, SAM, USB, or LSB, the left channel plays continuously for comparison and the right channel is attenuated when the detector closes. It starts in **OFF** and offers **HYBRID**, **VOICE**, and **SNR** modes with adjustable threshold, hang time, attenuation, and look-ahead.
+
+Voice Squelch and Noise Blanker run in each listener's browser after the audio has been decoded. They were placed in ka9q-web so a listener can adjust either feature during a session without changing `radiod` settings or affecting any other connection to the same receiver.
+
+Earlier processing in `radiod` could be more effective. A receiver-side blanker could catch an impulse before a narrow filter spreads it out into ringing, and receiver-side Voice Squelch could use signal and noise measurements directly alongside the audio. The browser implementation favors listener control on a shared receiver.
+
+### Experimental Noise Blanker (NB)
+
+Select **NB** next to **SQ** in the Audio panel, then check **NB** in the popup in AM, SAM, USB, or LSB. NB starts off. It repairs very short spikes in the browser's decoded audio. Raise **Sensitivity** until the clicks ease, then back it off if speech starts to sound rough. The counter shows how many impulses the blanker has repaired since you enabled it or changed receiver mode.
+
+With **Compare L/R** checked, listen to the original in the left ear and the repaired audio in the right. Voice Squelch is bypassed during this comparison and resumes when you uncheck it. On a phone speaker, leave comparison off and toggle **NB** to hear the difference. NB processes playback only. Recordings and graphs use the original data.
 
 ### View live worker logs, client IPs, and active sessions
 
