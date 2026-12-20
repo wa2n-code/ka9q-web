@@ -1,4 +1,4 @@
-// Experimental KA9Q-Web mono SSB monitor. Version 2.92.11
+// Experimental KA9Q-Web voice squelch. Version 2.92.12
 (()=>{
 if(window.ssbLR)return;
 const cfg=window.ssbLR={mode:'OFF',threshold:58,hang:1200,depth:80,delay:150,tone:true,qrn:true};
@@ -14,7 +14,11 @@ function processor(ctx){
  function detect(){
   const power=[],b=[0,0,0,0,0,0],x=new Float32Array(N);
   let peak=0,rms=0;
-  for(let i=0;i<N;i++){let v=data[(pos+i)%N];x[i]=v*win[i];peak=Math.max(peak,v*v);rms+=v*v/N}
+  // Remove DC from the analysis so the residual AM/SAM carrier does not affect it.
+  let mean=0;
+  for(let i=0;i<N;i++)mean+=data[i];
+  mean/=N;
+  for(let i=0;i<N;i++){const v=data[(pos+i)%N]-mean;x[i]=v*win[i];peak=Math.max(peak,v*v);rms+=v*v/N}
   let total=1e-18,logs=0,j=0;
   for(let k=0;k<100;k++){
    if(300+25*k>=bands[j])j++;
@@ -54,13 +58,12 @@ function processor(ctx){
  node.onaudioprocess=e=>{
   const l=e.inputBuffer.getChannelData(0),r=e.inputBuffer.getChannelData(1);
   const L=e.outputBuffer.getChannelData(0),R=e.outputBuffer.getChannelData(1);
-  const select=document.getElementById('mode');
-  const band=select?.selectedOptions[0]?.text.trim().toUpperCase()||'';
-  const mode=/^(W?[UL]SB)\b/.test(band)?cfg.mode:'OFF';
-  if(last!==mode+band){
+  const receiverMode=document.getElementById('mode')?.value.toLowerCase()||'';
+  const mode=/^(?:am|sam|w?[ul]sb)$/.test(receiverMode)?cfg.mode:'OFF';
+  if(last!==mode+receiverMode){
    history.length=env.length=0;
    base.fill(0);data.fill(0);ring.fill(0);
-   pos=ptr=tick=vote=hold=frames=0;open=false;last=mode+band;g=1;
+   pos=ptr=tick=vote=hold=frames=0;open=false;last=mode+receiverMode;g=1;
   }
   if(mode==='OFF'){
    L.set(l);R.set(r);info='Stereo bypass';
@@ -68,7 +71,7 @@ function processor(ctx){
   }
   const lag=Math.round(cfg.delay*rate/1000),floor=10**(-cfg.depth/20);
   for(let i=0;i<l.length;i++){
-   // Both ears compare the same mono SSB signal, even when the input is panned.
+   // Both ears compare the same mono signal, even when the input is panned.
    const sample=(l[i]+r[i])*Math.SQRT1_2;
    ring[ptr]=sample;data[pos]=sample;pos=(pos+1)%N;
    const read=(ptr+ring.length-lag)%ring.length,v=ring[read];ptr=(ptr+1)%ring.length;
