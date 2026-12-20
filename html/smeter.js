@@ -10,8 +10,7 @@ const meterCalibration = document.getElementById('meter-dial-calibration');
 const noiseReadout = document.getElementById('meter-noise-readout');
 const passbandSnrReading = document.getElementById('meter-passband-snr');
 const passbandSnrType = 'passband-snr';
-const minPassbandDialSnr = 0;
-const minPassbandReferenceSnr = -10;
+const minPassbandDialSnr = -10;
 const passbandDialSpanDb = 65;
 const passbandSnrDescription = 'Signal-to-noise ratio in the selected passband. The 0 dB mark follows the noise. The dashed arc marks −10 to 0 dB.';
 const snrBar = document.getElementById('snr-bar');
@@ -186,8 +185,8 @@ function drawNoiseReferenceScale() {
 
     passbandDialReferenceDbm ??= noise;
     const { max } = meterScales[passbandSnrType];
-    const referenceStart = noiseDialPosition(noise, minPassbandReferenceSnr);
-    const start = noiseDialPosition(noise, minPassbandDialSnr);
+    const referenceStart = noiseDialPosition(noise, minPassbandDialSnr);
+    const start = noiseDialPosition(noise, 0);
     const end = noiseDialPosition(noise, max);
     const [referenceX, referenceY] = meterPoint(referenceStart, 83);
     const [x, y] = meterPoint(start, 83);
@@ -197,7 +196,7 @@ function drawNoiseReferenceScale() {
         makeMeterSvg('path', { class: 'meter-arc meter-noise-scale', d: `M${x} ${y} A83 83 0 0 1 ${endX} ${endY}` })
     );
     addMeterTick(dial, referenceStart, '−10', 'meter-marks meter-noise-scale');
-    for (let db = minPassbandDialSnr; db <= max; db += 10) {
+    for (let db = 0; db <= max; db += 10) {
         addMeterTick(dial, noiseDialPosition(noise, db), String(db), 'meter-marks meter-noise-scale');
     }
 }
@@ -205,9 +204,9 @@ function drawNoiseReferenceScale() {
 function noiseDialPosition(noise, snr) {
     const { max } = meterScales[passbandSnrType];
     // Center the scale around the first noise reading, then leave room for it to rotate.
-    const margin = (passbandDialSpanDb - (max - minPassbandReferenceSnr)) / 2;
-    const referenceLeft = passbandDialReferenceDbm + minPassbandReferenceSnr - margin;
-    const left = Math.min(noise + minPassbandReferenceSnr, Math.max(referenceLeft, noise + max - passbandDialSpanDb));
+    const margin = (passbandDialSpanDb - (max - minPassbandDialSnr)) / 2;
+    const referenceLeft = passbandDialReferenceDbm + minPassbandDialSnr - margin;
+    const left = Math.min(noise + minPassbandDialSnr, Math.max(referenceLeft, noise + max - passbandDialSpanDb));
     return (noise + snr - left) / passbandDialSpanDb;
 }
 
@@ -217,9 +216,9 @@ function showPassbandSnr() {
     if (Number.isNaN(snr)) {
         passbandSnrReading.textContent = '—';
         meterCalibration.textContent = passbandSnrDescription;
-    } else if (snr < minPassbandDialSnr) {
-        passbandSnrReading.textContent = '<0 dB';
-        meterCalibration.textContent = `${passbandSnrDescription} SNR below 0 dB.`;
+    } else if (Math.round(snr * 10) / 10 < minPassbandDialSnr) {
+        passbandSnrReading.textContent = '<−10 dB';
+        meterCalibration.textContent = `${passbandSnrDescription} SNR below −10 dB.`;
     } else {
         const reading = formatRatioDb(snr);
         passbandSnrReading.textContent = reading;

@@ -320,6 +320,7 @@
             ? 'Audio is blocked by the browser. Click or press a key to enable sound.'
             : '';
         }
+        window.ka9qCwDecoder?.syncAudio();
       }
 
       function watchAudioContext() {
@@ -872,6 +873,8 @@ function sendFilter2(idx) {
             try { sendControl('zoom', 'Z:' + String(zoomToSend)); } catch (e) {}
           }
         } catch (e) { console.warn('Failed to read UI state for reconnect sends', e); }
+        window.ka9qCwDecoder?.syncMode();
+        window.ka9qCwDecoder?.resetStream();
         updateCWMarker();
         // If audio was running prior to reconnect, restart it after initial
         // mode/frequency commands have been sent so backend audio follows.
@@ -1832,7 +1835,7 @@ function sendFilter2(idx) {
 
                 // packet received; no diagnostic logging
               } catch (e) {}
-              player.feed(audio_data);
+              player.feed(audio_data, timestamp, seq);
               break;
             case 0x6F: // 111 - Opus audio (48000 Hz, mono)
               if (opusDecoderReady && opusDecoder) {
@@ -1869,7 +1872,7 @@ function sendFilter2(idx) {
                       } catch(e) {}
                     }
                     // Clone to ensure the Float32Array owns its buffer
-                    player.feed(interleaved);
+                    player.feed(interleaved, timestamp, seq);
                   }
                 } catch(e) {
                   console.warn('Opus decode error:', e);
@@ -2777,6 +2780,7 @@ function sendFilter2(idx) {
         quickBWPrevEdges = null;
       }
       if (modeEl) modeEl.value = selected_mode;
+      window.ka9qCwDecoder?.syncMode();
       try { ensurePcmPlayer(); } catch (e) {}
       saveSettings();
       setFilterEdgesForMode(selected_mode);
@@ -3196,6 +3200,7 @@ function sendFilter2(idx) {
             if (!decoderReady) {
               btn.value = "START";
               btn.innerHTML = "Start Audio";
+              window.ka9qCwDecoder?.syncAudio();
               document.getElementById('audiospan').textContent = 'Unable to initialize audio. Try Start Audio again.';
               return;
             }
@@ -3945,6 +3950,7 @@ function setDefaultSettings(writeToStorage = true) {
   spectrum.decay = 1;
   spectrum.cursor_active = false;
   document.getElementById("mode").value = "am";
+  window.ka9qCwDecoder?.syncMode();
   // Keep target_preset in sync with the UI default mode
   target_preset = document.getElementById("mode").value;
   increment = 1000;
@@ -4089,6 +4095,7 @@ function loadSettings() {
     try { document.getElementById("mode").value = preset; } catch (e) {}
     target_preset = preset;
   }
+  window.ka9qCwDecoder?.syncMode();
   const savedCWShift = getSavedCWShift();
   if (savedCWShift !== null) {
     if (isCWMode(preset || target_preset)) shiftHz = savedCWShift;

@@ -258,6 +258,62 @@ input[type="checkbox"] { margin: 0; }
 }
 
 .memories-panel { justify-content: space-evenly; }
+.memory-panel-slot { display: grid; position: relative; min-width: 0; }
+.memory-panel-slot.is-decoding > .memories-panel { visibility: hidden; }
+.cw-decode-panel {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  overflow: auto;
+  font-size: .8125rem;
+}
+.cw-decode-panel[hidden], #cw-decode-open[hidden], .audio-processing-buttons[hidden] { display: none; }
+.cw-decode-heading, .cw-decode-options, .cw-decode-status-row, .cw-decode-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.cw-decode-heading, .cw-decode-options, .cw-decode-status-row { justify-content: space-between; }
+.cw-decode-options label { display: inline-flex; align-items: center; gap: 4px; }
+#cw-target-pitch { width: 4.1rem; min-height: 24px; padding: 1px 4px; border-radius: 7px; }
+#cw-decode-status { color: var(--muted-text); }
+.cw-tuning {
+  display: grid;
+  grid-template-columns: 3.25em minmax(0, 1fr) 3.25em;
+  align-items: center;
+  gap: 5px;
+  font-size: .625rem;
+  color: var(--muted-text);
+  white-space: nowrap;
+}
+.cw-tuning > :last-child { text-align: end; }
+#cw-tuning-meter {
+  position: relative;
+  height: 7px;
+  border: 1px solid var(--control-border);
+  border-radius: 3px;
+  background: var(--control-background);
+}
+#cw-tuning-meter::before, #cw-tuning-mark {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  transform: translateX(-50%);
+}
+#cw-tuning-meter::before { content: ""; left: 50%; width: 1px; background: var(--control-marker); }
+#cw-tuning-mark { width: 3px; border-radius: 1px; background: var(--control-blue); }
+#cw-transcript {
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 3em;
+  padding: 4px 6px;
+  resize: none;
+  font-family: ui-monospace, monospace;
+}
+.cw-decode-actions button { flex: 1 0 auto; }
+.cw-decode-panel button, #cw-decode-open { min-height: 26px; padding-inline: 5px; }
+#cw-decode-open[aria-expanded="true"] { background: var(--control-active); border-color: var(--blue); }
 .memory-fields { display: grid; gap: 4px; }
 .memory-buttons {
   display: grid;

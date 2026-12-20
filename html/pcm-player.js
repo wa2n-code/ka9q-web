@@ -154,10 +154,17 @@ PCMPlayer.prototype.isTypedArray = function(data) {
     return (data.byteLength && data.buffer && data.buffer.constructor == ArrayBuffer);
 };
 
-PCMPlayer.prototype.feed = function(data) {
+PCMPlayer.prototype.feed = function(data, timestamp, sequence) {
     if (!this.isTypedArray(data)) {
         console.log("feed: not typed array");
         return;
+    }
+    // Decode the received tone before playback gain, pan, or autoplay restrictions.
+    const cw = window.ka9qCwDecoder;
+    let fdata;
+    if (cw?.receiving()) {
+        fdata = this.getFormatedValue(data);
+        if (fdata?.length) cw.listen(fdata, this, timestamp, sequence);
     }
     if (!this.audioCtx) return;
     if (this.audioCtx.state === 'suspended') {
@@ -169,7 +176,7 @@ PCMPlayer.prototype.feed = function(data) {
         }
         return;
     }
-    var fdata = this.getFormatedValue(data);
+    fdata ??= this.getFormatedValue(data);
     if (!fdata || !fdata.length) return;
     this.pendingChunks.push(fdata);
     this.pendingSamples += fdata.length;
