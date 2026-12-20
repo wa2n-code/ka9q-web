@@ -1,16 +1,91 @@
-// Experimental KA9Q-Web voice squelch. Version 2.92.12
+// Experimental KA9Q-Web voice squelch and audio noise blanker.
 (()=>{
 if(window.ssbLR)return;
-const cfg=window.ssbLR={mode:'OFF',threshold:58,hang:1200,depth:80,delay:150,tone:true,qrn:true};
+const cfg=window.ssbLR={mode:'OFF',threshold:58,hang:1200,depth:80,delay:150,tone:true,qrn:true,
+ nbEnabled:false,nbCompare:false,nbSensitivity:50};
 let info='Waiting for Web Audio';
+let repairedImpulses=0;
+const receiverMode=()=>document.getElementById('mode')?.value.toLowerCase()||'';
+const supportsVoiceProcessing=mode=>/^(?:am|sam|w?[ul]sb)$/.test(mode);
+
+function noiseBlanker(rate) {
+ // Allow enough look-ahead to decide whether the event is short and to find a clean endpoint.
+ const maxWidth=Math.ceil(rate*.0025), lead=Math.ceil(rate*.00035), release=Math.ceil(rate*.00065);
+ const delay=maxWidth+lead+release+1, size=delay+1;
+ const dryL=new Float32Array(size), dryR=new Float32Array(size);
+ const cleanL=new Float32Array(size), cleanR=new Float32Array(size);
+ const warmup=Math.ceil(rate*.04), silenceLimit=Math.ceil(rate*.005), smoothing=1/(rate*.008);
+ let frame=0, start=-1, lastPeak=-1, baseline=0, envelope=0, previousL=0, previousR=0;
+ let readyAt=warmup, silentFrames=0;
+
+ function reset() {
+  frame=baseline=envelope=previousL=previousR=repairedImpulses=0;
+  start=lastPeak=-1;
+  readyAt=warmup;
+  silentFrames=0;
+  for(const buffer of [dryL,dryR,cleanL,cleanR]) buffer.fill(0);
+ }
+
+ function process(left,right,threshold) {
+  const index=frame%size;
+  const slope=Math.max(Math.abs(left-previousL),Math.abs(right-previousR));
+  const level=Math.max(Math.abs(left),Math.abs(right));
+  const peakLevel=Math.max(level,Math.abs(previousL),Math.abs(previousR));
+  previousL=left;
+  previousR=right;
+  dryL[index]=cleanL[index]=left;
+  dryR[index]=cleanR[index]=right;
+
+  // Playback can go digitally silent during startup or a stream gap. Let the
+  // detector settle again when audio returns so it doesn't repair the onset.
+  if(left===0&&right===0) {
+   silentFrames++;
+  } else {
+   if(silentFrames>=silenceLimit)readyAt=frame+warmup;
+   silentFrames=0;
+  }
+
+  const background=Math.max(.00012,baseline);
+  const signalLevel=Math.max(.00012,envelope);
+  // Limit how much a peak can raise the estimate used to spot the next one.
+  baseline+=(Math.min(slope,3*background)-baseline)*smoothing;
+  envelope+=(Math.min(level,3*signalLevel)-envelope)*smoothing;
+  // A phase jump at a stream gap can have a steep edge at normal amplitude.
+  if(frame>=readyAt&&slope>threshold*background&&(start>=0||peakLevel>2.5*signalLevel)) {
+   if(start<0)start=frame;
+   lastPeak=frame;
+  } else if(start>=0&&frame-lastPeak>=release) {
+   if(lastPeak-start<=maxWidth) {
+    const before=start-lead, anchor=before%size, width=frame-before;
+    const leftStart=cleanL[anchor], rightStart=cleanR[anchor];
+    // Bridge the impulse between the two neighboring samples in each channel.
+    for(let offset=1;offset<width;offset++) {
+     const slot=(before+offset)%size, fraction=offset/width;
+     cleanL[slot]=leftStart+(left-leftStart)*fraction;
+     cleanR[slot]=rightStart+(right-rightStart)*fraction;
+    }
+    repairedImpulses++;
+   }
+   start=-1;
+  }
+  const output=(frame+size-delay)%size;
+  frame++;
+  return output;
+ }
+
+ return {reset,process,dryL,dryR,cleanL,cleanR};
+}
+
 function processor(ctx){
  const rate=ctx.sampleRate, N=Math.round(rate*.04), hop=Math.round(rate*.01);
  const data=new Float32Array(N), ring=new Float32Array(Math.ceil(rate*.26));
  const win=data.map((_,i)=>.5-.5*Math.cos(2*Math.PI*i/N));
  const coeff=Array.from({length:100},(_,i)=>2*Math.cos(2*Math.PI*(300+25*i)/rate));
  const bands=[600,1000,1500,2000,2500,2800];
- let pos=0,ptr=0,tick=0,frames=0,g=1,hold=0,vote=0,last='',open=false;
+ let pos=0,ptr=0,tick=0,frames=0,g=1,hold=0,vote=0,lastMode='',lastReceiver='',open=false;
  const history=[],env=[],base=new Float64Array(6);
+ const nb=noiseBlanker(rate);
+ let nbActive=false;
  function detect(){
   const power=[],b=[0,0,0,0,0,0],x=new Float32Array(N);
   let peak=0,rms=0;
@@ -58,21 +133,42 @@ function processor(ctx){
  node.onaudioprocess=e=>{
   const l=e.inputBuffer.getChannelData(0),r=e.inputBuffer.getChannelData(1);
   const L=e.outputBuffer.getChannelData(0),R=e.outputBuffer.getChannelData(1);
-  const receiverMode=document.getElementById('mode')?.value.toLowerCase()||'';
-  const mode=/^(?:am|sam|w?[ul]sb)$/.test(receiverMode)?cfg.mode:'OFF';
-  if(last!==mode+receiverMode){
+  const receiver=receiverMode(), supported=supportsVoiceProcessing(receiver);
+  const blanking=supported&&cfg.nbEnabled, compare=blanking&&cfg.nbCompare;
+  const mode=supported&&!compare?cfg.mode:'OFF';
+  if(blanking!==nbActive||lastReceiver!==receiver) {
+   nb.reset();
+   nbActive=blanking;
+  }
+  if(lastMode!==mode||lastReceiver!==receiver){
    history.length=env.length=0;
    base.fill(0);data.fill(0);ring.fill(0);
-   pos=ptr=tick=vote=hold=frames=0;open=false;last=mode+receiverMode;g=1;
+   pos=ptr=tick=vote=hold=frames=0;open=false;lastMode=mode;lastReceiver=receiver;g=1;
   }
-  if(mode==='OFF'){
-   L.set(l);R.set(r);info='Stereo bypass';
+  if(mode==='OFF')info=compare?'Bypassed during NB comparison':'Voice Squelch off';
+  if(mode==='OFF'&&!blanking){
+   L.set(l);R.set(r);
    return;
   }
   const lag=Math.round(cfg.delay*rate/1000),floor=10**(-cfg.depth/20);
+  const threshold=18-.13*cfg.nbSensitivity;
   for(let i=0;i<l.length;i++){
+   let left=l[i],right=r[i];
+   if(blanking) {
+    const read=nb.process(left,right,threshold);
+    left=nb.cleanL[read];right=nb.cleanR[read];
+    if(compare) {
+     L[i]=(nb.dryL[read]+nb.dryR[read])*Math.SQRT1_2;
+     R[i]=(left+right)*Math.SQRT1_2;
+     continue;
+    }
+   }
+   if(mode==='OFF') {
+    L[i]=left;R[i]=right;
+    continue;
+   }
    // Both ears compare the same mono signal, even when the input is panned.
-   const sample=(l[i]+r[i])*Math.SQRT1_2;
+   const sample=(left+right)*Math.SQRT1_2;
    ring[ptr]=sample;data[pos]=sample;pos=(pos+1)%N;
    const read=(ptr+ring.length-lag)%ring.length,v=ring[read];ptr=(ptr+1)%ring.length;
    if(++tick>=hop){tick=0;detect()}
@@ -84,6 +180,7 @@ function processor(ctx){
 }
 cfg.attach=player=>{
  const ctx=player.audioCtx;
+ repairedImpulses=0;
  try{
   const node=processor(ctx);
   node.connect(ctx.destination);
@@ -93,23 +190,40 @@ cfg.attach=player=>{
 };
 function mount() {
  const button = document.getElementById('sq_button');
+ const nbButton = document.getElementById('nb_button');
  const panel = document.getElementById('sq_controls');
- const meter = panel?.closest('.meter-panel');
- if (!button || !meter) return;
+ const meter = document.querySelector('.meter-panel');
+ if (!button || !nbButton || !panel || !meter) return;
 
  const closeButton = document.getElementById('squelch-close');
  const settings = panel.querySelector('.squelch-settings');
  const modeSelect = document.getElementById('squelch-mode');
  const status = document.getElementById('squelch-status');
+ const heading = panel.querySelector('.squelch-heading');
+ const voiceSection = document.getElementById('voice-squelch-heading');
+ const nbSection = document.getElementById('nb-settings');
+ const nbEnabled = document.getElementById('nb-enabled');
+ const nbCompare = document.getElementById('nb-compare');
+ const nbSensitivity = document.getElementById('nb-sensitivity');
+ const nbValue = document.getElementById('nb-sensitivity-value');
+ const nbStatus = document.getElementById('nb-status');
  const nativePopover = typeof panel.showPopover === 'function';
  const isOpen = () => nativePopover ? panel.matches(':popover-open') : !panel.hidden;
+ let invoker = button;
+
+ function showSection() {
+  const showNb = invoker === nbButton;
+  const section = showNb ? nbSection : voiceSection;
+  panel.scrollTop += section.getBoundingClientRect().top - heading.getBoundingClientRect().bottom - 4;
+  (showNb ? nbEnabled : modeSelect).focus({ preventScroll: true });
+ }
 
  function close() {
   if (nativePopover) {
    if (isOpen()) panel.hidePopover();
   } else {
    panel.hidden = true;
-   button.setAttribute('aria-expanded', 'false');
+   for (const trigger of [button, nbButton]) trigger.setAttribute('aria-expanded', 'false');
   }
  }
 
@@ -119,10 +233,11 @@ function mount() {
    close();
    return;
   }
-  const width = Math.min(rect.width, document.documentElement.clientWidth);
+  const viewportWidth = document.documentElement.clientWidth;
+  const width = Math.min(Math.max(rect.width, 190), viewportWidth);
   const height = Math.min(rect.height, window.innerHeight);
   Object.assign(panel.style, {
-   left: Math.max(0, Math.min(rect.left, document.documentElement.clientWidth - width)) + 'px',
+   left: Math.max(0, Math.min(rect.right - width, viewportWidth - width)) + 'px',
    top: Math.max(0, Math.min(rect.top, window.innerHeight - height)) + 'px',
    width: width + 'px',
    height: height + 'px'
@@ -137,26 +252,41 @@ function mount() {
   panel.addEventListener('beforetoggle', event => {
    if (event.newState === 'open') place();
   });
+  panel.addEventListener('toggle', event => {
+   if (event.newState === 'open') showSection();
+  });
  } else {
   close();
-  button.addEventListener('click', () => {
-   if (isOpen()) {
-    close();
-   } else {
-    panel.hidden = false;
-    button.setAttribute('aria-expanded', 'true');
-    place();
-    modeSelect.focus({ preventScroll: true });
-   }
-  });
   closeButton.addEventListener('click', () => {
    close();
-   button.focus({ preventScroll: true });
+   invoker.focus({ preventScroll: true });
   });
   document.addEventListener('keydown', event => {
    if (event.key === 'Escape' && isOpen()) {
     close();
-    button.focus({ preventScroll: true });
+    invoker.focus({ preventScroll: true });
+   }
+  });
+ }
+ for (const trigger of [button, nbButton]) {
+  trigger.addEventListener('click', event => {
+   if (isOpen() && trigger !== invoker) {
+    event.preventDefault();
+    invoker = trigger;
+    showSection();
+   } else {
+    invoker = trigger;
+    if (nativePopover) return;
+    if (isOpen()) {
+     close();
+    } else {
+     panel.hidden = false;
+     place();
+     showSection();
+    }
+   }
+   if (!nativePopover && isOpen()) {
+    for (const control of [button, nbButton]) control.setAttribute('aria-expanded', String(control === invoker));
    }
   });
  }
@@ -168,6 +298,33 @@ function mount() {
 
  modeSelect.value = cfg.mode;
  modeSelect.addEventListener('change', () => { cfg.mode = modeSelect.value; });
+
+ function updateNbStatus() {
+  const supported = supportsVoiceProcessing(receiverMode());
+  nbButton.classList.toggle('nb-active', cfg.nbEnabled && supported);
+  const summary = cfg.nbCompare ? 'L original · R cleaned · ' : '';
+  const message = !cfg.nbEnabled ? 'Off' : !supported ? 'Available in AM, SAM, USB and LSB' :
+   `${summary}${repairedImpulses} repaired`;
+  if (nbStatus.textContent !== message) nbStatus.textContent = message;
+ }
+
+ function updateNbControls() {
+  cfg.nbEnabled = nbEnabled.checked;
+  cfg.nbCompare = nbCompare.checked;
+  cfg.nbSensitivity = nbSensitivity.valueAsNumber;
+  nbCompare.disabled = nbSensitivity.disabled = !cfg.nbEnabled;
+  nbValue.value = nbSensitivity.value;
+  updateNbStatus();
+ }
+
+ nbEnabled.checked = cfg.nbEnabled;
+ nbCompare.checked = cfg.nbCompare;
+ nbSensitivity.value = cfg.nbSensitivity;
+ nbEnabled.addEventListener('change', updateNbControls);
+ nbCompare.addEventListener('change', updateNbControls);
+ nbSensitivity.addEventListener('input', updateNbControls);
+ updateNbControls();
+
  const controls = [
   ['threshold', 'Threshold', 100, 1, ''],
   ['hang', 'Hang', 3000, 50, ' ms'],
@@ -202,6 +359,7 @@ function mount() {
 
  status.textContent = info;
  setInterval(() => {
+  updateNbStatus();
   if (isOpen() && status.textContent !== info) status.textContent = info;
  }, 200);
 }
