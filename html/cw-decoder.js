@@ -296,11 +296,14 @@
   const copy = byId('cw-copy-text');
   const clear = byId('cw-clear-text');
   const processingButtons = opener.parentElement.querySelector('.audio-processing-buttons');
+  const pitchPreferenceKey = 'cwDecodePitchHz';
+  const minPitch = Number(pitchInput.min);
+  const maxPitch = Number(pitchInput.max);
   const supported = () => mode.value === 'cwu' || mode.value === 'cwl';
   const receiving = () => !panel.hidden && supported() && audio.value === 'STOP';
   const receiverPitch = () => {
     const shift = Math.abs(window.shiftHz) || 500;
-    return Math.max(80, Math.min(2000, Math.round(shift)));
+    return Math.max(minPitch, Math.min(maxPitch, Math.round(shift)));
   };
   const nominalPitch = () => selectedPitch ?? receiverPitch();
 
@@ -313,6 +316,13 @@
   let prevFrequency = frequency.value;
   let newLine = false;
   let selectedPitch = null;
+  try {
+    const storedPitch = Number(window.localStorage.getItem(pitchPreferenceKey));
+    if (Number.isInteger(storedPitch) && storedPitch >= minPitch && storedPitch <= maxPitch) {
+      selectedPitch = storedPitch;
+    }
+  } catch { /* Keep the receiver pitch when browser storage is unavailable. */ }
+  pitchInput.value = selectedPitch ?? '';
 
   function renderStatus() {
     const placeholder = String(receiverPitch());
@@ -359,6 +369,16 @@
     decoder = source = null;
     nextTimestamp = nextSequence = null;
     renderStatus();
+  }
+
+  function setSelectedPitch(pitch) {
+    if (selectedPitch === pitch) return;
+    selectedPitch = pitch;
+    try {
+      if (pitch === null) window.localStorage.removeItem(pitchPreferenceKey);
+      else window.localStorage.setItem(pitchPreferenceKey, String(pitch));
+    } catch { /* Keep the current pitch for this page when storage is unavailable. */ }
+    resetStream();
   }
 
   function listen(samples, player, timestamp, sequence) {
@@ -436,11 +456,16 @@
     });
   }
   autoPitch.addEventListener('change', resetStream);
+  pitchInput.addEventListener('input', () => {
+    if (pitchInput.validity.badInput) return;
+    const value = pitchInput.valueAsNumber;
+    if (pitchInput.value === '') setSelectedPitch(null);
+    else if (Number.isInteger(value) && value >= minPitch && value <= maxPitch) setSelectedPitch(value);
+  });
   pitchInput.addEventListener('change', () => {
     const value = pitchInput.valueAsNumber;
-    selectedPitch = Number.isFinite(value) ? Math.max(80, Math.min(2000, Math.round(value))) : null;
+    setSelectedPitch(Number.isFinite(value) ? Math.max(minPitch, Math.min(maxPitch, Math.round(value))) : null);
     pitchInput.value = selectedPitch ?? '';
-    resetStream();
   });
   mode.addEventListener('change', syncMode);
   frequency.addEventListener('frequencyreadoutchange', () => {

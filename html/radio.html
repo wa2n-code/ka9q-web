@@ -9,16 +9,16 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.92.17">
-  <script src="colormap.js?v=2.92.17" defer></script>
-  <script src="spectrum.js?v=2.92.17" defer></script>
-  <script src="lr.js?v=2.92.17" defer></script>
-  <script src="cw-decoder.js?v=2.92.17" defer></script>
-  <script src="pcm-player.js?v=2.92.17" defer></script>
-  <script src="opus-decoder.min.js?v=2.92.17" defer></script>
-  <script src="radio.js?v=2.92.17" defer></script>
-  <script src="smeter.js?v=2.92.17" defer></script>
-  <script src="receiver-ui.js?v=2.92.17" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.92.18">
+  <script src="colormap.js?v=2.92.18" defer></script>
+  <script src="spectrum.js?v=2.92.18" defer></script>
+  <script src="lr.js?v=2.92.18" defer></script>
+  <script src="cw-decoder.js?v=2.92.18" defer></script>
+  <script src="pcm-player.js?v=2.92.18" defer></script>
+  <script src="opus-decoder.min.js?v=2.92.18" defer></script>
+  <script src="radio.js?v=2.92.18" defer></script>
+  <script src="smeter.js?v=2.92.18" defer></script>
+  <script src="receiver-ui.js?v=2.92.18" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -603,6 +603,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.92.18: Saved the CW Decoder pitch across reloads and restored the receiver’s CW pitch when the field is cleared.</li>
             <li>v2.92.17: Added live CW decoding in CWU and CWL, with Auto Pitch, a selectable decode pitch, a tuning meter, and text capture. Extended the analog SNR needle to −10 dB.</li>
             <li>v2.92.16: Made the Squelch mode selector fit phones and tablets, added a purple NB button, and made SQ change from amber to green when the audio gate opens</li>
             <li>v2.92.15: Remembered the selected meter scale across reloads and removed the lines between tuning digits</li>
