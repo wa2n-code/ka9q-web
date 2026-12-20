@@ -127,7 +127,11 @@ PCMPlayer.prototype.createContext = function() {
 
     // Connect the nodes: panner -> gain -> destination
     this.pannerNode.connect(this.gainNode);
-    this.gainNode.connect(this.audioCtx.destination);
+    if (window.ssbLR) {
+        window.ssbLR.attach(this);
+    } else {
+        this.gainNode.connect(this.audioCtx.destination);
+    }
 
     this.startTime = this.audioCtx.currentTime;
 };
@@ -212,6 +216,11 @@ PCMPlayer.prototype.destroy = function() {
     } catch (e) {}
 
     // Disconnect nodes
+    if (this.lrNode) {
+        this.lrNode.onaudioprocess = null;
+        try { this.lrNode.disconnect(); } catch (e) {}
+        this.lrNode = null;
+    }
     try { if (this.scriptNode) { try { this.scriptNode.disconnect(); } catch (e) {} this.scriptNode = null; } } catch (e) {}
     try { if (this.pannerNode) { try { this.pannerNode.disconnect(); } catch (e) {} this.pannerNode = null; } } catch (e) {}
     try { if (this.gainNode) { try { this.gainNode.disconnect(); } catch (e) {} this.gainNode = null; } } catch (e) {}

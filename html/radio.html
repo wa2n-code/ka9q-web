@@ -9,14 +9,15 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.92.9">
-  <script src="colormap.js?v=2.92.9" defer></script>
-  <script src="spectrum.js?v=2.92.9" defer></script>
-  <script src="pcm-player.js?v=2.92.9" defer></script>
-  <script src="opus-decoder.min.js?v=2.92.9" defer></script>
-  <script src="radio.js?v=2.92.9" defer></script>
-  <script src="smeter.js?v=2.92.9" defer></script>
-  <script src="receiver-ui.js?v=2.92.9" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.92.10">
+  <script src="colormap.js?v=2.92.10" defer></script>
+  <script src="spectrum.js?v=2.92.10" defer></script>
+  <script src="lr.js?v=2.92.10" defer></script>
+  <script src="pcm-player.js?v=2.92.10" defer></script>
+  <script src="opus-decoder.min.js?v=2.92.10" defer></script>
+  <script src="radio.js?v=2.92.10" defer></script>
+  <script src="smeter.js?v=2.92.10" defer></script>
+  <script src="receiver-ui.js?v=2.92.10" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -253,7 +254,7 @@
                 <option value="1"></option>
               </datalist>
             </div>
-            <div class="audio-format">
+            <div class="audio-format" style="flex-wrap:wrap">
               <label for="samprate_select">Rate:</label>
               <select id="samprate_select" title="Audio sample rate">
                 <option value="8000">8k</option>
@@ -262,6 +263,7 @@
                 <option value="24000">24k</option>
                 <option value="48000">48k</option>
               </select>
+              <button type="button" id="sq_button" popovertarget="sq_controls" title="Right-channel SSB squelch settings" style="padding-inline:7px">Squelch</button>
               <label class="pcm-control"><input type="checkbox" id="pcm_checkbox" onchange="onPcmCheckboxChange(this.checked)" /> PCM</label>
             </div>
             <div class="audio-actions">
@@ -518,6 +520,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.92.10: Added optional SSB voice squelch on the right channel. Left stays open.</li>
             <li>v2.92.9: Logged real client IP addresses (X-Real-IP / X-Forwarded-For / peer) on WebSocket session start, end, and handshake failure; documented log and probe monitoring in README</li>
             <li>v2.92.8: Removed parallel side-by-side ka9q-web-ws install files/target and cleaned up README</li>
             <li>v2.92.7: Fixed RTP payload type conflict for 8 kHz stereo PCM audio (0x7E) by moving synthetic WebSocket status/spectrum frames to 0x46/0x47</li>
