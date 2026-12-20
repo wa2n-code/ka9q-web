@@ -9,15 +9,15 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.92.13-fm">
-  <script src="colormap.js?v=2.92.13" defer></script>
-  <script src="spectrum.js?v=2.92.13" defer></script>
-  <script src="lr.js?v=2.92.13-sq-nb-settings" defer></script>
-  <script src="pcm-player.js?v=2.92.13" defer></script>
-  <script src="opus-decoder.min.js?v=2.92.13" defer></script>
-  <script src="radio.js?v=2.92.13-fm" defer></script>
-  <script src="smeter.js?v=2.92.13" defer></script>
-  <script src="receiver-ui.js?v=2.92.13" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.92.14">
+  <script src="colormap.js?v=2.92.14" defer></script>
+  <script src="spectrum.js?v=2.92.14" defer></script>
+  <script src="lr.js?v=2.92.14" defer></script>
+  <script src="pcm-player.js?v=2.92.14" defer></script>
+  <script src="opus-decoder.min.js?v=2.92.14" defer></script>
+  <script src="radio.js?v=2.92.14" defer></script>
+  <script src="smeter.js?v=2.92.14" defer></script>
+  <script src="receiver-ui.js?v=2.92.14" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -571,6 +571,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.92.14: Saved SQ and NB settings across reloads. FM Monitor starts off.</li>
             <li>v2.92.13: Added experimental browser-side FM Squelch and Noise Blanker, with separate SQ and NB panels</li>
             <li>v2.92.12: Renamed the experimental control to Voice Squelch and added AM and SAM support</li>
             <li>v2.92.11: Matched the Squelch panel to the receiver theme, moved it over the meter, and documented experimental SSB squelch</li>
