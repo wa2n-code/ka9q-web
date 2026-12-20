@@ -249,9 +249,9 @@ Blocked clients receive `403 Forbidden` directly from `nginx` before any static 
 
 The current version and build index appear in Detailed Parametrics and Help / About. If upgrading from an earlier version and your browser still shows cached styles, press `Ctrl+F5` (or `Ctrl+Shift+R`) once.
 
-### Experimental SSB squelch
+### Experimental Voice Squelch
 
-Select **Squelch** in the Audio panel to open its controls over the signal meter. With squelch enabled in USB or LSB, the left channel plays continuously for comparison and the right channel is attenuated when the detector closes. It starts in **OFF** and offers **HYBRID**, **VOICE**, and **SNR** modes with adjustable threshold, hang time, attenuation, and look-ahead.
+Select **Squelch** in the Audio panel to open the Voice Squelch controls over the signal meter. With squelch enabled in AM, SAM, USB, or LSB, the left channel plays continuously for comparison and the right channel is attenuated when the detector closes. It starts in **OFF** and offers **HYBRID**, **VOICE**, and **SNR** modes with adjustable threshold, hang time, attenuation, and look-ahead.
 
 ### View live worker logs, client IPs, and active sessions
 
