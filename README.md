@@ -253,9 +253,15 @@ The current version and build index appear in Detailed Parametrics and Help / Ab
 
 Select **SQ** in the Audio panel to open the Voice Squelch controls over the signal meter. With squelch enabled in AM, SAM, USB, or LSB, the left channel plays continuously for comparison and the right channel is attenuated when the detector closes. It starts in **OFF** and offers **HYBRID**, **VOICE**, and **SNR** modes with adjustable threshold, hang time, attenuation, and look-ahead.
 
-Voice Squelch and Noise Blanker run in each listener's browser after the audio has been decoded. They were placed in ka9q-web so a listener can adjust either feature during a session without changing `radiod` settings or affecting any other connection to the same receiver.
+Voice Squelch, FM Squelch, and Noise Blanker run in each listener's browser after the audio has been decoded. They were placed in ka9q-web so a listener can adjust them during a session without changing `radiod` settings or affecting any other connection to the same receiver.
 
 Earlier processing in `radiod` could be more effective. A receiver-side blanker could catch an impulse before a narrow filter spreads it out into ringing, and receiver-side Voice Squelch could use signal and noise measurements directly alongside the audio. The browser implementation favors listener control on a shared receiver.
+
+### Experimental FM Squelch
+
+Select **FM**, start audio, then open **SQ** and check **Enable**. It starts off. **Threshold** sets the passband SNR needed to open, initially 8 dB. Once open, the gate stays open until SNR falls 2 dB below that setting for 180 ms. The popup shows live SNR alongside the gate state. Playback passes through while the browser is waiting for fresh receiver status.
+
+Check **Monitor** to listen with the browser gate bypassed while keeping the threshold. Uncheck it to resume squelch. Any muting already applied by `radiod` still applies to the audio stream. This experimental update supports the FM preset. The gate uses receiver status updates, so its response depends on how quickly the server reports SNR.
 
 ### Experimental Noise Blanker (NB)
 
