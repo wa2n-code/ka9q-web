@@ -249,14 +249,47 @@ Blocked clients receive `403 Forbidden` directly from `nginx` before any static 
 
 The current version and build index appear in Detailed Parametrics and Help / About. If upgrading from an earlier version and your browser still shows cached styles, press `Ctrl+F5` (or `Ctrl+Shift+R`) once.
 
-### View live worker logs and active sessions
+### View live worker logs, client IPs, and active sessions
+
+Each `ka9q-web` worker extracts the real client IP from `nginx`'s `X-Real-IP` / `X-Forwarded-For` header (or the socket peer address in standalone mode) and logs `client=<ip>` on session start, session end, and failed WebSocket handshakes:
 
 ```bash
 # Stream logs from all current and newly spawned per-client workers
 sudo journalctl -f -t ka9q-web
 
+# Show recent client connects, disconnects, and handshake failures
+sudo journalctl -t ka9q-web -n 200 --no-pager | grep -E 'session (started|ended)|handshake failed'
+
 # List currently connected client worker processes
 systemctl list-units 'ka9q-web@*'
+```
+
+### Monitor HTTP traffic, blacklist rejections, and malicious probes (`nginx`)
+
+`nginx` records every HTTP request, WebSocket upgrade (`101`), IP blacklist rejection (`403`), and scanner/malicious probe (`400` / `404`) with the client IP, requested path, and User-Agent in `/var/log/nginx/access.log` (and errors in `/var/log/nginx/error.log`):
+
+```bash
+# Watch all live HTTP/WebSocket traffic
+sudo tail -f /var/log/nginx/access.log
+
+# Watch only blacklist rejections (403) and suspicious/error requests (4xx/5xx)
+sudo tail -f /var/log/nginx/access.log | grep -E ' (4|5)[0-9]{2} '
+
+# Summarize top client IPs triggering 4xx/5xx probes or rejections today
+sudo awk '{
+  n = split($0, q, "\""); split(q[1], a, " "); split(q[3], b, " ");
+  if ((b[1] + 0) >= 400) print a[1], b[1], q[2]
+}' /var/log/nginx/access.log | sort | uniq -c | sort -rn | head -30
+
+# Watch nginx error log
+sudo tail -f /var/log/nginx/error.log
+```
+
+To add a newly discovered scanner or abusive IP to the blacklist and apply live:
+
+```bash
+echo 'deny 203.0.113.45;' | sudo tee -a /etc/nginx/ka9q-web-blacklist.conf
+sudo nginx -t && sudo systemctl reload nginx
 ```
 
 ### Standalone CLI debug mode (without `systemd`)

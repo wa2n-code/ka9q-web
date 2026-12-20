@@ -18,8 +18,10 @@
 
 // Perform the RFC 6455 HTTP/1.1 Upgrade handshake on connected socket `fd`.
 // Waits up to `timeout_ms` for the request headers.
+// If `client_ip` is non-NULL (`client_ip_len > 0`), populates it with the client IP
+// from X-Real-IP / X-Forwarded-For (or getpeername() fallback).
 // Returns 0 on success, -1 on error or non-WebSocket request.
-int ws_handshake(int fd, int timeout_ms);
+int ws_handshake(int fd, int timeout_ms, char *client_ip, size_t client_ip_len);
 
 // Send a single unmasked server-to-client WebSocket frame (FIN=1).
 // Caller must serialize concurrent calls on `fd` with a mutex.

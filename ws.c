@@ -5,6 +5,7 @@
 
 #include "ws.h"
 
+#include <arpa/inet.h>
 #include <ctype.h>
 #include <errno.h>
 #include <netinet/in.h>
@@ -206,10 +207,56 @@ static bool header_value_contains_ci(const char *val, const char *needle) {
   return false;
 }
 
-int ws_handshake(int fd, int timeout_ms) {
+static void fill_peer_ip(int fd, char *out, size_t out_len) {
+  if (!out || out_len == 0)
+    return;
+  snprintf(out, out_len, "unknown");
+  struct sockaddr_storage ss;
+  socklen_t slen = sizeof(ss);
+  if (getpeername(fd, (struct sockaddr *)&ss, &slen) != 0)
+    return;
+  char buf[INET6_ADDRSTRLEN] = {0};
+  if (ss.ss_family == AF_INET) {
+    struct sockaddr_in *sin = (struct sockaddr_in *)&ss;
+    if (inet_ntop(AF_INET, &sin->sin_addr, buf, sizeof(buf)))
+      snprintf(out, out_len, "%s", buf);
+  } else if (ss.ss_family == AF_INET6) {
+    struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)&ss;
+    if (inet_ntop(AF_INET6, &sin6->sin6_addr, buf, sizeof(buf))) {
+      if (strncmp(buf, "::ffff:", 7) == 0)
+        snprintf(out, out_len, "%s", buf + 7);
+      else
+        snprintf(out, out_len, "%s", buf);
+    }
+  }
+}
+
+static bool sanitize_ip_header(const char *src, char *dst, size_t dst_len) {
+  if (!src || !dst || dst_len < 2)
+    return false;
+  while (*src == ' ' || *src == '\t')
+    src++;
+  size_t j = 0;
+  for (size_t i = 0; src[i] != '\0' && src[i] != ',' && j + 1 < dst_len; i++) {
+    unsigned char ch = (unsigned char)src[i];
+    if (ch == ' ' || ch == '\t')
+      break;
+    if (isxdigit(ch) || ch == '.' || ch == ':') {
+      dst[j++] = (char)ch;
+    } else {
+      return false;
+    }
+  }
+  dst[j] = '\0';
+  return j > 0;
+}
+
+int ws_handshake(int fd, int timeout_ms, char *client_ip, size_t client_ip_len) {
   char req[8192];
   size_t used = 0;
   unsigned long deadline = monotonic_ms() + (unsigned long)(timeout_ms > 0 ? timeout_ms : 5000);
+
+  fill_peer_ip(fd, client_ip, client_ip_len);
 
   int one = 1;
   (void)setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
@@ -254,8 +301,10 @@ int ws_handshake(int fd, int timeout_ms) {
     return -1;
   }
 
-  /* Parse headers for Sec-WebSocket-Key and Upgrade: websocket */
+  /* Parse headers for Sec-WebSocket-Key, Upgrade: websocket, and forwarded client IP */
   char ws_key[128] = {0};
+  char x_real_ip[64] = {0};
+  char x_fwd_ip[64] = {0};
   bool has_upgrade = false;
   char *line = strstr(req, "\r\n");
   while (line) {
@@ -282,9 +331,20 @@ int ws_handshake(int fd, int timeout_ms) {
         memcpy(ws_key, val, vlen + 1);
       } else if (strcasecmp(hdr, "Upgrade") == 0 && header_value_contains_ci(val, "websocket")) {
         has_upgrade = true;
+      } else if (strcasecmp(hdr, "X-Real-IP") == 0 && x_real_ip[0] == '\0') {
+        (void)sanitize_ip_header(val, x_real_ip, sizeof(x_real_ip));
+      } else if (strcasecmp(hdr, "X-Forwarded-For") == 0 && x_fwd_ip[0] == '\0') {
+        (void)sanitize_ip_header(val, x_fwd_ip, sizeof(x_fwd_ip));
       }
     }
     line = eol;
+  }
+
+  if (client_ip && client_ip_len > 0) {
+    if (x_real_ip[0] != '\0')
+      snprintf(client_ip, client_ip_len, "%s", x_real_ip);
+    else if (x_fwd_ip[0] != '\0')
+      snprintf(client_ip, client_ip_len, "%s", x_fwd_ip);
   }
 
   if (!has_upgrade || ws_key[0] == '\0') {

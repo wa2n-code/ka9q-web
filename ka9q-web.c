@@ -58,7 +58,7 @@
  *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
  * ============================================================================ */
 
-const char *webserver_version = "2.92.8";
+const char *webserver_version = "2.92.9";
 
 /* Synthetic WebSocket RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range) */
 #define WS_RTP_TYPE_STATUS            0x46 /* 70: authoritative channel status TLVs */
@@ -2434,7 +2434,10 @@ static void on_term_signal(int sig) {
  */
 static int run_single_session(int ws_fd, const char *mcast, const char *data_name) {
   /* Complete RFC 6455 handshake before joining multicast or allocating radiod channels */
-  if (ws_handshake(ws_fd, 5000) != 0) {
+  char client_ip[64] = "unknown";
+  if (ws_handshake(ws_fd, 5000, client_ip, sizeof(client_ip)) != 0) {
+    fprintf(stderr, "ka9q-web: WebSocket handshake failed (client=%s pid=%d)\n",
+            client_ip, (int)getpid());
     close(ws_fd);
     return 0;
   }
@@ -2473,8 +2476,8 @@ static int run_single_session(int ws_fd, const char *mcast, const char *data_nam
     return EX_IOERR;
   }
 
-  fprintf(stderr, "ka9q-web v%s: session started (pid=%d ssrc=%u/%u)\n",
-          webserver_version, (int)getpid(), sp->ssrc, sp->ssrc + 1);
+  fprintf(stderr, "ka9q-web v%s: session started (client=%s pid=%d ssrc=%u/%u)\n",
+          webserver_version, client_ip, (int)getpid(), sp->ssrc, sp->ssrc + 1);
 
   control_set_spectrum_average(sp, "10");
   init_control(sp);
@@ -2517,8 +2520,8 @@ static int run_single_session(int ws_fd, const char *mcast, const char *data_nam
   stop_spectrum_if_running(sp);
   if (ws_fd >= 0)
     close(ws_fd);
-  if (verbose || debugSSRC)
-    fprintf(stderr, "ka9q-web: session exiting (pid=%d ssrc=%u)\n", (int)getpid(), sp->ssrc);
+  fprintf(stderr, "ka9q-web: session ended (client=%s pid=%d ssrc=%u)\n",
+          client_ip, (int)getpid(), sp->ssrc);
   _exit(0);
 }
 
