@@ -2,7 +2,7 @@
 (()=>{
 if(window.ssbLR)return;
 const cfg=window.ssbLR={mode:'OFF',threshold:58,hang:1200,depth:80,delay:150,tone:true,qrn:true,
- nbEnabled:false,nbCompare:false,nbSensitivity:50,fmEnabled:false,fmMonitor:false,fmThreshold:8};
+ nbEnabled:false,nbSensitivity:50,fmEnabled:false,fmMonitor:false,fmThreshold:8};
 let info='Waiting for Web Audio';
 let repairedImpulses=0;
 const receiverMode=()=>document.getElementById('mode')?.value.toLowerCase()||'';
@@ -50,7 +50,6 @@ function noiseBlanker(rate) {
  // Allow enough look-ahead to decide whether the event is short and to find a clean endpoint.
  const maxWidth=Math.ceil(rate*.0025), lead=Math.ceil(rate*.00035), release=Math.ceil(rate*.00065);
  const delay=maxWidth+lead+release+1, size=delay+1;
- const dryL=new Float32Array(size), dryR=new Float32Array(size);
  const cleanL=new Float32Array(size), cleanR=new Float32Array(size);
  const warmup=Math.ceil(rate*.04), silenceLimit=Math.ceil(rate*.005), smoothing=1/(rate*.008);
  let frame=0, start=-1, lastPeak=-1, baseline=0, envelope=0, previousL=0, previousR=0;
@@ -61,7 +60,8 @@ function noiseBlanker(rate) {
   start=lastPeak=-1;
   readyAt=warmup;
   silentFrames=0;
-  for(const buffer of [dryL,dryR,cleanL,cleanR]) buffer.fill(0);
+  cleanL.fill(0);
+  cleanR.fill(0);
  }
 
  function process(left,right,threshold) {
@@ -71,8 +71,8 @@ function noiseBlanker(rate) {
   const peakLevel=Math.max(level,Math.abs(previousL),Math.abs(previousR));
   previousL=left;
   previousR=right;
-  dryL[index]=cleanL[index]=left;
-  dryR[index]=cleanR[index]=right;
+  cleanL[index]=left;
+  cleanR[index]=right;
 
   // Playback can go digitally silent during startup or a stream gap. Let the
   // detector settle again when audio returns so it doesn't repair the onset.
@@ -111,12 +111,13 @@ function noiseBlanker(rate) {
   return output;
  }
 
- return {reset,process,dryL,dryR,cleanL,cleanR};
+ return {reset,process,cleanL,cleanR};
 }
 
 function processor(ctx){
  const rate=ctx.sampleRate, N=Math.round(rate*.04), hop=Math.round(rate*.01);
- const data=new Float32Array(N), ring=new Float32Array(Math.ceil(rate*.26));
+ const data=new Float32Array(N), leftRing=new Float32Array(Math.ceil(rate*.26));
+ const rightRing=new Float32Array(leftRing.length);
  const win=data.map((_,i)=>.5-.5*Math.cos(2*Math.PI*i/N));
  const coeff=Array.from({length:100},(_,i)=>2*Math.cos(2*Math.PI*(300+25*i)/rate));
  const bands=[600,1000,1500,2000,2500,2800];
@@ -166,7 +167,7 @@ function processor(ctx){
   vote=ok&&score>=cfg.threshold?Math.min(5,vote+1):Math.max(0,vote-2);
   if(vote>=5||(open&&ok&&score>=cfg.threshold-15)) {open=true;hold=cfg.hang}
   else if((hold-=10)<=0)open=false;
-  info='R '+(open?'OPEN':'MUTED')+' · '+score.toFixed(0)+'/100 · Δ '+db.toFixed(1)+' dB · '+active+'/6 bands';
+  info=(open?'OPEN':'MUTED')+' · '+score.toFixed(0)+'/100 · Δ '+db.toFixed(1)+' dB · '+active+'/6 bands';
  }
  // ScriptProcessor supports plain HTTP LAN clients. One node per output context.
  const node=ctx.createScriptProcessor(rate<24000?256:1024,2,2);
@@ -174,18 +175,18 @@ function processor(ctx){
   const l=e.inputBuffer.getChannelData(0),r=e.inputBuffer.getChannelData(1);
   const L=e.outputBuffer.getChannelData(0),R=e.outputBuffer.getChannelData(1);
   const receiver=receiverMode(), supported=supportsVoiceProcessing(receiver);
-  const blanking=supported&&cfg.nbEnabled, compare=blanking&&cfg.nbCompare;
-  const mode=supported&&!compare?cfg.mode:'OFF';
+  const blanking=supported&&cfg.nbEnabled;
+  const mode=supported?cfg.mode:'OFF';
   if(blanking!==nbActive||lastReceiver!==receiver) {
    nb.reset();
    nbActive=blanking;
   }
   if(lastMode!==mode||lastReceiver!==receiver){
    history.length=env.length=0;
-   base.fill(0);data.fill(0);ring.fill(0);
+   base.fill(0);data.fill(0);leftRing.fill(0);rightRing.fill(0);
    pos=ptr=tick=vote=hold=frames=0;open=false;lastMode=mode;lastReceiver=receiver;g=1;
   }
-  if(mode==='OFF')info=compare?'Bypassed during NB comparison':'Voice Squelch off';
+  if(mode==='OFF')info='Voice Squelch off';
   if(receiver==='fm') {
    const muted=fmSquelchState()==='Muted';
    if(muted||fmGain<1) {
@@ -210,23 +211,19 @@ function processor(ctx){
    if(blanking) {
     const read=nb.process(left,right,threshold);
     left=nb.cleanL[read];right=nb.cleanR[read];
-    if(compare) {
-     L[i]=(nb.dryL[read]+nb.dryR[read])*Math.SQRT1_2;
-     R[i]=(left+right)*Math.SQRT1_2;
-     continue;
-    }
    }
    if(mode==='OFF') {
     L[i]=left;R[i]=right;
     continue;
    }
-   // Both ears compare the same mono signal, even when the input is panned.
-   const sample=(left+right)*Math.SQRT1_2;
-   ring[ptr]=sample;data[pos]=sample;pos=(pos+1)%N;
-   const read=(ptr+ring.length-lag)%ring.length,v=ring[read];ptr=(ptr+1)%ring.length;
+   // Analyze one mix and keep the playback channels separate through the delay.
+   data[pos]=(left+right)*Math.SQRT1_2;pos=(pos+1)%N;
+   leftRing[ptr]=left;rightRing[ptr]=right;
+   const read=(ptr+leftRing.length-lag)%leftRing.length;ptr=(ptr+1)%leftRing.length;
    if(++tick>=hop){tick=0;detect()}
    g=open?Math.min(1,g+200/rate):Math.max(floor,g-1/(.03*rate));
-   L[i]=v;R[i]=v*Math.max(floor,g);
+   const gain=Math.max(floor,g);
+   L[i]=leftRing[read]*gain;R[i]=rightRing[read]*gain;
   }
  };
  return node
@@ -241,58 +238,23 @@ cfg.attach=player=>{
   player.lrNode=node;
  } catch(err){info=String(err);player.gainNode.connect(ctx.destination)}
 };
-function mount() {
- const button = document.getElementById('sq_button');
- const nbButton = document.getElementById('nb_button');
- const panel = document.getElementById('sq_controls');
- const meter = document.querySelector('.meter-panel');
- if (!button || !nbButton || !panel || !meter) return;
 
- const closeButton = document.getElementById('squelch-close');
- const settings = panel.querySelector('.squelch-settings');
- const modeSelect = document.getElementById('squelch-mode');
- const status = document.getElementById('squelch-status');
- const heading = panel.querySelector('.squelch-heading');
- const voiceSection = document.getElementById('voice-squelch-section');
- const fmSection = document.getElementById('fm-squelch-section');
- const fmEnabled = document.getElementById('fm-squelch-enabled');
- const fmMonitor = document.getElementById('fm-squelch-monitor');
- const fmThreshold = document.getElementById('fm-squelch-threshold');
- const fmThresholdValue = document.getElementById('fm-squelch-value');
- const fmStatus = document.getElementById('fm-squelch-status');
- const nbSection = document.getElementById('nb-settings');
- const nbEnabled = document.getElementById('nb-enabled');
- const nbCompare = document.getElementById('nb-compare');
- const nbSensitivity = document.getElementById('nb-sensitivity');
- const nbValue = document.getElementById('nb-sensitivity-value');
- const nbStatus = document.getElementById('nb-status');
- const nativePopover = typeof panel.showPopover === 'function';
- const isOpen = () => nativePopover ? panel.matches(':popover-open') : !panel.hidden;
- let invoker = button;
+function mountAudioPanels(meter, panels) {
+ const nativePopover = typeof panels[0].panel.showPopover === 'function';
+ const isOpen = ({ panel }) => nativePopover ? panel.matches(':popover-open') : !panel.hidden;
 
- function showSection() {
-  const fm = updateFmControls();
-  const showNb = invoker === nbButton;
-  const section = showNb ? nbSection : fm ? fmSection : voiceSection;
-  panel.scrollTop += section.getBoundingClientRect().top - heading.getBoundingClientRect().bottom - 4;
-  (showNb ? nbEnabled : fm ? fmEnabled : modeSelect).focus({ preventScroll: true });
- }
-
- function close() {
+ function close({ panel, button }) {
   if (nativePopover) {
-   if (isOpen()) panel.hidePopover();
+   panel.hidePopover();
   } else {
    panel.hidden = true;
-   for (const trigger of [button, nbButton]) trigger.setAttribute('aria-expanded', 'false');
+   button.setAttribute('aria-expanded', 'false');
   }
  }
 
- function place() {
+ function place(panel) {
   const rect = meter.getBoundingClientRect();
-  if (!rect.width || !rect.height) {
-   close();
-   return;
-  }
+  if (!rect.width || !rect.height) return false;
   const viewportWidth = document.documentElement.clientWidth;
   const width = Math.min(Math.max(rect.width, 190), viewportWidth);
   const height = Math.min(rect.height, window.innerHeight);
@@ -302,59 +264,88 @@ function mount() {
    width: width + 'px',
    height: height + 'px'
   });
+  return true;
+ }
+
+ for (const popup of panels) {
+  const { panel, button, focus } = popup;
+  if (nativePopover) {
+   panel.addEventListener('beforetoggle', event => {
+    if (event.newState === 'open' && !place(panel)) event.preventDefault();
+   });
+   panel.addEventListener('toggle', event => {
+    if (event.newState === 'open') focus();
+   });
+   continue;
+  }
+
+  close(popup);
+  button.addEventListener('click', () => {
+   const active = panels.find(isOpen);
+   if (active) close(active);
+   if (active === popup || !place(panel)) return;
+   panel.hidden = false;
+   button.setAttribute('aria-expanded', 'true');
+   focus();
+  });
+  panel.querySelector('button[popovertargetaction="hide"]').addEventListener('click', () => {
+   close(popup);
+   button.focus({ preventScroll: true });
+  });
+ }
+ if (!nativePopover) {
+  document.addEventListener('keydown', event => {
+   if (event.key !== 'Escape') return;
+   const active = panels.find(isOpen);
+   if (!active) return;
+   close(active);
+   active.button.focus({ preventScroll: true });
+  });
+  document.addEventListener('click', event => {
+   const active = panels.find(isOpen);
+   if (active && !active.panel.contains(event.target) && !active.button.contains(event.target)) close(active);
+  });
  }
 
  function updatePosition() {
-  if (isOpen()) place();
- }
-
- if (nativePopover) {
-  panel.addEventListener('beforetoggle', event => {
-   if (event.newState === 'open') place();
-  });
-  panel.addEventListener('toggle', event => {
-   if (event.newState === 'open') showSection();
-  });
- } else {
-  close();
-  closeButton.addEventListener('click', () => {
-   close();
-   invoker.focus({ preventScroll: true });
-  });
-  document.addEventListener('keydown', event => {
-   if (event.key === 'Escape' && isOpen()) {
-    close();
-    invoker.focus({ preventScroll: true });
-   }
-  });
- }
- for (const trigger of [button, nbButton]) {
-  trigger.addEventListener('click', event => {
-   if (isOpen() && trigger !== invoker) {
-    event.preventDefault();
-    invoker = trigger;
-    showSection();
-   } else {
-    invoker = trigger;
-    if (nativePopover) return;
-    if (isOpen()) {
-     close();
-    } else {
-     panel.hidden = false;
-     place();
-     showSection();
-    }
-   }
-   if (!nativePopover && isOpen()) {
-    for (const control of [button, nbButton]) control.setAttribute('aria-expanded', String(control === invoker));
-   }
-  });
+  for (const popup of panels) {
+   if (isOpen(popup) && !place(popup.panel)) close(popup);
+  }
  }
  window.addEventListener('resize', updatePosition);
  window.addEventListener('scroll', updatePosition);
  if (typeof ResizeObserver === 'function') {
   new ResizeObserver(updatePosition).observe(meter);
  }
+}
+
+function mount() {
+ const sqButton = document.getElementById('sq_button');
+ const nbButton = document.getElementById('nb_button');
+ const sqPanel = document.getElementById('sq_controls');
+ const nbPanel = document.getElementById('nb_controls');
+ const meter = document.querySelector('.meter-panel');
+ if (!sqButton || !nbButton || !sqPanel || !nbPanel || !meter) return;
+
+ const settings = sqPanel.querySelector('.squelch-settings');
+ const modeSelect = document.getElementById('squelch-mode');
+ const status = document.getElementById('squelch-status');
+ const voiceSection = document.getElementById('voice-squelch-section');
+ const fmSection = document.getElementById('fm-squelch-section');
+ const fmEnabled = document.getElementById('fm-squelch-enabled');
+ const fmMonitor = document.getElementById('fm-squelch-monitor');
+ const fmThreshold = document.getElementById('fm-squelch-threshold');
+ const fmThresholdValue = document.getElementById('fm-squelch-value');
+ const fmStatus = document.getElementById('fm-squelch-status');
+ const nbEnabled = document.getElementById('nb-enabled');
+ const nbSensitivity = document.getElementById('nb-sensitivity');
+ const nbValue = document.getElementById('nb-sensitivity-value');
+ const nbStatus = document.getElementById('nb-status');
+
+ mountAudioPanels(meter, [
+  { panel: sqPanel, button: sqButton, focus: () => (updateFmControls() ? fmEnabled : modeSelect).focus({ preventScroll: true }) },
+  { panel: nbPanel, button: nbButton, focus: () => nbEnabled.focus({ preventScroll: true }) }
+ ]);
 
  modeSelect.value = cfg.mode;
  modeSelect.addEventListener('change', () => { cfg.mode = modeSelect.value; });
@@ -396,26 +387,22 @@ function mount() {
  function updateNbStatus() {
   const supported = supportsVoiceProcessing(receiverMode());
   nbButton.classList.toggle('nb-active', cfg.nbEnabled && supported);
-  const summary = cfg.nbCompare ? 'L original · R cleaned · ' : '';
   const message = !cfg.nbEnabled ? 'Off' : !supported ? 'Available in AM, SAM, USB and LSB' :
-   `${summary}${repairedImpulses} repaired`;
+   `${repairedImpulses} repaired`;
   if (nbStatus.textContent !== message) nbStatus.textContent = message;
  }
 
  function updateNbControls() {
   cfg.nbEnabled = nbEnabled.checked;
-  cfg.nbCompare = nbCompare.checked;
   cfg.nbSensitivity = nbSensitivity.valueAsNumber;
-  nbCompare.disabled = nbSensitivity.disabled = !cfg.nbEnabled;
+  nbSensitivity.disabled = !cfg.nbEnabled;
   nbValue.value = nbSensitivity.value;
   updateNbStatus();
  }
 
  nbEnabled.checked = cfg.nbEnabled;
- nbCompare.checked = cfg.nbCompare;
  nbSensitivity.value = cfg.nbSensitivity;
  nbEnabled.addEventListener('change', updateNbControls);
- nbCompare.addEventListener('change', updateNbControls);
  nbSensitivity.addEventListener('input', updateNbControls);
  updateNbControls();
 
@@ -455,7 +442,7 @@ function mount() {
  setInterval(() => {
   updateFmControls();
   updateNbStatus();
-  if (isOpen() && status.textContent !== info) status.textContent = info;
+  if (status.textContent !== info) status.textContent = info;
  }, 200);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();

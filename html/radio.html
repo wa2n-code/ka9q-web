@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="style.css?v=2.92.13-fm">
   <script src="colormap.js?v=2.92.13" defer></script>
   <script src="spectrum.js?v=2.92.13" defer></script>
-  <script src="lr.js?v=2.92.13-fm" defer></script>
+  <script src="lr.js?v=2.92.13-sq-nb" defer></script>
   <script src="pcm-player.js?v=2.92.13" defer></script>
   <script src="opus-decoder.min.js?v=2.92.13" defer></script>
   <script src="radio.js?v=2.92.13-fm" defer></script>
@@ -265,7 +265,7 @@
               </select>
               <div class="audio-processing-buttons">
                 <button type="button" id="sq_button" popovertarget="sq_controls" aria-controls="sq_controls" aria-label="Squelch settings" title="Squelch settings">SQ</button>
-                <button type="button" id="nb_button" popovertarget="sq_controls" aria-controls="sq_controls" aria-label="Noise Blanker settings" title="Noise Blanker settings">NB</button>
+                <button type="button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-label="Noise Blanker settings" title="Noise Blanker settings">NB</button>
               </div>
               <label class="pcm-control"><input type="checkbox" id="pcm_checkbox" onchange="onPcmCheckboxChange(this.checked)" /> PCM</label>
             </div>
@@ -356,21 +356,9 @@
     </div>
     <aside id="sq_controls" class="squelch-popover" popover="auto" aria-labelledby="squelch-title">
       <div class="squelch-heading">
-        <h2 id="squelch-title">Audio Processing</h2>
+        <h2 id="squelch-title">Squelch</h2>
         <button type="button" id="squelch-close" popovertarget="sq_controls" popovertargetaction="hide">Close</button>
       </div>
-      <fieldset class="audio-settings" id="nb-settings" aria-describedby="nb-status">
-        <legend>Noise Blanker (experimental)</legend>
-        <div class="audio-settings-toggles">
-          <label><input type="checkbox" id="nb-enabled"> NB</label>
-          <label><input type="checkbox" id="nb-compare" disabled> Compare L/R</label>
-        </div>
-        <label class="audio-settings-range">Sensitivity
-          <input type="range" id="nb-sensitivity" min="1" max="100" value="50" disabled>
-          <output id="nb-sensitivity-value" for="nb-sensitivity">50</output>
-        </label>
-        <p id="nb-status" class="squelch-status">Off</p>
-      </fieldset>
       <fieldset class="audio-settings" id="fm-squelch-section" aria-describedby="fm-squelch-status" hidden>
         <legend>FM Squelch (experimental)</legend>
         <div class="audio-settings-toggles">
@@ -397,6 +385,22 @@
         </div>
         <p id="squelch-status" class="squelch-status"></p>
       </section>
+    </aside>
+    <aside id="nb_controls" class="squelch-popover" popover="auto" aria-labelledby="nb-title" aria-describedby="nb-status">
+      <div class="squelch-heading">
+        <h2 id="nb-title">Noise Blanker</h2>
+        <button type="button" id="nb-close" popovertarget="nb_controls" popovertargetaction="hide">Close</button>
+      </div>
+      <div class="audio-settings">
+        <div class="audio-settings-toggles">
+          <label><input type="checkbox" id="nb-enabled"> NB</label>
+        </div>
+        <label class="audio-settings-range">Sensitivity
+          <input type="range" id="nb-sensitivity" min="1" max="100" value="50" disabled>
+          <output id="nb-sensitivity-value" for="nb-sensitivity">50</output>
+        </label>
+        <p id="nb-status" class="squelch-status">Off</p>
+      </div>
     </aside>
     </div>
 
@@ -567,7 +571,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
-            <li>v2.92.13: Added an experimental browser-side Noise Blanker with Compare L/R and separate SQ and NB buttons</li>
+            <li>v2.92.13: Added experimental browser-side FM Squelch and Noise Blanker, with separate SQ and NB panels</li>
             <li>v2.92.12: Renamed the experimental control to Voice Squelch and added AM and SAM support</li>
             <li>v2.92.11: Matched the Squelch panel to the receiver theme, moved it over the meter, and documented experimental SSB squelch</li>
             <li>v2.92.10: Added optional SSB voice squelch on the right channel. Left stays open.</li>
