@@ -163,12 +163,32 @@ test('preserves sub-100-kHz object memories while migrating legacy kHz strings',
 test('discards suspended audio instead of accumulating delayed playback', () => {
   const context = { Float32Array, PCMPlayer: function () {} };
   vm.createContext(context);
+  vm.runInContext(section(pcm, 'PCMPlayer.prototype.clearPending = function()', 'PCMPlayer.prototype.stopActiveSources'), context);
   vm.runInContext(section(pcm, 'PCMPlayer.prototype.flush = function()', '/* duplicate/old destroy'), context);
-  const player = {
+  const player = Object.assign(new context.PCMPlayer(), {
     audioCtx: { state: 'suspended', currentTime: 3 },
-    samples: new Float32Array([1, 2]), startTime: 100
-  };
-  context.PCMPlayer.prototype.flush.call(player);
-  assert.equal(player.samples.length, 0);
+    pendingChunks: [new Float32Array([1, 2])], pendingSamples: 2, startTime: 100
+  });
+  player.flush();
+  assert.equal(player.pendingChunks.length, 0);
+  assert.equal(player.pendingSamples, 0);
   assert.equal(player.startTime, 3);
+});
+
+test('passes normalized S16 audio and RTP timing to CW even with playback suspended', () => {
+  const received = [];
+  const window = { ka9qCwDecoder: {receiving: () => true, listen: (...args) => received.push(args)} };
+  const context = { window, PCMPlayer: function () {}, ArrayBuffer, Float32Array };
+  vm.createContext(context);
+  vm.runInContext(section(pcm, 'PCMPlayer.prototype.clearPending = function()', 'PCMPlayer.prototype.stopActiveSources'), context);
+  vm.runInContext(section(pcm, 'PCMPlayer.prototype.isTypedArray = function(data)', 'PCMPlayer.prototype.volume'), context);
+  const player = Object.assign(new context.PCMPlayer(), {
+    option: { encoding: '16bitInt', sampleRate: 12000, channels: 1 },
+    typedArray: Int16Array, maxValue: 32768,
+    audioCtx: { state: 'suspended', currentTime: 3 },
+    pendingChunks: [], pendingSamples: 0, startTime: 100
+  });
+  player.feed(new Int16Array([16384, -8192]), 1000, 25);
+  assert.deepEqual(received, [[new Float32Array([.5, -.25]), player, 1000, 25]]);
+  assert.equal(player.pendingSamples, 0);
 });
