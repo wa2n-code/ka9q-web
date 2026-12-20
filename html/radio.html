@@ -9,15 +9,15 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.92.10">
-  <script src="colormap.js?v=2.92.10" defer></script>
-  <script src="spectrum.js?v=2.92.10" defer></script>
-  <script src="lr.js?v=2.92.10" defer></script>
-  <script src="pcm-player.js?v=2.92.10" defer></script>
-  <script src="opus-decoder.min.js?v=2.92.10" defer></script>
-  <script src="radio.js?v=2.92.10" defer></script>
-  <script src="smeter.js?v=2.92.10" defer></script>
-  <script src="receiver-ui.js?v=2.92.10" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.92.11">
+  <script src="colormap.js?v=2.92.11" defer></script>
+  <script src="spectrum.js?v=2.92.11" defer></script>
+  <script src="lr.js?v=2.92.11" defer></script>
+  <script src="pcm-player.js?v=2.92.11" defer></script>
+  <script src="opus-decoder.min.js?v=2.92.11" defer></script>
+  <script src="radio.js?v=2.92.11" defer></script>
+  <script src="smeter.js?v=2.92.11" defer></script>
+  <script src="receiver-ui.js?v=2.92.11" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -263,7 +263,7 @@
                 <option value="24000">24k</option>
                 <option value="48000">48k</option>
               </select>
-              <button type="button" id="sq_button" popovertarget="sq_controls" title="Right-channel SSB squelch settings" style="padding-inline:7px">Squelch</button>
+              <button type="button" id="sq_button" popovertarget="sq_controls" aria-controls="sq_controls" title="Right-channel SSB squelch settings">Squelch</button>
               <label class="pcm-control"><input type="checkbox" id="pcm_checkbox" onchange="onPcmCheckboxChange(this.checked)" /> PCM</label>
             </div>
             <div class="audio-actions">
@@ -275,6 +275,23 @@
         </div>
 
         <section class="panel meter-panel" aria-label="Signal meter">
+          <aside id="sq_controls" class="squelch-popover" popover="auto" aria-labelledby="squelch-title">
+            <div class="squelch-heading">
+              <h2 id="squelch-title">SSB Squelch</h2>
+              <button type="button" id="squelch-close" popovertarget="sq_controls" popovertargetaction="hide">Close</button>
+            </div>
+            <div class="squelch-settings">
+              <label>Mode
+                <select id="squelch-mode">
+                  <option>OFF</option>
+                  <option>HYBRID</option>
+                  <option>VOICE</option>
+                  <option>SNR</option>
+                </select>
+              </label>
+            </div>
+            <p id="squelch-status" class="squelch-status"></p>
+          </aside>
           <svg id="sMeter" class="meter-face" viewBox="0 0 240 122" role="img" aria-labelledby="meter-dial-title" aria-describedby="meter-dial-calibration">
             <title id="meter-dial-title">Analog signal meter</title>
             <desc id="meter-dial-calibration">Calibrated from −130 to −10 dBm.</desc>
@@ -520,6 +537,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.92.11: Matched the Squelch panel to the receiver theme, moved it over the meter, and documented experimental SSB squelch</li>
             <li>v2.92.10: Added optional SSB voice squelch on the right channel. Left stays open.</li>
             <li>v2.92.9: Logged real client IP addresses (X-Real-IP / X-Forwarded-For / peer) on WebSocket session start, end, and handshake failure; documented log and probe monitoring in README</li>
             <li>v2.92.8: Removed parallel side-by-side ka9q-web-ws install files/target and cleaned up README</li>

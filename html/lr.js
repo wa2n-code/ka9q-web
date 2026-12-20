@@ -1,4 +1,4 @@
-// Experimental KA9Q-Web mono SSB monitor. Version 2.92.10
+// Experimental KA9Q-Web mono SSB monitor. Version 2.92.11
 (()=>{
 if(window.ssbLR)return;
 const cfg=window.ssbLR={mode:'OFF',threshold:58,hang:1200,depth:80,delay:150,tone:true,qrn:true};
@@ -88,37 +88,119 @@ cfg.attach=player=>{
   player.lrNode=node;
  } catch(err){info=String(err);player.gainNode.connect(ctx.destination)}
 };
-function mount(){
- const button=document.getElementById('sq_button');
- if(!button)return;
- const host=document.createElement('aside');document.body.append(host);
- host.id='sq_controls';
- host.setAttribute('popover','auto');
- host.style.cssText='position:fixed;inset:auto;margin:0;padding:0;border:0;background:transparent;max-width:96vw';
- function place(){
-  const b=button.getBoundingClientRect();
-  host.style.left=Math.max(4,Math.min(innerWidth-host.offsetWidth-4,b.left))+'px';
-  host.style.top=Math.max(4,Math.min(innerHeight-host.offsetHeight-4,b.top-host.offsetHeight-6))+'px';
+function mount() {
+ const button = document.getElementById('sq_button');
+ const panel = document.getElementById('sq_controls');
+ const meter = panel?.closest('.meter-panel');
+ if (!button || !meter) return;
+
+ const closeButton = document.getElementById('squelch-close');
+ const settings = panel.querySelector('.squelch-settings');
+ const modeSelect = document.getElementById('squelch-mode');
+ const status = document.getElementById('squelch-status');
+ const nativePopover = typeof panel.showPopover === 'function';
+ const isOpen = () => nativePopover ? panel.matches(':popover-open') : !panel.hidden;
+
+ function close() {
+  if (nativePopover) {
+   if (isOpen()) panel.hidePopover();
+  } else {
+   panel.hidden = true;
+   button.setAttribute('aria-expanded', 'false');
+  }
  }
- host.addEventListener('toggle',place);
- window.addEventListener('resize',place);
- if(!('showPopover' in host)){
-  host.hidden=true;host.style.zIndex=2147483647;
-  button.onclick=()=>{host.hidden=!host.hidden;place()};
+
+ function place() {
+  const rect = meter.getBoundingClientRect();
+  if (!rect.width || !rect.height) {
+   close();
+   return;
+  }
+  const width = Math.min(rect.width, document.documentElement.clientWidth);
+  const height = Math.min(rect.height, window.innerHeight);
+  Object.assign(panel.style, {
+   left: Math.max(0, Math.min(rect.left, document.documentElement.clientWidth - width)) + 'px',
+   top: Math.max(0, Math.min(rect.top, window.innerHeight - height)) + 'px',
+   width: width + 'px',
+   height: height + 'px'
+  });
  }
- const root=host.attachShadow({mode:'open'});
- root.innerHTML=`<style>details{font:14px system-ui;background:#102433;color:white;padding:10px;border:1px solid #589695;border-radius:8px;max-height:75vh;overflow:auto}summary{cursor:pointer;color:#90ebda;font-weight:bold}label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px}input{width:110px;accent-color:#4cceb9}output{min-width:60px;text-align:right}p{color:#f8d890;margin:10px 0 0}</style><details open><summary style="list-style:none;cursor:default">SSB · L open / R SQL</summary><label>Mode<select id="mode"><option>OFF</option><option>HYBRID</option><option>VOICE</option><option>SNR</option></select></label></details>`;
- const panel=root.querySelector('details');
- root.querySelector('summary').onclick=e=>e.preventDefault();
- root.querySelector('select').value=cfg.mode;
- root.querySelector('select').onchange=e=>cfg.mode=e.target.value;
- for(const [key,name,max,step,unit] of [['threshold','Threshold',100,1,''],['hang','Hang',3000,50,' ms'],['depth','Mute',80,1,' dB'],['delay','Look-ahead',250,10,' ms'],['tone','Reject tone'],['qrn','Reject impulse']]){
-  let row=document.createElement('label');row.textContent=name;panel.append(row);
-  let input=document.createElement('input'),out=document.createElement('output');row.append(input,out);
-  if(max){Object.assign(input,{type:'range',min:0,max,step,value:cfg[key]});input.oninput=()=>{cfg[key]=+input.value;out.textContent=input.value+unit};input.oninput()}
-  else{input.type='checkbox';input.checked=true;input.onchange=()=>cfg[key]=input.checked}
+
+ function updatePosition() {
+  if (isOpen()) place();
  }
- let status=document.createElement('p');panel.append(status);setInterval(()=>status.textContent=info,200)
+
+ if (nativePopover) {
+  panel.addEventListener('beforetoggle', event => {
+   if (event.newState === 'open') place();
+  });
+ } else {
+  close();
+  button.addEventListener('click', () => {
+   if (isOpen()) {
+    close();
+   } else {
+    panel.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    place();
+    modeSelect.focus({ preventScroll: true });
+   }
+  });
+  closeButton.addEventListener('click', () => {
+   close();
+   button.focus({ preventScroll: true });
+  });
+  document.addEventListener('keydown', event => {
+   if (event.key === 'Escape' && isOpen()) {
+    close();
+    button.focus({ preventScroll: true });
+   }
+  });
+ }
+ window.addEventListener('resize', updatePosition);
+ window.addEventListener('scroll', updatePosition);
+ if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(updatePosition).observe(meter);
+ }
+
+ modeSelect.value = cfg.mode;
+ modeSelect.addEventListener('change', () => { cfg.mode = modeSelect.value; });
+ const controls = [
+  ['threshold', 'Threshold', 100, 1, ''],
+  ['hang', 'Hang', 3000, 50, ' ms'],
+  ['depth', 'Mute', 80, 1, ' dB'],
+  ['delay', 'Look-ahead', 250, 10, ' ms'],
+  ['tone', 'Reject tone'],
+  ['qrn', 'Reject impulse']
+ ];
+ for (const [key, name, max, step, unit] of controls) {
+  const label = document.createElement('label');
+  label.textContent = name;
+  const input = document.createElement('input');
+  label.append(input);
+  if (max === undefined) {
+   input.type = 'checkbox';
+   input.checked = cfg[key];
+   input.addEventListener('change', () => { cfg[key] = input.checked; });
+  } else {
+   label.className = 'squelch-range';
+   Object.assign(input, { type: 'range', min: 0, max, step, value: cfg[key] });
+   const output = document.createElement('output');
+   label.append(output);
+   function updateValue() {
+    cfg[key] = input.valueAsNumber;
+    output.value = input.value + unit;
+   }
+   input.addEventListener('input', updateValue);
+   updateValue();
+  }
+  settings.append(label);
+ }
+
+ status.textContent = info;
+ setInterval(() => {
+  if (isOpen() && status.textContent !== info) status.textContent = info;
+ }, 200);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();
 })();

@@ -394,6 +394,32 @@ input[type="checkbox"] { margin: 0; }
 .pcm-control { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
 
 .meter-panel { justify-content: space-evenly; gap: 8px; text-align: center; }
+#sq_button { padding-inline: 7px; }
+.squelch-popover {
+  position: fixed;
+  z-index: 2;
+  inset: auto;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--panel-background);
+  color: var(--text-color);
+  text-align: left;
+  font-size: .8125rem;
+}
+.squelch-popover[hidden] { display: none; }
+.squelch-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-block-end: 6px; }
+.squelch-heading h2 { margin: 0; font-size: .9rem; }
+.squelch-heading button, .squelch-settings select { min-height: 24px; }
+.squelch-settings { display: grid; gap: 4px; }
+.squelch-settings label { display: grid; grid-template-columns: minmax(5rem, auto) minmax(0, 1fr); align-items: center; gap: 5px; }
+.squelch-settings .squelch-range { grid-template-columns: 5rem minmax(0, 1fr) 3.25rem; }
+.squelch-settings output { text-align: right; font-variant-numeric: tabular-nums; }
+.squelch-settings input[type="checkbox"] { justify-self: end; }
+.squelch-status { margin: 6px 0 0; color: var(--muted-text); }
 .meter-face { display: block; width: 100%; height: clamp(91px, 8vw, 148px); }
 .meter-face[hidden], .meter-face [hidden] { display: none; }
 .meter-arc, .meter-marks { fill: none; stroke: var(--meter-ink); stroke-width: 2; }
