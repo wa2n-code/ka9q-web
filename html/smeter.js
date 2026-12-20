@@ -414,5 +414,16 @@ function updateAnalogSMeter(signalLevel, maxHold, noiseDbm) {
     refreshAnalogNeedle();
 }
 
-meterSelect.addEventListener('change', updateSignalMeterScale);
+const meterTypeStorageKey = 'ka9q-web.signalPowerMeter';
+try {
+    const savedType = localStorage.getItem(meterTypeStorageKey);
+    if (Array.from(meterSelect.options).some(option => option.value === savedType)) {
+        meterSelect.value = savedType;
+    }
+} catch {}
+
+meterSelect.addEventListener('change', () => {
+    updateSignalMeterScale();
+    try { localStorage.setItem(meterTypeStorageKey, meterSelect.value); } catch {}
+});
 updateSignalMeterScale();

@@ -24,7 +24,6 @@
   --meter-mark: #676767;
   --meter-high: #c9252e;
   --tuning-green: #008523;
-  --digit-divider: rgb(0 70 32 / .37);
   --digit-hover: rgb(0 133 35 / .16);
   --audio-violet: darkviolet;
   --record-red: #b71d25;
@@ -56,7 +55,6 @@
   --meter-mark: #8a9db3;
   --meter-high: #ff737e;
   --tuning-green: #82eaaa;
-  --digit-divider: rgb(130 234 170 / .45);
   --digit-hover: rgb(130 234 170 / .2);
   --audio-violet: #dfaaff;
   --record-red: #ff9299;
@@ -290,14 +288,6 @@ input[type="checkbox"] { margin: 0; }
 }
 .frequency-guides { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .frequency-digit { position: absolute; inset-block: 17%; }
-.frequency-digit.has-divider::after {
-  content: "";
-  position: absolute;
-  inset-block: 15%;
-  inset-inline-end: -.5px;
-  width: 1px;
-  background: var(--digit-divider);
-}
 .frequency-digit.is-hovered { border-radius: 3px; background: var(--digit-hover); }
 .tuning-buttons { display: flex; }
 .zoom-buttons {

@@ -149,7 +149,6 @@
         const place = index < decimal ? decimal - index - 1 : decimal - index;
         const guide = document.createElement('span');
         guide.className = 'frequency-digit';
-        guide.classList.toggle('has-divider', index + 1 < text.length && text[index + 1] !== '.');
         guide.style.insetInlineStart = `${left}px`;
         guide.style.inlineSize = `${right - left}px`;
         frequencyDigits.push({ left, right, incrementHz: 10 ** (place + 3), guide });
