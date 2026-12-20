@@ -1539,6 +1539,7 @@ function sendFilter2(idx) {
               let statusFreqHz = null;
               let statusShiftHz = null;
               let statusHasFilterEdges = false;
+              let statusLow = NaN, statusHigh = NaN, statusPowerDbm = NaN, statusNoiseDensity = NaN;
               while(i + 2 <= data.byteLength) {
                 var v = view.getUint8(i++);
                 var l = view.getUint8(i++);
@@ -1589,7 +1590,7 @@ function sendFilter2(idx) {
                         const dvLow = new DataView(dataBuffer);
                         // Server sends float32 in network (big-endian) order — read explicitly
                         const val = dvLow.getFloat32(0, false);
-                        if (Number.isFinite(val)) filter_low = val;
+                        if (Number.isFinite(val)) filter_low = statusLow = val;
                         else throw new Error('Float32 result not finite');
                       } else {
                         throw new Error('LOW_EDGE payload too short');
@@ -1615,7 +1616,7 @@ function sendFilter2(idx) {
                       if (dataBuffer && dataBuffer.byteLength >= 4) {
                         const dvHigh = new DataView(dataBuffer);
                         const val = dvHigh.getFloat32(0, false);
-                        if (Number.isFinite(val)) filter_high = val;
+                        if (Number.isFinite(val)) filter_high = statusHigh = val;
                         else throw new Error('Float32 result not finite');
                       } else {
                         throw new Error('HIGH_EDGE payload too short');
@@ -1633,8 +1634,7 @@ function sendFilter2(idx) {
                     i=i+l;
                     break;
                   case 46: // BASEBAND_POWER
-                    power=view.getFloat32(i);
-                    power = 10.0 * Math.log10(power);
+                    if (l >= 4) power = statusPowerDbm = 10 * Math.log10(view.getFloat32(i, false));
                     i=i+l;
                     break;
                   case 10: // INPUT_SAMPRATE (variable-length big-endian uint)
@@ -1660,7 +1660,7 @@ function sendFilter2(idx) {
                     i += l;
                     break;
                   case 47: // NOISE_DENSITY (float, 0 or 4 bytes)
-                    if (l >= 4) noise_density_audio = view.getFloat32(i, false);
+                    if (l >= 4) noise_density_audio = statusNoiseDensity = view.getFloat32(i, false);
                     i += l;
                     break;
                   case 104: // AD_OVER (variable-length big-endian uint64)
@@ -1761,6 +1761,15 @@ function sendFilter2(idx) {
                 if (freqChanged) {
                   applyFrequencyFromServer(statusFreqHz);
                 }
+              }
+              // Feed FM squelch from one complete receiver status, independent of spectrum updates.
+              const statusBandwidth = Math.abs(statusHigh - statusLow);
+              if (statusPreset === 'fm' && statusFreqHz !== null && statusBandwidth > 0 &&
+                  typeof passbandSnr === 'function') {
+                const noiseDbm = statusNoiseDensity + 10 * Math.log10(statusBandwidth);
+                window.ssbLR?.updateFmSignal?.(passbandSnr(statusPowerDbm, noiseDbm), statusFreqHz);
+              } else if (statusPreset !== null && statusPreset !== 'fm') {
+                window.ssbLR?.updateFmSignal?.();
               }
               // Update status display from status packet (runs even when spectrum is paused)
               try { update_stats(); } catch (e) {}
@@ -2118,6 +2127,7 @@ function sendFilter2(idx) {
                   };
                   ws.onclose = function(evt) {
                     isAttemptingConnect = false;
+                    window.ssbLR?.updateFmSignal?.();
                     try { on_ws_close(evt); } catch (e) { console.warn('on_ws_close threw', e); }
                     // Detect repeated rapid failures (server rejecting connections)
                     try {

@@ -1,12 +1,50 @@
-// Experimental KA9Q-Web voice squelch and audio noise blanker.
+// Experimental KA9Q-Web squelch and audio noise blanker.
 (()=>{
 if(window.ssbLR)return;
 const cfg=window.ssbLR={mode:'OFF',threshold:58,hang:1200,depth:80,delay:150,tone:true,qrn:true,
- nbEnabled:false,nbCompare:false,nbSensitivity:50};
+ nbEnabled:false,nbCompare:false,nbSensitivity:50,fmEnabled:false,fmMonitor:false,fmThreshold:8};
 let info='Waiting for Web Audio';
 let repairedImpulses=0;
 const receiverMode=()=>document.getElementById('mode')?.value.toLowerCase()||'';
 const supportsVoiceProcessing=mode=>/^(?:am|sam|w?[ul]sb)$/.test(mode);
+const fmSignal={snr:NaN,frequency:null,receivedAt:-Infinity};
+const fmHangMs=180, fmHysteresisDb=2, fmSignalTimeoutMs=3500;
+let fmOpen=false, fmBelowSince=null;
+
+function resetFmGate() {
+ fmOpen=false;
+ fmBelowSince=null;
+}
+
+function fmSignalIsFresh(now) {
+ return !Number.isNaN(fmSignal.snr)&&now-fmSignal.receivedAt<=fmSignalTimeoutMs;
+}
+
+function fmSquelchState(now=performance.now()) {
+ if(!cfg.fmEnabled) {
+  resetFmGate();
+  return 'Off';
+ }
+ if(!fmSignalIsFresh(now)) {
+  resetFmGate();
+  return cfg.fmMonitor?'Monitor':'Waiting for SNR';
+ }
+ if(fmSignal.snr>=cfg.fmThreshold)fmOpen=true;
+ if(!fmOpen||fmSignal.snr>=cfg.fmThreshold-fmHysteresisDb) {
+  fmBelowSince=null;
+ } else {
+  fmBelowSince??=now;
+  if(now-fmBelowSince>=fmHangMs)fmOpen=false;
+ }
+ return cfg.fmMonitor?'Monitor':fmOpen?'Open':'Muted';
+}
+
+cfg.updateFmSignal=(snr=NaN,frequency=null)=>{
+ const now=performance.now();
+ if(frequency!==fmSignal.frequency||!fmSignalIsFresh(now))resetFmGate();
+ Object.assign(fmSignal,{snr,frequency,receivedAt:now});
+ fmSquelchState(now);
+};
 
 function noiseBlanker(rate) {
  // Allow enough look-ahead to decide whether the event is short and to find a clean endpoint.
@@ -86,6 +124,8 @@ function processor(ctx){
  const history=[],env=[],base=new Float64Array(6);
  const nb=noiseBlanker(rate);
  let nbActive=false;
+ let fmGain=1;
+ const fmFadeStep=1/(rate*.008);
  function detect(){
   const power=[],b=[0,0,0,0,0,0],x=new Float32Array(N);
   let peak=0,rms=0;
@@ -146,6 +186,19 @@ function processor(ctx){
    pos=ptr=tick=vote=hold=frames=0;open=false;lastMode=mode;lastReceiver=receiver;g=1;
   }
   if(mode==='OFF')info=compare?'Bypassed during NB comparison':'Voice Squelch off';
+  if(receiver==='fm') {
+   const muted=fmSquelchState()==='Muted';
+   if(muted||fmGain<1) {
+    for(let i=0;i<l.length;i++) {
+     fmGain=muted?Math.max(0,fmGain-fmFadeStep):Math.min(1,fmGain+fmFadeStep);
+     L[i]=l[i]*fmGain;
+     R[i]=r[i]*fmGain;
+    }
+    return;
+   }
+  } else {
+   fmGain=1;
+  }
   if(mode==='OFF'&&!blanking){
    L.set(l);R.set(r);
    return;
@@ -200,7 +253,13 @@ function mount() {
  const modeSelect = document.getElementById('squelch-mode');
  const status = document.getElementById('squelch-status');
  const heading = panel.querySelector('.squelch-heading');
- const voiceSection = document.getElementById('voice-squelch-heading');
+ const voiceSection = document.getElementById('voice-squelch-section');
+ const fmSection = document.getElementById('fm-squelch-section');
+ const fmEnabled = document.getElementById('fm-squelch-enabled');
+ const fmMonitor = document.getElementById('fm-squelch-monitor');
+ const fmThreshold = document.getElementById('fm-squelch-threshold');
+ const fmThresholdValue = document.getElementById('fm-squelch-value');
+ const fmStatus = document.getElementById('fm-squelch-status');
  const nbSection = document.getElementById('nb-settings');
  const nbEnabled = document.getElementById('nb-enabled');
  const nbCompare = document.getElementById('nb-compare');
@@ -212,10 +271,11 @@ function mount() {
  let invoker = button;
 
  function showSection() {
+  const fm = updateFmControls();
   const showNb = invoker === nbButton;
-  const section = showNb ? nbSection : voiceSection;
+  const section = showNb ? nbSection : fm ? fmSection : voiceSection;
   panel.scrollTop += section.getBoundingClientRect().top - heading.getBoundingClientRect().bottom - 4;
-  (showNb ? nbEnabled : modeSelect).focus({ preventScroll: true });
+  (showNb ? nbEnabled : fm ? fmEnabled : modeSelect).focus({ preventScroll: true });
  }
 
  function close() {
@@ -299,6 +359,40 @@ function mount() {
  modeSelect.value = cfg.mode;
  modeSelect.addEventListener('change', () => { cfg.mode = modeSelect.value; });
 
+ function updateFmControls() {
+  const fm = receiverMode() === 'fm';
+  fmSection.hidden = !fm;
+  voiceSection.hidden = fm;
+  if (!fm) {
+   cfg.fmMonitor = fmMonitor.checked = false;
+   return false;
+  }
+  const now = performance.now();
+  const state = fmSquelchState(now);
+  const snr = fmSignal.snr === -Infinity ? '≤ 0 dB' : `${fmSignal.snr.toFixed(1)} dB`;
+  const summary = fmSignalIsFresh(now) ? `${state} · SNR ${snr}` : state;
+  if (fmStatus.textContent !== summary) fmStatus.textContent = summary;
+  return true;
+ }
+
+ function setFmControls() {
+  cfg.fmEnabled = fmEnabled.checked;
+  if (!cfg.fmEnabled) fmMonitor.checked = false;
+  cfg.fmMonitor = fmMonitor.checked;
+  cfg.fmThreshold = fmThreshold.valueAsNumber;
+  fmThreshold.disabled = fmMonitor.disabled = !cfg.fmEnabled;
+  fmThresholdValue.value = `${cfg.fmThreshold} dB`;
+  updateFmControls();
+ }
+
+ fmEnabled.checked = cfg.fmEnabled;
+ fmMonitor.checked = cfg.fmMonitor;
+ fmThreshold.value = cfg.fmThreshold;
+ fmEnabled.addEventListener('change', setFmControls);
+ fmMonitor.addEventListener('change', setFmControls);
+ fmThreshold.addEventListener('input', setFmControls);
+ setFmControls();
+
  function updateNbStatus() {
   const supported = supportsVoiceProcessing(receiverMode());
   nbButton.classList.toggle('nb-active', cfg.nbEnabled && supported);
@@ -359,6 +453,7 @@ function mount() {
 
  status.textContent = info;
  setInterval(() => {
+  updateFmControls();
   updateNbStatus();
   if (isOpen() && status.textContent !== info) status.textContent = info;
  }, 200);
