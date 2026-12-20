@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="style.css?v=2.92.13-fm">
   <script src="colormap.js?v=2.92.13" defer></script>
   <script src="spectrum.js?v=2.92.13" defer></script>
-  <script src="lr.js?v=2.92.13-sq-nb" defer></script>
+  <script src="lr.js?v=2.92.13-sq-nb-settings" defer></script>
   <script src="pcm-player.js?v=2.92.13" defer></script>
   <script src="opus-decoder.min.js?v=2.92.13" defer></script>
   <script src="radio.js?v=2.92.13-fm" defer></script>
@@ -363,7 +363,7 @@
         <legend>FM Squelch (experimental)</legend>
         <div class="audio-settings-toggles">
           <label><input type="checkbox" id="fm-squelch-enabled"> Enable</label>
-          <label><input type="checkbox" id="fm-squelch-monitor" title="Bypass the browser squelch" disabled> Monitor</label>
+          <label><input type="checkbox" id="fm-squelch-monitor" title="Bypass the browser squelch" autocomplete="off" disabled> Monitor</label>
         </div>
         <label class="audio-settings-range fm-squelch-range">Threshold
           <input type="range" id="fm-squelch-threshold" aria-label="Threshold in dB SNR" min="0" max="30" value="8" disabled>

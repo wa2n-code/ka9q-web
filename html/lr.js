@@ -1,8 +1,40 @@
 // Experimental KA9Q-Web squelch and audio noise blanker.
 (()=>{
 if(window.ssbLR)return;
-const cfg=window.ssbLR={mode:'OFF',threshold:58,hang:1200,depth:80,delay:150,tone:true,qrn:true,
- nbEnabled:false,nbSensitivity:50,fmEnabled:false,fmMonitor:false,fmThreshold:8};
+const preferenceKey='ka9q-web.audioProcessing';
+const defaults={mode:'OFF',threshold:58,hang:1200,depth:80,delay:150,tone:true,qrn:true,
+ nbEnabled:false,nbSensitivity:50,fmEnabled:false,fmThreshold:8};
+const rangeLimits={threshold:[0,100,1],hang:[0,3000,50],depth:[0,80,1],delay:[0,250,10],
+ nbSensitivity:[1,100,1],fmThreshold:[0,30,1]};
+// Monitor is a temporary bypass and stays outside the saved preferences.
+const cfg=window.ssbLR={...defaults,fmMonitor:false};
+
+function loadPreferences() {
+ try {
+  const saved=JSON.parse(window.localStorage.getItem(preferenceKey));
+  for (const [key, fallback] of Object.entries(defaults)) {
+   const value=saved?.[key];
+   if (typeof value!==typeof fallback) continue;
+   if (key==='mode'&&!['OFF','HYBRID','VOICE','SNR'].includes(value)) continue;
+   if (rangeLimits[key]) {
+    const [min,max,step]=rangeLimits[key];
+    if (!(value>=min&&value<=max&&(value-min)%step===0)) continue;
+   }
+   cfg[key]=value;
+  }
+ } catch {}
+}
+
+function savePreferences() {
+ try {
+  const saved={};
+  for (const key of Object.keys(defaults)) saved[key]=cfg[key];
+  window.localStorage.setItem(preferenceKey,JSON.stringify(saved));
+ } catch {}
+}
+
+loadPreferences();
+
 let info='Waiting for Web Audio';
 let repairedImpulses=0;
 const receiverMode=()=>document.getElementById('mode')?.value.toLowerCase()||'';
@@ -347,8 +379,15 @@ function mount() {
   { panel: nbPanel, button: nbButton, focus: () => nbEnabled.focus({ preventScroll: true }) }
  ]);
 
+ function saveOnChange(control, event, update) {
+  control.addEventListener(event, () => {
+   update();
+   savePreferences();
+  });
+ }
+
  modeSelect.value = cfg.mode;
- modeSelect.addEventListener('change', () => { cfg.mode = modeSelect.value; });
+ saveOnChange(modeSelect, 'change', () => { cfg.mode = modeSelect.value; });
 
  function updateFmControls() {
   const fm = receiverMode() === 'fm';
@@ -379,9 +418,9 @@ function mount() {
  fmEnabled.checked = cfg.fmEnabled;
  fmMonitor.checked = cfg.fmMonitor;
  fmThreshold.value = cfg.fmThreshold;
- fmEnabled.addEventListener('change', setFmControls);
+ saveOnChange(fmEnabled, 'change', setFmControls);
  fmMonitor.addEventListener('change', setFmControls);
- fmThreshold.addEventListener('input', setFmControls);
+ saveOnChange(fmThreshold, 'input', setFmControls);
  setFmControls();
 
  function updateNbStatus() {
@@ -402,37 +441,38 @@ function mount() {
 
  nbEnabled.checked = cfg.nbEnabled;
  nbSensitivity.value = cfg.nbSensitivity;
- nbEnabled.addEventListener('change', updateNbControls);
- nbSensitivity.addEventListener('input', updateNbControls);
+ saveOnChange(nbEnabled, 'change', updateNbControls);
+ saveOnChange(nbSensitivity, 'input', updateNbControls);
  updateNbControls();
 
  const controls = [
-  ['threshold', 'Threshold', 100, 1, ''],
-  ['hang', 'Hang', 3000, 50, ' ms'],
-  ['depth', 'Mute', 80, 1, ' dB'],
-  ['delay', 'Look-ahead', 250, 10, ' ms'],
+  ['threshold', 'Threshold', ''],
+  ['hang', 'Hang', ' ms'],
+  ['depth', 'Mute', ' dB'],
+  ['delay', 'Look-ahead', ' ms'],
   ['tone', 'Reject tone'],
   ['qrn', 'Reject impulse']
  ];
- for (const [key, name, max, step, unit] of controls) {
+ for (const [key, name, unit] of controls) {
   const label = document.createElement('label');
   label.textContent = name;
   const input = document.createElement('input');
   label.append(input);
-  if (max === undefined) {
+  if (!rangeLimits[key]) {
    input.type = 'checkbox';
    input.checked = cfg[key];
-   input.addEventListener('change', () => { cfg[key] = input.checked; });
+   saveOnChange(input, 'change', () => { cfg[key] = input.checked; });
   } else {
+   const [min, max, step] = rangeLimits[key];
    label.className = 'squelch-range';
-   Object.assign(input, { type: 'range', min: 0, max, step, value: cfg[key] });
+   Object.assign(input, { type: 'range', min, max, step, value: cfg[key] });
    const output = document.createElement('output');
    label.append(output);
    function updateValue() {
     cfg[key] = input.valueAsNumber;
     output.value = input.value + unit;
    }
-   input.addEventListener('input', updateValue);
+   saveOnChange(input, 'input', updateValue);
    updateValue();
   }
   settings.append(label);
