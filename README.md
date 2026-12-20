@@ -53,7 +53,7 @@ What `make` and `sudo make install` do:
 - `make` compiles `ka9q-web` (linking only `-lbsd -lm -pthread`) and generates `html/version.json` with the current version and git commit count.
 - `sudo make install` installs:
   - Binary: `/usr/local/sbin/ka9q-web`
-  - Static web assets: `/usr/local/share/ka9q-web/html/` (including `radio.html`, `radio.js`, `receiver-ui.js`, `style.css`, and `version.json`)
+  - Static web assets: `/usr/local/share/ka9q-web/html/` (including `radio.html`, `radio.js`, `receiver-ui.js`, `cw-decoder.js`, `style.css`, and `version.json`)
 
 Optional: if you need the sample RX888 `radiod` configuration installed into `/etc/radio/`:
 ```bash
@@ -248,6 +248,17 @@ Blocked clients receive `403 Forbidden` directly from `nginx` before any static 
 - **From another computer on your LAN:** `http://<hostname>.local:8081/` or `http://<host-ip>:8081/`
 
 The current version and build index appear in Detailed Parametrics and Help / About. If upgrading from an earlier version and your browser still shows cached styles, press `Ctrl+F5` (or `Ctrl+Shift+R`) once.
+
+### Live CW decoding (v2.92.17)
+
+Select **CWU** or **CWL**, start audio, and click **CW Decode** in the Audio panel. The decoder opens over Channel Memory and displays live Morse text, the detected tone, and an estimated sending speed in WPM. **Close** restores Channel Memory and keeps the transcript available for the current browser session.
+
+- **Pitch** sets the desired decode tone in Hz. Leave the field blank to follow the receiver's configured CW pitch.
+- **Auto Pitch** locks onto a nearby carrier within about 120 Hz of the target pitch and follows it through brief keying gaps. Turn it off to decode at the selected pitch.
+- The center-zero **tuning meter** shows the detected carrier's audio-frequency offset from the target pitch.
+- **Save Text** downloads the current transcript as a dated `.txt` file. **Copy** copies the text, and **Clear** starts a fresh transcript.
+
+The decoder processes one carrier at a time from the browser's received PCM or Opus audio. Pitch controls affect local decoding. Receiver tuning stays under Main Tuning.
 
 ### Experimental squelch and noise blanker
 
