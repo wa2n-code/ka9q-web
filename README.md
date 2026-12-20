@@ -251,7 +251,7 @@ The current version and build index appear in Detailed Parametrics and Help / Ab
 
 ### Experimental squelch and noise blanker
 
-**SQ** opens Voice Squelch in AM, SAM, USB, and LSB, and FM Squelch in FM mode. **NB** opens a separate panel for the Noise Blanker. Both features start off and process the left and right playback channels together, preserving the L/R pan setting.
+**SQ** opens Voice Squelch in AM, SAM, USB, and LSB, and FM Squelch in FM mode. **NB** opens a separate panel for the Noise Blanker. Both features are off by default and process the left and right playback channels together, preserving the L/R pan setting. The browser remembers your settings after a reload. **FM Monitor** starts off each time.
 
 Each listener controls these features in their own browser, so one listener's settings do not affect other `radiod` connections. See [SQ and NB operation](SQ_NB.md) for the controls, signal flow, and the trade-offs of browser-side processing.
 

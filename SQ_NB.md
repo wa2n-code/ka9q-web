@@ -1,6 +1,6 @@
 # Squelch and Noise Blanker
 
-**SQ** and **NB** open separate panels from the Audio panel. Both features start off. When enabled, they process both playback channels and preserve the balance set by **L/R Pan**. Closing a panel leaves its current settings in effect.
+**SQ** and **NB** open separate panels from the Audio panel. Both features are off by default. When enabled, they process both playback channels and preserve the balance set by **L/R Pan**. The browser remembers the enabled states and control settings after a reload. **FM Monitor** starts off each time.
 
 | Control | Modes | What it does |
 | --- | --- | --- |
