@@ -9,15 +9,15 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.92.15">
-  <script src="colormap.js?v=2.92.15" defer></script>
-  <script src="spectrum.js?v=2.92.15" defer></script>
-  <script src="lr.js?v=2.92.15" defer></script>
-  <script src="pcm-player.js?v=2.92.15" defer></script>
-  <script src="opus-decoder.min.js?v=2.92.15" defer></script>
-  <script src="radio.js?v=2.92.15" defer></script>
-  <script src="smeter.js?v=2.92.15" defer></script>
-  <script src="receiver-ui.js?v=2.92.15" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.92.16">
+  <script src="colormap.js?v=2.92.16" defer></script>
+  <script src="spectrum.js?v=2.92.16" defer></script>
+  <script src="lr.js?v=2.92.16" defer></script>
+  <script src="pcm-player.js?v=2.92.16" defer></script>
+  <script src="opus-decoder.min.js?v=2.92.16" defer></script>
+  <script src="radio.js?v=2.92.16" defer></script>
+  <script src="smeter.js?v=2.92.16" defer></script>
+  <script src="receiver-ui.js?v=2.92.16" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -264,8 +264,8 @@
                 <option value="48000">48k</option>
               </select>
               <div class="audio-processing-buttons">
-                <button type="button" id="sq_button" popovertarget="sq_controls" aria-controls="sq_controls" aria-label="Squelch settings" title="Squelch settings">SQ</button>
-                <button type="button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-label="Noise Blanker settings" title="Noise Blanker settings">NB</button>
+                <button type="button" id="sq_button" popovertarget="sq_controls" aria-controls="sq_controls" aria-expanded="false" aria-label="Squelch settings" title="Squelch settings">SQ</button>
+                <button type="button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-expanded="false" aria-label="Noise Blanker settings" title="Noise Blanker settings">NB</button>
               </div>
               <label class="pcm-control"><input type="checkbox" id="pcm_checkbox" onchange="onPcmCheckboxChange(this.checked)" /> PCM</label>
             </div>
@@ -374,7 +374,7 @@
       <section id="voice-squelch-section" aria-labelledby="voice-squelch-heading">
         <h3 class="squelch-section-title" id="voice-squelch-heading">Voice Squelch</h3>
         <div class="squelch-settings">
-          <label>Mode
+          <label class="squelch-mode-row">Mode
             <select id="squelch-mode">
               <option>OFF</option>
               <option>HYBRID</option>
@@ -571,6 +571,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.92.16: Made the Squelch mode selector fit phones and tablets, added a purple NB button, and made SQ change from amber to green when the audio gate opens</li>
             <li>v2.92.15: Remembered the selected meter scale across reloads and removed the lines between tuning digits</li>
             <li>v2.92.14: Saved SQ and NB settings across reloads. FM Monitor starts off.</li>
             <li>v2.92.13: Added experimental browser-side FM Squelch and Noise Blanker, with separate SQ and NB panels</li>

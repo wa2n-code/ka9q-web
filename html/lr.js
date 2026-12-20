@@ -37,6 +37,8 @@ loadPreferences();
 
 let info='Waiting for Web Audio';
 let repairedImpulses=0;
+let voiceGateOpen=false;
+let playbackPlayer=null;
 const receiverMode=()=>document.getElementById('mode')?.value.toLowerCase()||'';
 const supportsVoiceProcessing=mode=>/^(?:am|sam|w?[ul]sb)$/.test(mode);
 const fmSignal={snr:NaN,frequency:null,receivedAt:-Infinity};
@@ -153,7 +155,7 @@ function processor(ctx){
  const win=data.map((_,i)=>.5-.5*Math.cos(2*Math.PI*i/N));
  const coeff=Array.from({length:100},(_,i)=>2*Math.cos(2*Math.PI*(300+25*i)/rate));
  const bands=[600,1000,1500,2000,2500,2800];
- let pos=0,ptr=0,tick=0,frames=0,g=1,hold=0,vote=0,lastMode='',lastReceiver='',open=false;
+ let pos=0,ptr=0,tick=0,frames=0,g=1,hold=0,vote=0,lastMode='',lastReceiver='';
  const history=[],env=[],base=new Float64Array(6);
  const nb=noiseBlanker(rate);
  let nbActive=false;
@@ -178,7 +180,7 @@ function processor(ctx){
   let top=power.indexOf(Math.max(...power)), line=power.slice(Math.max(0,top-2),top+3).reduce((a,v)=>a+v,0)/total;
   const flat=Math.exp(logs/100)*100/total;
   frames++;
-  if(!open&&rms>1e-13){
+  if(!voiceGateOpen&&rms>1e-13){
    history.push(b);if(history.length>500)history.shift();
   }
   if(history.length<100){info='Calibrating · '+history.length+'%';return}
@@ -197,9 +199,9 @@ function processor(ctx){
   let score=100*(cfg.mode==='SNR'?sn:cfg.mode==='VOICE'?voice:.3*sn+.2*shape+.3*mod+.2*occ);
   let ok=rms>1e-13&&!(cfg.tone&&line>.72)&&!(cfg.qrn&&peak>60*rms);
   vote=ok&&score>=cfg.threshold?Math.min(5,vote+1):Math.max(0,vote-2);
-  if(vote>=5||(open&&ok&&score>=cfg.threshold-15)) {open=true;hold=cfg.hang}
-  else if((hold-=10)<=0)open=false;
-  info=(open?'OPEN':'MUTED')+' · '+score.toFixed(0)+'/100 · Δ '+db.toFixed(1)+' dB · '+active+'/6 bands';
+  if(vote>=5||(voiceGateOpen&&ok&&score>=cfg.threshold-15)) {voiceGateOpen=true;hold=cfg.hang}
+  else if((hold-=10)<=0)voiceGateOpen=false;
+  info=(voiceGateOpen?'OPEN':'MUTED')+' · '+score.toFixed(0)+'/100 · Δ '+db.toFixed(1)+' dB · '+active+'/6 bands';
  }
  // ScriptProcessor supports plain HTTP LAN clients. One node per output context.
  const node=ctx.createScriptProcessor(rate<24000?256:1024,2,2);
@@ -216,7 +218,7 @@ function processor(ctx){
   if(lastMode!==mode||lastReceiver!==receiver){
    history.length=env.length=0;
    base.fill(0);data.fill(0);leftRing.fill(0);rightRing.fill(0);
-   pos=ptr=tick=vote=hold=frames=0;open=false;lastMode=mode;lastReceiver=receiver;g=1;
+   pos=ptr=tick=vote=hold=frames=0;voiceGateOpen=false;lastMode=mode;lastReceiver=receiver;g=1;
   }
   if(mode==='OFF')info='Voice Squelch off';
   if(receiver==='fm') {
@@ -253,7 +255,7 @@ function processor(ctx){
    leftRing[ptr]=left;rightRing[ptr]=right;
    const read=(ptr+leftRing.length-lag)%leftRing.length;ptr=(ptr+1)%leftRing.length;
    if(++tick>=hop){tick=0;detect()}
-   g=open?Math.min(1,g+200/rate):Math.max(floor,g-1/(.03*rate));
+   g=voiceGateOpen?Math.min(1,g+200/rate):Math.max(floor,g-1/(.03*rate));
    const gain=Math.max(floor,g);
    L[i]=leftRing[read]*gain;R[i]=rightRing[read]*gain;
   }
@@ -263,11 +265,14 @@ function processor(ctx){
 cfg.attach=player=>{
  const ctx=player.audioCtx;
  repairedImpulses=0;
+ voiceGateOpen=false;
+ playbackPlayer=null;
  try{
   const node=processor(ctx);
   node.connect(ctx.destination);
   player.gainNode.connect(node);
   player.lrNode=node;
+  playbackPlayer=player;
  } catch(err){info=String(err);player.gainNode.connect(ctx.destination)}
 };
 
@@ -306,7 +311,9 @@ function mountAudioPanels(meter, panels) {
     if (event.newState === 'open' && !place(panel)) event.preventDefault();
    });
    panel.addEventListener('toggle', event => {
-    if (event.newState === 'open') focus();
+    const open = event.newState === 'open';
+    button.setAttribute('aria-expanded', String(open));
+    if (open) focus();
    });
    continue;
   }
@@ -359,6 +366,7 @@ function mount() {
  const meter = document.querySelector('.meter-panel');
  if (!sqButton || !nbButton || !sqPanel || !nbPanel || !meter) return;
 
+ const audioButton = document.getElementById('audio_button');
  const settings = sqPanel.querySelector('.squelch-settings');
  const modeSelect = document.getElementById('squelch-mode');
  const status = document.getElementById('squelch-status');
@@ -375,7 +383,7 @@ function mount() {
  const nbStatus = document.getElementById('nb-status');
 
  mountAudioPanels(meter, [
-  { panel: sqPanel, button: sqButton, focus: () => (updateFmControls() ? fmEnabled : modeSelect).focus({ preventScroll: true }) },
+  { panel: sqPanel, button: sqButton, focus: () => (updateSqControls() ? fmEnabled : modeSelect).focus({ preventScroll: true }) },
   { panel: nbPanel, button: nbButton, focus: () => nbEnabled.focus({ preventScroll: true }) }
  ]);
 
@@ -387,20 +395,29 @@ function mount() {
  }
 
  modeSelect.value = cfg.mode;
- saveOnChange(modeSelect, 'change', () => { cfg.mode = modeSelect.value; });
+ saveOnChange(modeSelect, 'change', () => {
+  cfg.mode = modeSelect.value;
+  updateSqControls();
+ });
 
- function updateFmControls() {
-  const fm = receiverMode() === 'fm';
+ function updateSqControls() {
+  const mode = receiverMode();
+  const fm = mode === 'fm';
+  const now = performance.now();
+  const fmState = fm ? fmSquelchState(now) : null;
+  const squelchEnabled = fm ? cfg.fmEnabled && !cfg.fmMonitor : supportsVoiceProcessing(mode) && cfg.mode !== 'OFF';
+  const gateOpen = fm ? fmState === 'Open' : voiceGateOpen;
+  const playing = audioButton?.value === 'STOP' && playbackPlayer?.audioCtx?.state === 'running';
+  sqButton.classList.toggle('is-processing', squelchEnabled);
+  sqButton.classList.toggle('is-unmuted', squelchEnabled && gateOpen && playing);
   fmSection.hidden = !fm;
   voiceSection.hidden = fm;
   if (!fm) {
    cfg.fmMonitor = fmMonitor.checked = false;
    return false;
   }
-  const now = performance.now();
-  const state = fmSquelchState(now);
   const snr = fmSignal.snr === -Infinity ? '≤ 0 dB' : `${fmSignal.snr.toFixed(1)} dB`;
-  const summary = fmSignalIsFresh(now) ? `${state} · SNR ${snr}` : state;
+  const summary = fmSignalIsFresh(now) ? `${fmState} · SNR ${snr}` : fmState;
   if (fmStatus.textContent !== summary) fmStatus.textContent = summary;
   return true;
  }
@@ -412,7 +429,7 @@ function mount() {
   cfg.fmThreshold = fmThreshold.valueAsNumber;
   fmThreshold.disabled = fmMonitor.disabled = !cfg.fmEnabled;
   fmThresholdValue.value = `${cfg.fmThreshold} dB`;
-  updateFmControls();
+  updateSqControls();
  }
 
  fmEnabled.checked = cfg.fmEnabled;
@@ -425,7 +442,7 @@ function mount() {
 
  function updateNbStatus() {
   const supported = supportsVoiceProcessing(receiverMode());
-  nbButton.classList.toggle('nb-active', cfg.nbEnabled && supported);
+  nbButton.classList.toggle('is-processing', cfg.nbEnabled && supported);
   const message = !cfg.nbEnabled ? 'Off' : !supported ? 'Available in AM, SAM, USB and LSB' :
    `${repairedImpulses} repaired`;
   if (nbStatus.textContent !== message) nbStatus.textContent = message;
@@ -480,7 +497,7 @@ function mount() {
 
  status.textContent = info;
  setInterval(() => {
-  updateFmControls();
+  updateSqControls();
   updateNbStatus();
   if (status.textContent !== info) status.textContent = info;
  }, 200);

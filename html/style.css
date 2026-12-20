@@ -391,7 +391,14 @@ input[type="checkbox"] { margin: 0; }
 .meter-panel { justify-content: space-evenly; gap: 8px; text-align: center; }
 .audio-processing-buttons { display: flex; flex: none; gap: 3px; }
 .audio-processing-buttons button { padding-inline: 4px; }
-#nb_button.nb-active { color: var(--control-blue); border-color: currentColor; }
+#sq_button { --processing-color: #dca043; --processing-border: #885c20; }
+#sq_button.is-unmuted { --processing-color: #6caf77; --processing-border: #3e7548; }
+#nb_button { --processing-color: #a987d4; --processing-border: #755297; }
+.audio-processing-buttons button:is(:active, [aria-expanded="true"], .is-processing) {
+  background: var(--processing-color);
+  border-color: var(--processing-border);
+  color: #21182b;
+}
 .squelch-popover {
   position: fixed;
   z-index: 2;
@@ -411,9 +418,25 @@ input[type="checkbox"] { margin: 0; }
 .squelch-popover[hidden] { display: none; }
 .squelch-heading { position: sticky; top: -8px; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-block-end: 6px; padding-block: 2px; background: var(--panel-background); }
 .squelch-heading h2 { margin: 0; font-size: .9rem; }
-.squelch-heading button, .squelch-settings select { min-height: 24px; }
+.squelch-heading button { min-height: 24px; }
 .squelch-settings { display: grid; gap: 4px; }
 .squelch-settings label { display: grid; grid-template-columns: minmax(5rem, auto) minmax(0, 1fr); align-items: center; gap: 5px; }
+.squelch-settings .squelch-mode-row {
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 9px;
+  margin-block-end: 2px;
+  font-size: .75rem;
+}
+#squelch-mode {
+  width: max-content;
+  max-width: 100%;
+  min-height: 22px;
+  padding: 0 17px 0 6px;
+  border-radius: 8px;
+  background-position: right 8px center, right 3px center;
+  font-size: inherit;
+}
+#squelch-mode:focus-visible { outline-offset: -2px; }
 .squelch-settings .squelch-range { grid-template-columns: 5rem minmax(0, 1fr) 3.25rem; }
 .squelch-settings output { text-align: right; font-variant-numeric: tabular-nums; }
 .squelch-settings input[type="checkbox"] { justify-self: end; }
