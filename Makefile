@@ -62,7 +62,7 @@ config_paths.h: Makefile
 %.conf: %.conf.in
 	sed -e 's|@datadir@|$(datadir)|g' $< > $@
 
-install: ka9q-web html/version.json
+install: ka9q-web html/version.json $(SERVICEFILES) nginx-ka9q-web.conf
 	install -d -m 0755 $(DESTDIR)$(sbindir)
 	install -m 0755 ka9q-web $(DESTDIR)$(sbindir)
 	install -d -m 0755 $(DESTDIR)$(pkgdatadir) $(DESTDIR)$(pkgdatadir)/html
@@ -70,17 +70,19 @@ install: ka9q-web html/version.json
 	install -d -m 0755 $(DESTDIR)$(systemdunitdir)
 	install -m 0644 $(SERVICEFILES) $(DESTDIR)$(systemdunitdir)
 	install -d -m 0755 $(DESTDIR)$(sysconfdir)/nginx/sites-available $(DESTDIR)$(sysconfdir)/nginx/sites-enabled
-	install -m 0644 nginx-ka9q-web.conf $(DESTDIR)$(sysconfdir)/nginx/sites-available
-	install -m 0644 nginx-ka9q-web.conf $(DESTDIR)$(sysconfdir)/nginx/sites-enabled
+	install -m 0644 nginx-ka9q-web.conf $(DESTDIR)$(sysconfdir)/nginx/sites-available/nginx-ka9q-web.conf
+	ln -sf ../sites-available/nginx-ka9q-web.conf $(DESTDIR)$(sysconfdir)/nginx/sites-enabled/nginx-ka9q-web.conf
 	if [ -z "$(DESTDIR)" ] && command -v systemctl > /dev/null; then \
 		systemctl daemon-reload; \
-	        nginx -t; \
-	 	systemctl reload nginx; \
+		nginx -t; \
+		if systemctl is-active --quiet nginx.service; then \
+			systemctl reload nginx.service; \
+		fi; \
 	fi
 
 uninstall:
 	rm -f -- "$(DESTDIR)$(sbindir)/ka9q-web"
-	rm -f -- "$(DESTDIR)$(pkgdatadir)/html/*"
+	rm -f -- "$(DESTDIR)$(pkgdatadir)/html"/*
 	@test ! -d "$(DESTDIR)$(pkgdatadir)/html" || rmdir -- "$(DESTDIR)$(pkgdatadir)/html"
 	@test ! -d "$(DESTDIR)$(pkgdatadir)" || rmdir -- "$(DESTDIR)$(pkgdatadir)"
 	if [ -z "$(DESTDIR)" ] && command -v systemctl > /dev/null; then \
@@ -100,4 +102,4 @@ install-config:
 clean:
 	-rm -f ka9q-web *.o *.d html/version.json config_paths.h ka9q-web@.service nginx-ka9q-web.conf
 
-.PHONY: clean all install install-config
+.PHONY: clean all install uninstall install-config

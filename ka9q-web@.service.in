@@ -18,7 +18,8 @@ StandardInput=socket
 StandardOutput=journal
 StandardError=journal
 AmbientCapabilities=CAP_SYS_NICE
-EnvironmentFile=@confdir@/ka9q-web-status.conf
+Environment=STATUS=hf.local
+EnvironmentFile=-@confdir@/ka9q-web-status.conf
 UMask=002
 ExecStart=@sbindir@/ka9q-web -m $STATUS
 TimeoutStopSec=5
