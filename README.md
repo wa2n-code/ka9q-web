@@ -2,6 +2,13 @@
 
 A browser-based SDR front end for [`ka9q-radio`](https://github.com/ka9q/ka9q-radio), originally created by John Melton (G0ORX) and updated for single-session per-client isolation behind `nginx` and `systemd` socket activation.
 
+## What's New in v2.93.7
+
+- Doubled the size of the floating cursor's frequency and level text.
+- Matched the **Notch** button to **Record** in size and font.
+- Made the phone **Pan/Tune** and **Fullscreen** controls shorter.
+- Added space above **Dark Mode** in Advanced Controls and removed the **Enable Analog S Meter** checkbox. The analog meter stays enabled and remembers the selected scale.
+
 ## What's New in v2.93.4
 
 - All three RF-locked notches can operate on either side of the tuned frequency in USB and LSB when the receiver passband includes the target.
