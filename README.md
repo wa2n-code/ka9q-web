@@ -59,10 +59,13 @@ sudo make install
 ```
 
 What `make` and `sudo make install` do:
-- `make` compiles `ka9q-web` (linking only `-lbsd -lm -pthread`) and generates `html/version.json` with the current version and git commit count.
+- `make` compiles `ka9q-web` (linking only `-lbsd -lm -pthread`), generates `html/version.json` with the current version and git commit count, and renders `ka9q-web@.service` and `nginx-ka9q-web.conf` from their `.in` templates.
 - `sudo make install` installs:
   - Binary: `/usr/local/sbin/ka9q-web`
   - Static web assets: `/usr/local/share/ka9q-web/html/` (including `radio.html`, `radio.js`, `receiver-ui.js`, `cw-decoder.js`, `rf-notch.js`, `style.css`, and `version.json`)
+  - `systemd` units: `/etc/systemd/system/ka9q-web.socket` and `/etc/systemd/system/ka9q-web@.service`
+  - `nginx` site config: `/etc/nginx/sites-available/nginx-ka9q-web.conf` and symlink `/etc/nginx/sites-enabled/nginx-ka9q-web.conf`
+  - Runs `systemctl daemon-reload`, verifies `nginx -t`, and reloads `nginx.service` if it is currently running.
 
 Optional: if you need the sample RX888 `radiod` configuration installed into `/etc/radio/`:
 ```bash
@@ -94,15 +97,11 @@ Note the `status = ...` multicast address in your `radiod` config (for example `
 
 ## 4. Configure `systemd` Socket Activation
 
-Install the socket and per-client template service units:
+`sudo make install` installs `/etc/systemd/system/ka9q-web.socket` and `/etc/systemd/system/ka9q-web@.service` automatically. Rather than editing those unit files directly (which would be overwritten on future `sudo make install` or `.deb` upgrades), put your host-specific settings in `/etc/radio/ka9q-web-status.conf` and a `systemd` drop-in.
 
-```bash
-sudo cp ka9q-web.socket ka9q-web@.service /etc/systemd/system/
-```
+### Set your `radiod` multicast status address (`/etc/radio/ka9q-web-status.conf`)
 
-### Review and edit `/etc/systemd/system/ka9q-web@.service`
-
-Open `/etc/systemd/system/ka9q-web@.service` and set the `-m` argument on `ExecStart=` to match your `radiod` status multicast address (e.g. `web.local` or `hf.local`):
+`ka9q-web@.service` defaults to `STATUS=hf.local` and optionally loads `/etc/radio/ka9q-web-status.conf`:
 
 ```ini
 [Service]
@@ -113,15 +112,24 @@ StandardInput=socket
 StandardOutput=journal
 StandardError=journal
 AmbientCapabilities=CAP_SYS_NICE
-ReadWritePaths=/etc/fftw /var/lib/ka9q-radio
+Environment=STATUS=hf.local
+EnvironmentFile=-/etc/radio/ka9q-web-status.conf
 UMask=002
-ExecStart=/usr/local/sbin/ka9q-web -m web.local
+ExecStart=/usr/local/sbin/ka9q-web -m $STATUS
 TimeoutStopSec=5
 ```
 
-### Review `/etc/systemd/system/ka9q-web.socket`
+If your `radiod` instance uses a different multicast status address (e.g. `web.local`) or you want debug flags enabled, create or edit `/etc/radio/ka9q-web-status.conf`:
 
-By default, `ka9q-web.socket` listens on loopback port `8082` and allows up to **5 simultaneous clients**:
+```ini
+STATUS=web.local
+# Optional debug logging:
+# KA9Q_DEBUGTAG=1
+```
+
+### Customize `ka9q-web.socket` (concurrent client limit or internal port)
+
+By default, `/etc/systemd/system/ka9q-web.socket` listens on loopback port `8082` and allows up to **5 simultaneous clients**:
 
 ```ini
 [Socket]
@@ -132,7 +140,12 @@ NoDelay=true
 KeepAlive=true
 ```
 
-Adjust `MaxConnections=` if you want a different concurrent client limit.
+To raise `MaxConnections` (for example to `10`) in a way that persists across upgrades, create a `systemd` drop-in at `/etc/systemd/system/ka9q-web.socket.d/override.conf`:
+
+```ini
+[Socket]
+MaxConnections=10
+```
 
 ### Enable and start the socket
 
@@ -146,14 +159,14 @@ systemctl status ka9q-web.socket
 
 ## 5. Configure `nginx`
 
-Install the provided `nginx` site configuration:
+`sudo make install` installs `/etc/nginx/sites-available/nginx-ka9q-web.conf` and symlinks it into `/etc/nginx/sites-enabled/nginx-ka9q-web.conf` automatically.
 
-```bash
-sudo cp nginx-ka9q-web.conf /etc/nginx/sites-available/ka9q-web
-sudo ln -sf /etc/nginx/sites-available/ka9q-web /etc/nginx/sites-enabled/ka9q-web
-```
+*(On Fedora/RHEL systems that use `/etc/nginx/conf.d/` instead of `sites-available`/`sites-enabled`, copy `nginx-ka9q-web.conf` to `/etc/nginx/conf.d/nginx-ka9q-web.conf`.)*
 
-*(On Fedora/RHEL systems that use `/etc/nginx/conf.d/` instead of `sites-available`/`sites-enabled`, copy `nginx-ka9q-web.conf` to `/etc/nginx/conf.d/ka9q-web.conf`.)*
+> **Upgrading from an earlier manual install?** If you previously created `/etc/nginx/sites-enabled/ka9q-web` by hand, remove the old duplicate so `nginx -t` does not warn about conflicting server blocks on port `8081`:
+> ```bash
+> sudo rm -f /etc/nginx/sites-enabled/ka9q-web /etc/nginx/sites-available/ka9q-web
+> ```
 
 ### Check port 80 conflict (if applicable)
 
@@ -170,14 +183,14 @@ sudo nginx -t
 sudo systemctl enable --now nginx
 ```
 
-If `nginx` was already running (or when upgrading from v2.91 to pick up `Cache-Control: no-cache` for HTML/CSS/JS), reload it cleanly instead:
+If `nginx` was already running, reload it cleanly instead:
 ```bash
 sudo systemctl reload nginx
 ```
 
 ### Changing the Browser Port (Default `8081`)
 
-To serve the web UI on a different port (for example `8083` or `80`), edit the two `listen` lines in `/etc/nginx/sites-available/ka9q-web` (or `/etc/nginx/conf.d/ka9q-web.conf` on Fedora/RHEL):
+To serve the web UI on a different port (for example `8083` or `80`), edit the two `listen` lines in `/etc/nginx/sites-available/nginx-ka9q-web.conf` (or `/etc/nginx/conf.d/nginx-ka9q-web.conf` on Fedora/RHEL):
 
 ```nginx
 server {
@@ -194,25 +207,31 @@ No changes to `ka9q-web`, `ka9q-web.socket`, or `radio.js` are needed — the br
 
 ### Changing the Internal Backend Socket (Port `8082` or Unix Domain Socket)
 
-No code changes or recompilation are needed to move off loopback port `8082` — under `systemd` (`Accept=yes`), `ka9q-web` inherits the accepted client socket on `fd 0` and never binds a port itself. Just keep `/etc/systemd/system/ka9q-web.socket` and `/etc/nginx/sites-available/ka9q-web` matching:
+No code changes or recompilation are needed to move off loopback port `8082` — under `systemd` (`Accept=yes`), `ka9q-web` inherits the accepted client socket on `fd 0` and never binds a port itself. Just keep `ka9q-web.socket` (or its drop-in `/etc/systemd/system/ka9q-web.socket.d/override.conf`) and `/etc/nginx/sites-available/nginx-ka9q-web.conf` matching:
 
 - **Option A — Use a different loopback TCP port (e.g., `8092`):**
-  - In `/etc/systemd/system/ka9q-web.socket`: `ListenStream=127.0.0.1:8092`
-  - In `/etc/nginx/sites-available/ka9q-web`: `proxy_pass http://127.0.0.1:8092;`
+  - In `/etc/systemd/system/ka9q-web.socket.d/override.conf` (note the empty `ListenStream=` line first to clear the default `8082`):
+    ```ini
+    [Socket]
+    ListenStream=
+    ListenStream=127.0.0.1:8092
+    ```
+  - In `/etc/nginx/sites-available/nginx-ka9q-web.conf`: `proxy_pass http://127.0.0.1:8092;`
   - *(In standalone CLI debug mode without `systemd`, pass `-p 8092`.)*
 
 - **Option B — Use a Unix domain socket (eliminates the internal TCP port entirely):**
-  - In `/etc/systemd/system/ka9q-web.socket` (omit `NoDelay=true` and `KeepAlive=true`, which are TCP-only):
+  - In `/etc/systemd/system/ka9q-web.socket.d/override.conf` (clear the default `ListenStream=` and disable TCP-only options):
     ```ini
     [Socket]
+    ListenStream=
     ListenStream=/run/ka9q-web.sock
     SocketMode=0660
     SocketUser=radio
     SocketGroup=www-data
-    Accept=yes
-    MaxConnections=5
+    NoDelay=false
+    KeepAlive=false
     ```
-  - In `/etc/nginx/sites-available/ka9q-web`:
+  - In `/etc/nginx/sites-available/nginx-ka9q-web.conf`:
     ```nginx
     proxy_pass http://unix:/run/ka9q-web.sock:;
     ```
@@ -368,7 +387,7 @@ KA9Q_DEBUGTAG=1 ka9q-web -m web.local -p 8082 -v
 
 #### Optional debug environment variables
 
-Set to `1` in the shell (or via `Environment=` in `ka9q-web@.service`):
+Set to `1` in the shell or in `/etc/radio/ka9q-web-status.conf`:
 - `KA9Q_DEBUGTAG=1` — log `COMMAND_TAG` barriers and state-mirroring updates
 - `KA9Q_DEBUGMODE=1` — log demodulator preset/mode transitions
 - `KA9Q_DEBUGSSRC=1` — log session SSRC allocation and teardown
