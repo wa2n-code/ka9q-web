@@ -9,17 +9,17 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.92.19">
-  <script src="colormap.js?v=2.92.19" defer></script>
-  <script src="spectrum.js?v=2.92.19" defer></script>
-  <script src="lr.js?v=2.92.19" defer></script>
-  <script src="cw-decoder.js?v=2.92.19" defer></script>
-  <script src="rf-notch.js?v=2.92.19" defer></script>
-  <script src="pcm-player.js?v=2.92.19" defer></script>
-  <script src="opus-decoder.min.js?v=2.92.19" defer></script>
-  <script src="radio.js?v=2.92.19" defer></script>
-  <script src="smeter.js?v=2.92.19" defer></script>
-  <script src="receiver-ui.js?v=2.92.19" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.92.20">
+  <script src="colormap.js?v=2.92.20" defer></script>
+  <script src="spectrum.js?v=2.92.20" defer></script>
+  <script src="lr.js?v=2.92.20" defer></script>
+  <script src="cw-decoder.js?v=2.92.20" defer></script>
+  <script src="rf-notch.js?v=2.92.20" defer></script>
+  <script src="pcm-player.js?v=2.92.20" defer></script>
+  <script src="opus-decoder.min.js?v=2.92.20" defer></script>
+  <script src="radio.js?v=2.92.20" defer></script>
+  <script src="smeter.js?v=2.92.20" defer></script>
+  <script src="receiver-ui.js?v=2.92.20" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -39,11 +39,6 @@
       <output id="ge_data" class="cursor-readout" hidden></output>
     </section>
     <div class="plot-actions">
-      <div id="rf-notch-controls" role="group" aria-label="Set RF notches" hidden>
-        <button type="button" id="set-notch-1" aria-pressed="false" title="Select the RF frequency for notch 1 on the spectrum">Set N1</button>
-        <button type="button" id="set-notch-2" aria-pressed="false" title="Select the RF frequency for notch 2 on the spectrum">Set N2</button>
-        <span id="notch-prompt" role="status" hidden></span>
-      </div>
       <div id="touch-drag-mode" role="group" aria-label="Finger drag mode">
         <button type="button" value="pan" aria-pressed="true" title="Drag to pan the spectrum">Pan</button>
         <button type="button" value="tune" aria-pressed="false" title="Drag to tune the receiver">Tune</button>
@@ -386,8 +381,11 @@
               <output id="ovl-value" class="meter-bar ovl-bar" aria-labelledby="ovl-label">0/s</output>
             </div>
           </section>
-          <section id="rf-notch-settings" class="panel" aria-label="RF notch settings" hidden>
-            <button type="button" id="close-notch-settings">Close</button>
+          <section id="rf-notch-settings" class="panel" aria-labelledby="rf-notch-title" hidden>
+            <div class="rf-notch-heading">
+              <h2 class="panel-title" id="rf-notch-title">RF Notch</h2>
+              <button type="button" id="close-notch-settings">Close</button>
+            </div>
             <div class="rf-notch-row" data-notch-slot>
               <label for="notch-1-frequency">N1 (kHz)
                 <input type="number" id="notch-1-frequency" min="0" step="0.001" inputmode="decimal" data-notch-frequency>
@@ -395,8 +393,13 @@
               <label for="notch-1-width">Width (Hz)
                 <input type="number" id="notch-1-width" min="5" max="500" step="1" value="30" inputmode="numeric" data-notch-width>
               </label>
-              <span data-notch-status></span>
-              <button type="button" aria-label="Clear notch 1" data-notch-clear disabled>Clear</button>
+              <div class="rf-notch-footer">
+                <span data-notch-status></span>
+                <div class="rf-notch-actions">
+                  <button type="button" id="set-notch-1" aria-pressed="false" title="Click or tap the spectrum to select the RF frequency for notch 1">Set N1</button>
+                  <button type="button" aria-label="Clear notch 1" data-notch-clear disabled>Clear</button>
+                </div>
+              </div>
             </div>
             <div class="rf-notch-row" data-notch-slot>
               <label for="notch-2-frequency">N2 (kHz)
@@ -405,9 +408,15 @@
               <label for="notch-2-width">Width (Hz)
                 <input type="number" id="notch-2-width" min="5" max="500" step="1" value="30" inputmode="numeric" data-notch-width>
               </label>
-              <span data-notch-status></span>
-              <button type="button" aria-label="Clear notch 2" data-notch-clear disabled>Clear</button>
+              <div class="rf-notch-footer">
+                <span data-notch-status></span>
+                <div class="rf-notch-actions">
+                  <button type="button" id="set-notch-2" aria-pressed="false" title="Click or tap the spectrum to select the RF frequency for notch 2">Set N2</button>
+                  <button type="button" aria-label="Clear notch 2" data-notch-clear disabled>Clear</button>
+                </div>
+              </div>
             </div>
+            <p id="notch-prompt" role="status" hidden></p>
           </section>
         </div>
       </section>
@@ -597,7 +606,7 @@
               <li>The Channel Memory box saves / restores up to 100 current frequencies and modes with descriptions</li>
               <li>Audio starts when connected unless "Start audio on launch" is unchecked in Advanced Controls. If the browser blocks autoplay, click or press a key to enable sound.</li>
               <li>In CWU or CWL, start audio and open CW Decode from the Audio panel. Set Pitch in Hz or leave it blank to follow the receiver’s CW pitch. The tuning meter shows the carrier’s offset from that pitch. Auto Pitch follows a nearby tone. Save Text downloads the transcript as a .txt file.</li>
-              <li>In USB, LSB, CWU, or CWL, press Set N1 or Set N2 and click or tap the spectrum to place a notch. Use Notch in the Audio panel to enter an exact frequency, adjust its width, or clear it. Both notches stay on their selected RF frequencies as you retune.</li>
+              <li>In USB, LSB, CWU, or CWL, open Notch in the Audio panel to view the RF Notch controls over the meter. Press Set N1 or Set N2 and click or tap the spectrum to place a notch, or enter an exact frequency and width directly. The Notch panel stays open while you adjust or retune until you press Close.</li>
               <li>Space bar toggles audio (when not in full screen mode)</li>
               <li>Check Auto Zoom Center to scroll spectrum background and keep tuned frequency centered</li>
               <li>Use the Edge button in Passband to apply the low and high filter edges.</li>
@@ -639,6 +648,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.92.20: Moved Set N1 and Set N2 into the RF Notch panel, kept the Notch panel open until Close is pressed, shaded each notch’s bandwidth on the spectrum while the Notch panel is open, and highlighted the Notch button when active.</li>
             <li>v2.92.19: Added two RF-locked notches for USB, LSB, CWU, and CWL. Placed the Notch settings over the meter and updated the Audio panel controls.</li>
             <li>v2.92.18: Saved the CW Decoder pitch across reloads and restored the receiver’s CW pitch when the field is cleared.</li>
             <li>v2.92.17: Added live CW decoding in CWU and CWL, with Auto Pitch, a selectable decode pitch, a tuning meter, and text capture. Extended the analog SNR needle to −10 dB.</li>

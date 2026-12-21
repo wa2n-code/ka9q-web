@@ -112,13 +112,12 @@
   if (typeof module === 'object') module.exports = {audioCenter, NotchBank};
   if (typeof document === 'undefined') return;
 
-  const controls = document.getElementById('rf-notch-controls');
-  if (!controls) return;
+  const settings = document.getElementById('rf-notch-settings');
+  if (!settings) return;
   const mode = document.getElementById('mode');
   const receiverPanel = document.getElementById('receiver');
   const meterPanel = document.getElementById('signal-meter-panel');
   const settingsButton = document.getElementById('notch-settings-button');
-  const settings = document.getElementById('rf-notch-settings');
   const closeSettings = document.getElementById('close-notch-settings');
   const prompt = document.getElementById('notch-prompt');
   const slots = [...settings.querySelectorAll('[data-notch-slot]')].map((row, i) => ({
@@ -134,9 +133,14 @@
   }));
 
   let armed = null;
+  let wasSupported = null;
   let receiver = {};
   let banks = new WeakMap();
   let sampleRate = Infinity;
+
+  function isSupportedMode() {
+    return modes.has(mode.value);
+  }
 
   function refreshSpectrum() {
     if (window.spectrum?.bin_copy?.length) {
@@ -147,14 +151,17 @@
 
   function updateSettings() {
     let redraw = false;
+    let anyActive = false;
     for (const slot of slots) {
       const active = audioCenter(slot, receiver, sampleRate) !== null;
       if (active !== slot.active) redraw = true;
       slot.active = active;
+      if (active) anyActive = true;
       slot.clear.disabled = slot.rfHz === null;
       const status = slot.rfHz === null ? 'Unset' : active ? 'Active' : 'Standby';
       if (slot.status.textContent !== status) slot.status.textContent = status;
     }
+    settingsButton.classList.toggle('is-active', isSupportedMode() && anyActive);
     return redraw;
   }
 
@@ -166,20 +173,21 @@
   }
 
   function showSettings(show) {
+    const changed = settings.hidden === show;
     settings.hidden = !show;
     meterPanel.inert = show;
     settingsButton.setAttribute('aria-expanded', String(show));
+    if (!show) arm(null);
+    if (changed) refreshSpectrum();
   }
 
   function syncMode() {
-    const show = modes.has(mode.value);
+    const show = isSupportedMode();
     settingsButton.disabled = !show;
-    if (show === !controls.hidden) return;
-    controls.hidden = !show;
-    if (!show) {
-      arm(null);
-      showSettings(false);
-    }
+    if (show === wasSupported) return;
+    wasSupported = show;
+    if (!show) showSettings(false);
+    updateSettings();
     refreshSpectrum();
   }
 
@@ -205,23 +213,56 @@
   }
 
   function drawMarkers(graph) {
-    if (controls.hidden || !(graph.spanHz > 0)) return;
+    if (!isSupportedMode() || !(graph.spanHz > 0)) return;
     const {ctx, start_freq: low, spanHz, spectrumHeight: height} = graph;
+    const widthPx = graph.canvas.width;
+    const pxPerHz = widthPx / spanHz;
+    const showWidth = !settings.hidden;
+    const top = 16;
     ctx.save();
     ctx.font = 'bold 11px sans-serif';
     ctx.textBaseline = 'bottom';
     for (const [i, slot] of slots.entries()) {
       if (slot.rfHz === null) continue;
-      const x = (slot.rfHz - low) * graph.canvas.width / spanHz;
-      if (x < 0 || x > graph.canvas.width) continue;
+      const x = (slot.rfHz - low) * pxPerHz;
+      const halfW = (slot.widthHz * pxPerHz) / 2;
+      const xLeft = x - halfW;
+      const xRight = x + halfW;
+      if (xRight < 0 || xLeft > widthPx) continue;
+      if (showWidth && height > top) {
+        const bandHalf = Math.max(1, halfW);
+        const fillLeft = Math.max(0, x - bandHalf);
+        const fillRight = Math.min(widthPx, x + bandHalf);
+        if (fillRight > fillLeft) {
+          ctx.globalAlpha = slot.active ? .28 : .14;
+          ctx.fillStyle = slot.color;
+          ctx.fillRect(fillLeft, top, fillRight - fillLeft, height - top);
+        }
+        if (xRight - xLeft >= 4) {
+          ctx.globalAlpha = slot.active ? .65 : .35;
+          ctx.strokeStyle = slot.color;
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          if (xLeft >= 0 && xLeft <= widthPx) {
+            ctx.moveTo(Math.round(xLeft) + .5, top);
+            ctx.lineTo(Math.round(xLeft) + .5, height);
+          }
+          if (xRight >= 0 && xRight <= widthPx) {
+            ctx.moveTo(Math.round(xRight) + .5, top);
+            ctx.lineTo(Math.round(xRight) + .5, height);
+          }
+          ctx.stroke();
+        }
+      }
+      if (x < 0 || x > widthPx) continue;
       ctx.globalAlpha = slot.active ? 1 : .58;
       ctx.strokeStyle = ctx.fillStyle = slot.color;
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
-      ctx.moveTo(Math.round(x) + .5, 16);
+      ctx.moveTo(Math.round(x) + .5, top);
       ctx.lineTo(Math.round(x) + .5, height);
       ctx.stroke();
-      const labelRight = x <= graph.canvas.width - 21;
+      const labelRight = x <= widthPx - 21;
       ctx.textAlign = labelRight ? 'left' : 'right';
       ctx.fillText(slot.name, x + (labelRight ? 3 : -3), height - 3 - i * 12);
     }
@@ -230,7 +271,6 @@
 
   for (const slot of slots) {
     slot.button.addEventListener('click', () => {
-      showSettings(false);
       arm(armed === slot ? null : slot);
     });
     slot.frequency.addEventListener('change', () => {
@@ -239,10 +279,21 @@
       else if (Number.isSafeInteger(hz) && hz >= 0) setFrequency(slot, hz);
       else slot.frequency.value = slot.rfHz === null ? '' : (slot.rfHz / 1000).toFixed(3);
     });
+    slot.width.addEventListener('input', () => {
+      if (slot.width.validity.badInput) return;
+      const width = slot.width.valueAsNumber;
+      if (!Number.isFinite(width) || width < minWidthHz || width > maxWidthHz) return;
+      const next = Math.round(width);
+      if (next !== slot.widthHz) {
+        slot.widthHz = next;
+        refreshSpectrum();
+      }
+    });
     slot.width.addEventListener('change', () => {
       const width = slot.width.valueAsNumber;
       if (Number.isFinite(width)) slot.widthHz = Math.max(minWidthHz, Math.min(maxWidthHz, Math.round(width)));
       slot.width.value = slot.widthHz;
+      refreshSpectrum();
     });
     slot.clear.addEventListener('click', () => {
       setFrequency(slot, null);
@@ -251,7 +302,6 @@
   }
 
   settingsButton.addEventListener('click', () => {
-    arm(null);
     showSettings(settings.hidden);
     if (!settings.hidden) {
       settings.scrollIntoView({block: 'nearest', inline: 'nearest'});
@@ -268,16 +318,12 @@
     if (event.key === 'Enter') event.target.blur();
   });
   receiverPanel.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || (armed === null && settings.hidden)) return;
+    if (event.key !== 'Escape' || armed === null) return;
     event.preventDefault();
     event.stopPropagation();
-    const button = armed?.button ?? settingsButton;
+    const button = armed.button;
     arm(null);
-    showSettings(false);
-    button.focus();
-  });
-  document.addEventListener('pointerdown', event => {
-    if (!settings.hidden && !settings.contains(event.target) && !settingsButton.contains(event.target)) showSettings(false);
+    button.focus({preventScroll: true});
   });
   mode.addEventListener('change', syncMode);
 

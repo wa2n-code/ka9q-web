@@ -160,32 +160,6 @@ input[type="checkbox"] { margin: 0; }
   display: flex;
   gap: 6px;
 }
-#rf-notch-controls { position: relative; display: flex; gap: 3px; align-items: center; }
-#rf-notch-controls[hidden], #receiver[data-fullscreen-view="panels"] #rf-notch-controls { display: none; }
-#rf-notch-controls button {
-  min-height: 28px;
-  padding-inline: 6px;
-  border-radius: 7px;
-  background: #181818;
-  color: #fff;
-  font-size: .75rem;
-  white-space: nowrap;
-}
-#rf-notch-controls button:hover { background: #303030; }
-#set-notch-1[aria-pressed="true"] { color: #ffd37a; border-color: currentColor; }
-#set-notch-2[aria-pressed="true"] { color: #e7a9ff; border-color: currentColor; }
-#notch-prompt {
-  position: absolute;
-  inset-block-start: calc(100% + 3px);
-  inset-inline-end: 0;
-  border-radius: 4px;
-  padding: 3px 5px;
-  background: #181818;
-  color: #fff;
-  font-size: .75rem;
-  white-space: nowrap;
-  pointer-events: none;
-}
 #fullscreen-toggle, #touch-drag-mode { display: none; }
 #fullscreen-toggle {
   min-height: 36px;
@@ -486,6 +460,9 @@ input[type="checkbox"] { margin: 0; }
 .pcm-control { display: flex; align-items: center; gap: 4px; }
 #notch-settings-button { margin-inline-start: auto; padding-inline: 5px; }
 #notch-settings-button[aria-expanded="true"] { background: var(--control-active); border-color: var(--blue); }
+#notch-settings-button.is-active { background: #ffe8a3; border-color: #9b7010; color: #302200; }
+.dark-mode #notch-settings-button.is-active { background: #4b3a12; border-color: #ffd37a; color: #ffd37a; }
+#notch-settings-button.is-active[aria-expanded="true"] { border-color: var(--blue); }
 #rf-notch-settings {
   position: absolute;
   z-index: 2;
@@ -497,7 +474,12 @@ input[type="checkbox"] { margin: 0; }
   font-size: .75rem;
 }
 #rf-notch-settings[hidden] { display: none; }
-#close-notch-settings { align-self: flex-end; }
+.rf-notch-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
 .rf-notch-row {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
@@ -507,8 +489,32 @@ input[type="checkbox"] { margin: 0; }
 .rf-notch-row label { display: grid; gap: 2px; white-space: normal; }
 #rf-notch-settings :is(input, button) { min-height: 24px; padding: 1px 5px; border-radius: 6px; }
 .rf-notch-row input { width: 100%; font-size: inherit; }
-.rf-notch-row [data-notch-clear] { justify-self: end; }
+.rf-notch-footer {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.rf-notch-actions { display: flex; align-items: center; gap: 4px; }
+.rf-notch-actions button { white-space: nowrap; }
 .rf-notch-row [data-notch-status] { color: var(--muted-text); }
+#set-notch-1[aria-pressed="true"] { background: #ffe8a3; border-color: #9b7010; color: #302200; }
+#set-notch-2[aria-pressed="true"] { background: #efd0ff; border-color: #7d3ca3; color: #2a103a; }
+.dark-mode #set-notch-1[aria-pressed="true"] { background: #4b3a12; border-color: #ffd37a; color: #ffd37a; }
+.dark-mode #set-notch-2[aria-pressed="true"] { background: #3d2250; border-color: #e7a9ff; color: #e7a9ff; }
+#notch-prompt {
+  margin: 0;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--blue);
+  background: var(--control-active);
+  color: var(--text-color);
+  font-size: .75rem;
+  text-align: center;
+}
+#notch-prompt[hidden] { display: none; }
 
 .meter-panel { justify-content: space-evenly; gap: 8px; text-align: center; }
 .meter-panel[inert] { visibility: hidden; }

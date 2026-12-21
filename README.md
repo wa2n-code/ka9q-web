@@ -260,11 +260,11 @@ Select **CWU** or **CWL**, start audio, and click **CW Decode** in the Audio pan
 
 The decoder processes one carrier at a time from the browser's received PCM or Opus audio. Pitch controls affect local decoding. Receiver tuning stays under Main Tuning.
 
-### RF-locked notches (v2.92.19)
+### RF-locked notches
 
-In USB, LSB, CWU, or CWL, click **Set N1** or **Set N2** and click or tap the interfering signal on the spectrum. Zoom in for finer placement. The marker stays at that RF frequency when you retune. The notch returns to **Active** when that frequency is in the received passband and goes to **Standby** when it is outside.
+In USB, LSB, CWU, or CWL, open **Notch** in the Audio panel to show the RF Notch controls over the signal meter. Click **Set N1** or **Set N2** and then click or tap the interfering signal on the spectrum, or enter either frequency directly to the nearest Hz. Zoom in for finer placement. The Notch panel stays open while you place notches, adjust widths (5 to 500 Hz, default 30 Hz), clear a notch, or retune, until you press **Close**.
 
-Open **Notch** in the Audio panel to show the settings over the signal meter. Enter either frequency to the nearest Hz, adjust the width from 5 to 500 Hz, or clear a notch. Both notches start at 30 Hz wide. **Close** or **Esc** returns to the meter. The browser applies the notches to received PCM or Opus audio before CW decoding and playback.
+The marker stays at that RF frequency when you retune. Each notch returns to **Active** when its frequency is in the received passband and goes to **Standby** when it is outside. The browser applies the notches to received PCM or Opus audio before CW decoding and playback.
 
 In the Audio panel, the **PCM** checkbox sits between **Start Audio** and **Record**. The **Volume** slider shows 0–100, and **Notch** sits on the sample-rate row.
 
