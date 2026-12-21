@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
 const {test} = require('node:test');
+const {runInNewContext} = require('node:vm');
 const {CWDecoder} = require('../html/cw-decoder.js');
 
 const symbols = {
@@ -82,4 +84,54 @@ test('Auto Pitch searches around the selected decode pitch and reports the carri
   assert.equal(result.decoded, 'CQ TEST');
   assert.ok(Math.abs(result.carrier - 720 - 60) < 8, JSON.stringify(result));
   assert.equal(transmit('CQ TEST', {pitch: 780}).decoded, '');
+});
+
+test('a decoder pitch survives reload until a blank field restores receiver pitch', () => {
+  const preferences = new Map();
+  const source = readFileSync(require.resolve('../html/cw-decoder.js'), 'utf8');
+
+  function loadDecoder(receiverShift) {
+    const elements = new Map();
+    function getElementById(id) {
+      if (!elements.has(id)) {
+        elements.set(id, Object.assign(new EventTarget(), {
+          value: '', hidden: false, style: {}, parentElement: {querySelector: () => ({})},
+          getAttribute: () => '0', setAttribute() {}
+        }));
+      }
+      return elements.get(id);
+    }
+    const pitch = getElementById('cw-target-pitch');
+    Object.assign(pitch, {min: '80', max: '2000', validity: {badInput: false}});
+    Object.defineProperty(pitch, 'valueAsNumber', {get: () => pitch.value === '' ? NaN : Number(pitch.value)});
+    getElementById('mode').value = 'cwu';
+    getElementById('audio_button').value = 'STOP';
+    getElementById('cw-auto-pitch').checked = true;
+    const window = {shiftHz: receiverShift, localStorage: {
+      getItem: key => preferences.get(key) ?? null,
+      setItem: (key, value) => preferences.set(key, value),
+      removeItem: key => preferences.delete(key)
+    }};
+    runInNewContext(source, {document: {getElementById}, window, clearTimeout});
+    window.ka9qCwDecoder.syncAudio();
+    return {pitch, modeStatus: getElementById('cw-decode-status')};
+  }
+
+  const initial = loadDecoder(500);
+  assert.equal(initial.modeStatus.textContent, 'Searching near 500 Hz');
+  initial.pitch.value = '675';
+  initial.pitch.dispatchEvent(new Event('input'));
+  assert.equal(initial.modeStatus.textContent, 'Searching near 675 Hz');
+
+  const reloaded = loadDecoder(-520);
+  assert.equal(String(reloaded.pitch.value), '675');
+  assert.equal(reloaded.modeStatus.textContent, 'Searching near 675 Hz');
+  reloaded.pitch.value = '';
+  reloaded.pitch.dispatchEvent(new Event('input'));
+  assert.equal(reloaded.modeStatus.textContent, 'Searching near 520 Hz');
+  assert.equal(preferences.size, 0);
+
+  const following = loadDecoder(-540);
+  assert.equal(following.pitch.value, '');
+  assert.equal(following.modeStatus.textContent, 'Searching near 540 Hz');
 });

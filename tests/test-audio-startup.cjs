@@ -191,4 +191,12 @@ test('passes normalized S16 audio and RTP timing to CW even with playback suspen
   player.feed(new Int16Array([16384, -8192]), 1000, 25);
   assert.deepEqual(received, [[new Float32Array([.5, -.25]), player, 1000, 25]]);
   assert.equal(player.pendingSamples, 0);
+  window.ka9qNotches = {filter(samples, source, timestamp, sequence) {
+    assert.deepEqual(samples, new Float32Array([.5, -.25]));
+    assert.deepEqual([source, timestamp, sequence], [player, 1002, 26]);
+    samples[0] = .125;
+  }};
+  player.feed(new Int16Array([16384, -8192]), 1002, 26);
+  assert.deepEqual(received[1], [new Float32Array([.125, -.25]), player, 1002, 26]);
+  assert.equal(player.pendingSamples, 0);
 });
