@@ -85,10 +85,10 @@
   }
 
   class NotchBank {
-    constructor(sampleRate, channels) {
+    constructor(sampleRate, channels, count) {
       this.sampleRate = sampleRate;
       this.channels = channels;
-      this.stages = [new NotchStage(sampleRate, channels), new NotchStage(sampleRate, channels)];
+      this.stages = Array.from({length: count}, () => new NotchStage(sampleRate, channels));
       this.nextTimestamp = this.nextSequence = null;
     }
 
@@ -120,12 +120,15 @@
   const settingsButton = document.getElementById('notch-settings-button');
   const closeSettings = document.getElementById('close-notch-settings');
   const prompt = document.getElementById('notch-prompt');
-  const slots = [...settings.querySelectorAll('[data-notch-slot]')].map((row, i) => ({
+  const warning = document.getElementById('notch-mode-warning');
+  const slotList = settings.querySelector('.rf-notch-slots');
+  const markerColors = ['#ffd37a', '#e7a9ff', '#8ce8d3'];
+  const slots = [...slotList.querySelectorAll('[data-notch-slot]')].map((row, i) => ({
     row,
     rfHz: null,
     widthHz: 30,
     name: `N${i + 1}`,
-    color: i === 0 ? '#ffd37a' : '#e7a9ff',
+    color: markerColors[i],
     button: document.getElementById(`set-notch-${i + 1}`),
     frequency: row.querySelector('[data-notch-frequency]'),
     freqSteppers: [...row.querySelectorAll('[data-notch-freq-step]')],
@@ -172,7 +175,7 @@
     armed = slot;
     for (const item of slots) item.button.setAttribute('aria-pressed', String(item === slot));
     prompt.hidden = !slot;
-    prompt.textContent = slot ? `Click or tap an RF signal for ${slot.name}.` : '';
+    prompt.textContent = slot ? `Click or tap the spectrum for Notch ${slots.indexOf(slot) + 1}.` : '';
   }
 
   function showSettings(show) {
@@ -185,11 +188,15 @@
   }
 
   function syncMode() {
-    const show = isSupportedMode();
-    settingsButton.disabled = !show;
-    if (show === wasSupported) return;
-    wasSupported = show;
-    if (!show) showSettings(false);
+    const supported = isSupportedMode();
+    if (supported === wasSupported) return;
+    wasSupported = supported;
+    if (!supported) {
+      if (slotList.contains(document.activeElement)) closeSettings.focus({preventScroll: true});
+      arm(null);
+    }
+    warning.hidden = supported;
+    slotList.hidden = !supported;
     updateSettings();
     refreshSpectrum();
   }
@@ -299,7 +306,7 @@
       let ticks = 0;
       holdDelay = setTimeout(() => {
         holdRepeat = setInterval(() => {
-          if (settings.hidden || button.disabled) {
+          if (settings.hidden || slotList.hidden || button.disabled) {
             stopHold();
             return;
           }
@@ -413,7 +420,7 @@
       if (!bank && slots.every(slot => slot.rfHz === null)) return;
       if (!Number.isFinite(rate) || rate <= 2 * maxWidthHz || !Number.isInteger(channels) || channels < 1) return;
       if (!bank) {
-        bank = new NotchBank(rate, channels);
+        bank = new NotchBank(rate, channels, slots.length);
         banks.set(player, bank);
       }
       if (sampleRate !== rate) {

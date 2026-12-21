@@ -9,17 +9,17 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.93.2">
-  <script src="colormap.js?v=2.93.2" defer></script>
-  <script src="spectrum.js?v=2.93.2" defer></script>
-  <script src="lr.js?v=2.93.2" defer></script>
-  <script src="cw-decoder.js?v=2.93.2" defer></script>
-  <script src="rf-notch.js?v=2.93.2" defer></script>
-  <script src="pcm-player.js?v=2.93.2" defer></script>
-  <script src="opus-decoder.min.js?v=2.93.2" defer></script>
-  <script src="radio.js?v=2.93.2" defer></script>
-  <script src="smeter.js?v=2.93.2" defer></script>
-  <script src="receiver-ui.js?v=2.93.2" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.93.3">
+  <script src="colormap.js?v=2.93.3" defer></script>
+  <script src="spectrum.js?v=2.93.3" defer></script>
+  <script src="lr.js?v=2.93.3" defer></script>
+  <script src="cw-decoder.js?v=2.93.3" defer></script>
+  <script src="rf-notch.js?v=2.93.3" defer></script>
+  <script src="pcm-player.js?v=2.93.3" defer></script>
+  <script src="opus-decoder.min.js?v=2.93.3" defer></script>
+  <script src="radio.js?v=2.93.3" defer></script>
+  <script src="smeter.js?v=2.93.3" defer></script>
+  <script src="receiver-ui.js?v=2.93.3" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -170,7 +170,6 @@
               </div>
               <div class="tuning-actions">
                 <label class="cursor-toggle"><input type="checkbox" id="cursor" onclick="spectrum.cursorCheck()" value=false name="cursor" title="Check to turn on / off frequency cursor" /> Activate cursor</label>
-                <button class="autoscale-button" id="autoscale" onclick="autoscaleButtonPush()" title="Autoscale the spectrum baseline and maximum dBm">Autoscale</button>
               </div>
             </div>
           </section>
@@ -263,7 +262,10 @@
               <button id="zoomcenter" onclick="zoomcenter()" title="Move current frequency to spectrum center">Zoom Center</button>
               <button id="zoomplus" onclick="zoomin()" title="Zoom in spectrum">In</button>
             </div>
-            <label class="zoom-center-toggle"><input type="checkbox" id="ckKeepFreqCentered" title="Auto Zoom Center on frequency change" /> Auto Zoom Center</label>
+            <div class="zoom-actions">
+              <label class="zoom-center-toggle"><input type="checkbox" id="ckKeepFreqCentered" title="Auto Zoom Center on frequency change" /> Auto Zoom Center</label>
+                <button class="autoscale-button" id="autoscale" onclick="autoscaleButtonPush()" title="Autoscale the spectrum baseline and maximum dBm">Autoscale</button>
+            </div>
           </section>
 
           <section class="panel audio-panel" aria-labelledby="audio-title">
@@ -302,7 +304,7 @@
                 <button type="button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-expanded="false" aria-label="Noise Blanker settings" title="Noise Blanker settings">NB</button>
               </div>
               <button type="button" id="cw-decode-open" aria-controls="cw-decode-panel" aria-expanded="false" hidden>CW Decode</button>
-              <button type="button" id="notch-settings-button" aria-expanded="false" aria-controls="rf-notch-settings" title="Select RF notch frequencies and widths in USB, LSB, CWU, or CWL" disabled>Notch</button>
+              <button type="button" id="notch-settings-button" aria-expanded="false" aria-controls="rf-notch-settings" title="Open RF notch controls (SSB and CW)">Notch</button>
             </div>
             <div class="audio-actions">
               <button class="audio-button" id="audio_button" onclick="audio_start_stop()" value="START" title="Start or stop audio">Start Audio</button>
@@ -386,61 +388,93 @@
               <h2 class="panel-title" id="rf-notch-title">RF Notch</h2>
               <button type="button" id="close-notch-settings">Close</button>
             </div>
-            <div class="rf-notch-row" data-notch-slot>
-              <div class="rf-notch-field">
-                <label for="notch-1-frequency">N1 (kHz)</label>
-                <div class="notch-stepper">
-                  <input type="number" id="notch-1-frequency" min="0" step="0.001" inputmode="decimal" data-notch-frequency>
-                  <div class="notch-caret-buttons">
-                    <button type="button" aria-label="Increase notch 1 frequency" data-notch-freq-step="1" disabled>▴</button>
-                    <button type="button" aria-label="Decrease notch 1 frequency" data-notch-freq-step="-1" disabled>▾</button>
+            <p id="notch-mode-warning" role="status" hidden>RF notches are available in SSB (USB/LSB) and CW (CWU/CWL) only.</p>
+            <div class="rf-notch-slots">
+              <div class="rf-notch-row" data-notch-slot>
+                <div class="rf-notch-field">
+                  <label for="notch-1-frequency">Notch 1 (kHz)</label>
+                  <div class="notch-stepper">
+                    <input type="number" id="notch-1-frequency" min="0" step="0.001" inputmode="decimal" data-notch-frequency>
+                    <div class="notch-caret-buttons">
+                      <button type="button" aria-label="Increase notch 1 frequency" data-notch-freq-step="1" disabled>▴</button>
+                      <button type="button" aria-label="Decrease notch 1 frequency" data-notch-freq-step="-1" disabled>▾</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="rf-notch-field">
+                  <label for="notch-1-width">Width (Hz)</label>
+                  <div class="notch-stepper">
+                    <input type="number" id="notch-1-width" min="5" max="500" step="1" value="30" inputmode="numeric" data-notch-width>
+                    <div class="notch-caret-buttons">
+                      <button type="button" aria-label="Increase notch 1 width" data-notch-width-step="1">▴</button>
+                      <button type="button" aria-label="Decrease notch 1 width" data-notch-width-step="-1">▾</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="rf-notch-footer">
+                  <span data-notch-status></span>
+                  <div class="rf-notch-actions">
+                    <button type="button" id="set-notch-1" aria-pressed="false" title="Click or tap the spectrum to select the RF frequency for notch 1">Set Notch 1</button>
+                    <button type="button" aria-label="Clear notch 1" data-notch-clear disabled>Clear</button>
                   </div>
                 </div>
               </div>
-              <div class="rf-notch-field">
-                <label for="notch-1-width">Width (Hz)</label>
-                <div class="notch-stepper">
-                  <input type="number" id="notch-1-width" min="5" max="500" step="1" value="30" inputmode="numeric" data-notch-width>
-                  <div class="notch-caret-buttons">
-                    <button type="button" aria-label="Increase notch 1 width" data-notch-width-step="1">▴</button>
-                    <button type="button" aria-label="Decrease notch 1 width" data-notch-width-step="-1">▾</button>
+              <div class="rf-notch-row" data-notch-slot>
+                <div class="rf-notch-field">
+                  <label for="notch-2-frequency">Notch 2 (kHz)</label>
+                  <div class="notch-stepper">
+                    <input type="number" id="notch-2-frequency" min="0" step="0.001" inputmode="decimal" data-notch-frequency>
+                    <div class="notch-caret-buttons">
+                      <button type="button" aria-label="Increase notch 2 frequency" data-notch-freq-step="1" disabled>▴</button>
+                      <button type="button" aria-label="Decrease notch 2 frequency" data-notch-freq-step="-1" disabled>▾</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="rf-notch-field">
+                  <label for="notch-2-width">Width (Hz)</label>
+                  <div class="notch-stepper">
+                    <input type="number" id="notch-2-width" min="5" max="500" step="1" value="30" inputmode="numeric" data-notch-width>
+                    <div class="notch-caret-buttons">
+                      <button type="button" aria-label="Increase notch 2 width" data-notch-width-step="1">▴</button>
+                      <button type="button" aria-label="Decrease notch 2 width" data-notch-width-step="-1">▾</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="rf-notch-footer">
+                  <span data-notch-status></span>
+                  <div class="rf-notch-actions">
+                    <button type="button" id="set-notch-2" aria-pressed="false" title="Click or tap the spectrum to select the RF frequency for notch 2">Set Notch 2</button>
+                    <button type="button" aria-label="Clear notch 2" data-notch-clear disabled>Clear</button>
                   </div>
                 </div>
               </div>
-              <div class="rf-notch-footer">
-                <span data-notch-status></span>
-                <div class="rf-notch-actions">
-                  <button type="button" id="set-notch-1" aria-pressed="false" title="Click or tap the spectrum to select the RF frequency for notch 1">Set N1</button>
-                  <button type="button" aria-label="Clear notch 1" data-notch-clear disabled>Clear</button>
-                </div>
-              </div>
-            </div>
-            <div class="rf-notch-row" data-notch-slot>
-              <div class="rf-notch-field">
-                <label for="notch-2-frequency">N2 (kHz)</label>
-                <div class="notch-stepper">
-                  <input type="number" id="notch-2-frequency" min="0" step="0.001" inputmode="decimal" data-notch-frequency>
-                  <div class="notch-caret-buttons">
-                    <button type="button" aria-label="Increase notch 2 frequency" data-notch-freq-step="1" disabled>▴</button>
-                    <button type="button" aria-label="Decrease notch 2 frequency" data-notch-freq-step="-1" disabled>▾</button>
+              <div class="rf-notch-row" data-notch-slot>
+                <div class="rf-notch-field">
+                  <label for="notch-3-frequency">Notch 3 (kHz)</label>
+                  <div class="notch-stepper">
+                    <input type="number" id="notch-3-frequency" min="0" step="0.001" inputmode="decimal" data-notch-frequency>
+                    <div class="notch-caret-buttons">
+                      <button type="button" aria-label="Increase notch 3 frequency" data-notch-freq-step="1" disabled>▴</button>
+                      <button type="button" aria-label="Decrease notch 3 frequency" data-notch-freq-step="-1" disabled>▾</button>
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div class="rf-notch-field">
-                <label for="notch-2-width">Width (Hz)</label>
-                <div class="notch-stepper">
-                  <input type="number" id="notch-2-width" min="5" max="500" step="1" value="30" inputmode="numeric" data-notch-width>
-                  <div class="notch-caret-buttons">
-                    <button type="button" aria-label="Increase notch 2 width" data-notch-width-step="1">▴</button>
-                    <button type="button" aria-label="Decrease notch 2 width" data-notch-width-step="-1">▾</button>
+                <div class="rf-notch-field">
+                  <label for="notch-3-width">Width (Hz)</label>
+                  <div class="notch-stepper">
+                    <input type="number" id="notch-3-width" min="5" max="500" step="1" value="30" inputmode="numeric" data-notch-width>
+                    <div class="notch-caret-buttons">
+                      <button type="button" aria-label="Increase notch 3 width" data-notch-width-step="1">▴</button>
+                      <button type="button" aria-label="Decrease notch 3 width" data-notch-width-step="-1">▾</button>
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div class="rf-notch-footer">
-                <span data-notch-status></span>
-                <div class="rf-notch-actions">
-                  <button type="button" id="set-notch-2" aria-pressed="false" title="Click or tap the spectrum to select the RF frequency for notch 2">Set N2</button>
-                  <button type="button" aria-label="Clear notch 2" data-notch-clear disabled>Clear</button>
+                <div class="rf-notch-footer">
+                  <span data-notch-status></span>
+                  <div class="rf-notch-actions">
+                    <button type="button" id="set-notch-3" aria-pressed="false" title="Click or tap the spectrum to select the RF frequency for notch 3">Set Notch 3</button>
+                    <button type="button" aria-label="Clear notch 3" data-notch-clear disabled>Clear</button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -634,7 +668,7 @@
               <li>The Channel Memory box saves / restores up to 100 current frequencies and modes with descriptions</li>
               <li>Audio starts when connected unless "Start audio on launch" is unchecked in Advanced Controls. If the browser blocks autoplay, click or press a key to enable sound.</li>
               <li>In CWU or CWL, start audio and open CW Decode from the Audio panel. Set Pitch in Hz or leave it blank to follow the receiver’s CW pitch. The tuning meter shows the carrier’s offset from that pitch. Auto Pitch follows a nearby tone. Save Text downloads the transcript as a .txt file.</li>
-              <li>In USB, LSB, CWU, or CWL, open Notch in the Audio panel to view the RF Notch controls over the meter. Press Set N1 or Set N2 and click or tap the spectrum to place a notch, or enter an exact frequency and width directly. The Notch panel stays open while you adjust or retune until you press Close.</li>
+              <li>In USB, LSB, CWU, or CWL, open Notch in the Audio panel to view the RF Notch controls over the meter. Use Set Notch 1, Set Notch 2, or Set Notch 3, then click or tap the spectrum to place it. You can also enter an exact frequency and width. The Notch panel stays open while you adjust or retune until you press Close.</li>
               <li>Space bar toggles audio (when not in full screen mode)</li>
               <li>Check Auto Zoom Center to scroll spectrum background and keep tuned frequency centered</li>
               <li>Use the Edge button in Passband to apply the low and high filter edges.</li>
@@ -676,6 +710,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.93.3: Moved Autoscale to Zoom, added a third RF-locked notch, and added a warning when opening Notch outside SSB or CW.</li>
             <li>v2.93.2: Documented changing the external browser port (default 8081) in README.md</li>
             <li>v2.93.1: Added touch-only press-and-hold stepper carets to the RF Notch frequency and width inputs on mobile/tablet browsers and prevented accidental text selection on panel control labels.</li>
             <li>v2.93.0: Redesigned responsive console UI with Dark Mode, draggable spectrum/waterfall divider, selectable S-meter/SNR/OVL scales, and mobile touch/fullscreen support; added live CW Decoder, two RF-locked spectrum notches, experimental Voice/FM Squelch and Noise Blanker, 8 kHz stereo PCM RTP fix, and client IP session logging.</li>
