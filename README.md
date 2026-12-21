@@ -166,6 +166,23 @@ If `nginx` was already running (or when upgrading from v2.91 to pick up `Cache-C
 sudo systemctl reload nginx
 ```
 
+### Changing the Browser Port (Default `8081`)
+
+To serve the web UI on a different port (for example `8083` or `80`), edit the two `listen` lines in `/etc/nginx/sites-available/ka9q-web` (or `/etc/nginx/conf.d/ka9q-web.conf` on Fedora/RHEL):
+
+```nginx
+server {
+    listen 8083;
+    listen [::]:8083;
+```
+
+Then test and reload `nginx`:
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+No changes to `ka9q-web`, `ka9q-web.socket`, or `radio.js` are needed — the browser automatically connects its `/ws` WebSocket to whatever host and port `nginx` is serving on.
+
 ### Changing the Internal Backend Socket (Port `8082` or Unix Domain Socket)
 
 No code changes or recompilation are needed to move off loopback port `8082` — under `systemd` (`Accept=yes`), `ka9q-web` inherits the accepted client socket on `fd 0` and never binds a port itself. Just keep `/etc/systemd/system/ka9q-web.socket` and `/etc/nginx/sites-available/ka9q-web` matching:
