@@ -2,6 +2,10 @@
 
 A browser-based SDR front end for [`ka9q-radio`](https://github.com/ka9q/ka9q-radio), originally created by John Melton (G0ORX) and updated for single-session per-client isolation behind `nginx` and `systemd` socket activation.
 
+## What's New in v2.93.4
+
+- All three RF-locked notches can operate on either side of the tuned frequency in USB and LSB when the receiver passband includes the target.
+
 ## What's New in v2.93.3
 
 - The **Zoom** panel now has **Autoscale** beside **Auto Zoom Center**.
@@ -286,7 +290,7 @@ The decoder processes one carrier at a time from the browser's received PCM or O
 
 In USB, LSB, CWU, or CWL, open **Notch** in the Audio panel to show the RF Notch controls over the signal meter. Click **Set Notch 1**, **Set Notch 2**, or **Set Notch 3**, then click or tap the interfering signal on the spectrum. You can also enter the frequency directly to the nearest Hz. Zoom in for finer placement. The Notch panel stays open while you place notches, adjust widths (5 to 500 Hz, default 30 Hz), clear a notch, or retune, until you press **Close**. In other modes, **Notch** displays a warning.
 
-The marker stays at that RF frequency when you retune. Each notch returns to **Active** when its frequency is in the received passband and goes to **Standby** when it is outside. The browser applies the notches to received PCM or Opus audio before CW decoding and playback.
+The marker stays at that RF frequency when you retune. Each notch returns to **Active** when its frequency is in the received passband and goes to **Standby** when it is outside. In USB and LSB, use the **Passband** controls to include the other side of the tuned frequency when needed. If both sides contain signals at the same offset from the tuned frequency, they share an audio frequency and the notch attenuates both. The browser applies the notches to received PCM or Opus audio before CW decoding and playback.
 
 In the Audio panel, the **PCM** checkbox sits between **Start Audio** and **Record**. The **Volume** slider shows 0–100, and **Notch** sits on the sample-rate row.
 
