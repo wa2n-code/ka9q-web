@@ -27,3 +27,7 @@ Temporary Items
 tools/
 html/version.json
 config_paths.h
+ka9q-web@.service
+nginx-ka9q-web.conf
+
+		
