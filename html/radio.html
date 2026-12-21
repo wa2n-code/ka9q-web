@@ -9,16 +9,17 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.92.18">
-  <script src="colormap.js?v=2.92.18" defer></script>
-  <script src="spectrum.js?v=2.92.18" defer></script>
-  <script src="lr.js?v=2.92.18" defer></script>
-  <script src="cw-decoder.js?v=2.92.18" defer></script>
-  <script src="pcm-player.js?v=2.92.18" defer></script>
-  <script src="opus-decoder.min.js?v=2.92.18" defer></script>
-  <script src="radio.js?v=2.92.18" defer></script>
-  <script src="smeter.js?v=2.92.18" defer></script>
-  <script src="receiver-ui.js?v=2.92.18" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.92.19">
+  <script src="colormap.js?v=2.92.19" defer></script>
+  <script src="spectrum.js?v=2.92.19" defer></script>
+  <script src="lr.js?v=2.92.19" defer></script>
+  <script src="cw-decoder.js?v=2.92.19" defer></script>
+  <script src="rf-notch.js?v=2.92.19" defer></script>
+  <script src="pcm-player.js?v=2.92.19" defer></script>
+  <script src="opus-decoder.min.js?v=2.92.19" defer></script>
+  <script src="radio.js?v=2.92.19" defer></script>
+  <script src="smeter.js?v=2.92.19" defer></script>
+  <script src="receiver-ui.js?v=2.92.19" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -38,6 +39,11 @@
       <output id="ge_data" class="cursor-readout" hidden></output>
     </section>
     <div class="plot-actions">
+      <div id="rf-notch-controls" role="group" aria-label="Set RF notches" hidden>
+        <button type="button" id="set-notch-1" aria-pressed="false" title="Select the RF frequency for notch 1 on the spectrum">Set N1</button>
+        <button type="button" id="set-notch-2" aria-pressed="false" title="Select the RF frequency for notch 2 on the spectrum">Set N2</button>
+        <span id="notch-prompt" role="status" hidden></span>
+      </div>
       <div id="touch-drag-mode" role="group" aria-label="Finger drag mode">
         <button type="button" value="pan" aria-pressed="true" title="Drag to pan the spectrum">Pan</button>
         <button type="button" value="tune" aria-pressed="false" title="Drag to tune the receiver">Tune</button>
@@ -275,7 +281,10 @@
             </div>
             <div class="slider-row">
               <label for="volume_control">Volume:</label>
-              <input type="range" id="volume_control" min="0" max="1" step="0.01" value="1.0" list="markers" oninput="setPlayerVolume(this.value)" onwheel="adjustRange(this, event)" title="Adjust volume"/>
+              <div class="volume-slider">
+                <input type="range" id="volume_control" min="0" max="1" step="0.01" value="1.0" list="markers" oninput="setPlayerVolume(this.value)" onwheel="adjustRange(this, event)" title="Adjust volume"/>
+                <div class="volume-scale" aria-hidden="true"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
+              </div>
               <datalist id="markers">
                 <option value="0"></option>
                 <option value=".25"></option>
@@ -298,83 +307,109 @@
                 <button type="button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-expanded="false" aria-label="Noise Blanker settings" title="Noise Blanker settings">NB</button>
               </div>
               <button type="button" id="cw-decode-open" aria-controls="cw-decode-panel" aria-expanded="false" hidden>CW Decode</button>
-              <label class="pcm-control"><input type="checkbox" id="pcm_checkbox" onchange="onPcmCheckboxChange(this.checked)" /> PCM</label>
+              <button type="button" id="notch-settings-button" aria-expanded="false" aria-controls="rf-notch-settings" title="Select RF notch frequencies and widths in USB, LSB, CWU, or CWL" disabled>Notch</button>
             </div>
             <div class="audio-actions">
               <button class="audio-button" id="audio_button" onclick="audio_start_stop()" value="START" title="Start or stop audio">Start Audio</button>
+              <label class="pcm-control"><input type="checkbox" id="pcm_checkbox" onchange="onPcmCheckboxChange(this.checked)" /> PCM</label>
               <button class="record-button" id="toggleRecording" onclick="toggleAudioRecording()" title="Start/Stop Audio Recording. Do not change frequency while recording.">Record</button>
             </div>
             <span id="audiospan" role="status"></span>
           </section>
         </div>
 
-        <section class="panel meter-panel" aria-label="Signal meter">
-          <svg id="sMeter" class="meter-face" viewBox="0 0 240 122" role="img" aria-labelledby="meter-dial-title" aria-describedby="meter-dial-calibration">
-            <title id="meter-dial-title">Analog signal meter</title>
-            <desc id="meter-dial-calibration">Calibrated from −130 to −10 dBm.</desc>
-            <g id="meter-s-scale" hidden>
-              <path class="meter-arc" d="M37 108 A83 83 0 0 1 120 25"></path>
-              <path class="meter-arc meter-high" d="M120 25 A83 83 0 0 1 203 108"></path>
-              <g class="meter-marks">
-                <path d="M29 108h8 M36 73l7 3 M56 44l5 5 M85 24l3 7"></path>
+        <div class="meter-panel-slot">
+          <section id="signal-meter-panel" class="panel meter-panel" aria-label="Signal meter">
+            <svg id="sMeter" class="meter-face" viewBox="0 0 240 122" role="img" aria-labelledby="meter-dial-title" aria-describedby="meter-dial-calibration">
+              <title id="meter-dial-title">Analog signal meter</title>
+              <desc id="meter-dial-calibration">Calibrated from −130 to −10 dBm.</desc>
+              <g id="meter-s-scale" hidden>
+                <path class="meter-arc" d="M37 108 A83 83 0 0 1 120 25"></path>
+                <path class="meter-arc meter-high" d="M120 25 A83 83 0 0 1 203 108"></path>
+                <g class="meter-marks">
+                  <path d="M29 108h8 M36 73l7 3 M56 44l5 5 M85 24l3 7"></path>
+                </g>
+                <g class="meter-marks meter-high">
+                  <path d="M120 17v8 M166 29l-5 7 M199 63l-7 4 M211 108h-8"></path>
+                </g>
+                <g class="meter-labels">
+                  <text x="18" y="108">S1</text><text x="27" y="69">S3</text><text x="49" y="37">S5</text>
+                  <text x="81" y="15">S7</text><text x="120" y="9">S9</text>
+                  <text x="170" y="21">+20</text><text x="207" y="58">+40</text><text x="223" y="108">+60</text>
+                </g>
               </g>
-              <g class="meter-marks meter-high">
-                <path d="M120 17v8 M166 29l-5 7 M199 63l-7 4 M211 108h-8"></path>
+              <g id="meter-selected-scale"></g>
+              <path id="meter-needle" class="meter-needle" d="M120 108 L120 25"></path>
+              <circle class="meter-hub" cx="120" cy="108" r="5"></circle>
+              <g id="meter-noise-readout" class="meter-noise-readout" aria-hidden="true" hidden>
+                <text class="meter-dial-tick" x="120" y="76">SNR</text>
+                <text id="meter-passband-snr" class="meter-dial-tick" x="120" y="93">—</text>
               </g>
-              <g class="meter-labels">
-                <text x="18" y="108">S1</text><text x="27" y="69">S3</text><text x="49" y="37">S5</text>
-                <text x="81" y="15">S7</text><text x="120" y="9">S9</text>
-                <text x="170" y="21">+20</text><text x="207" y="58">+40</text><text x="223" y="108">+60</text>
-              </g>
-            </g>
-            <g id="meter-selected-scale"></g>
-            <path id="meter-needle" class="meter-needle" d="M120 108 L120 25"></path>
-            <circle class="meter-hub" cx="120" cy="108" r="5"></circle>
-            <g id="meter-noise-readout" class="meter-noise-readout" aria-hidden="true" hidden>
-              <text class="meter-dial-tick" x="120" y="76">SNR</text>
-              <text id="meter-passband-snr" class="meter-dial-tick" x="120" y="93">—</text>
-            </g>
-          </svg>
+            </svg>
 
-          <div class="signal-meter" title="Signal strength (2 s window): top 30% = peak, bottom 70% = average (green up to S9, red above S9)">
-            <div class="signal-caption">
-              <span id="signal-bar-label">Signal</span>
-              <span id="signal-bar-reading" class="meter-bar-value" aria-hidden="true">—</span>
+            <div class="signal-meter" title="Signal strength (2 s window): top 30% = peak, bottom 70% = average (green up to S9, red above S9)">
+              <div class="signal-caption">
+                <span id="signal-bar-label">Signal</span>
+                <span id="signal-bar-reading" class="meter-bar-value" aria-hidden="true">—</span>
+              </div>
+              <div id="signal-bar" class="meter-bar signal-bar" role="meter" aria-labelledby="signal-bar-label" aria-valuemin="-130" aria-valuemax="-10" aria-valuenow="-130" aria-valuetext="Waiting for receiver data">
+                <span class="signal-peak"></span>
+                <span class="signal-avg"></span>
+              </div>
+              <div class="signal-scale" aria-hidden="true"></div>
             </div>
-            <div id="signal-bar" class="meter-bar signal-bar" role="meter" aria-labelledby="signal-bar-label" aria-valuemin="-130" aria-valuemax="-10" aria-valuenow="-130" aria-valuetext="Waiting for receiver data">
-              <span class="signal-peak"></span>
-              <span class="signal-avg"></span>
+            <select id="signal-power-meter" class="signal-meter-type" aria-label="Signal meter type" title="Select the signal meter scale">
+              <option value="s-meter">S-Meter</option>
+              <option value="uv">µV</option>
+              <option value="dbuv">dBµV</option>
+              <option value="dbm" selected>dBm / 50 Ω</option>
+              <option value="passband-snr">SNR</option>
+            </select>
+            <div class="snr-meter">
+              <div class="snr-caption">
+                <span id="snr-label">SNR</span>
+                <span id="signal-noise" class="meter-bar-value" aria-hidden="true">—</span>
+              </div>
+              <div id="snr-bar" class="meter-bar snr-bar" role="meter" aria-labelledby="snr-label" aria-valuemin="-40" aria-valuemax="50" aria-valuenow="0" aria-valuetext="Waiting for receiver data"><span></span></div>
+              <div class="snr-scale" role="group" aria-label="Typical minimum SNR by mode at a 2,500 Hz reference bandwidth">
+                <span class="snr-zero-label" aria-hidden="true">0</span>
+                <span class="snr-threshold wspr-threshold" data-snr-low="-29" data-snr-high="-28"><abbr title="−29 to −28 dB, ~6 Hz signal bandwidth. WSPR-15 reaches roughly −38 dB.">WSPR</abbr></span>
+                <span class="snr-threshold ft8-threshold" data-snr-low="-21" data-snr-high="-21"><abbr title="−21 dB, ~50 Hz signal bandwidth.">FT8</abbr></span>
+                <span class="snr-threshold" data-snr-low="-18" data-snr-high="-12"><abbr title="−18 to −12 dB, ~50–200 Hz signal bandwidth.">CW</abbr></span>
+                <span class="snr-threshold" data-snr-low="6" data-snr-high="10"><abbr title="+6 to +10 dB, ~2,400–2,500 Hz signal bandwidth.">SSB</abbr></span>
+                <span class="snr-threshold" data-snr-low="15" data-snr-high="20"><abbr title="+15 to +20 dB, ~6,000–10,000 Hz signal bandwidth.">AM</abbr></span>
+                <span class="snr-reference">2.5 kHz ref.</span>
+              </div>
             </div>
-            <div class="signal-scale" aria-hidden="true"></div>
-          </div>
-          <select id="signal-power-meter" class="signal-meter-type" aria-label="Signal meter type" title="Select the signal meter scale">
-            <option value="s-meter">S-Meter</option>
-            <option value="uv">µV</option>
-            <option value="dbuv">dBµV</option>
-            <option value="dbm" selected>dBm / 50 Ω</option>
-            <option value="passband-snr">SNR</option>
-          </select>
-          <div class="snr-meter">
-            <div class="snr-caption">
-              <span id="snr-label">SNR</span>
-              <span id="signal-noise" class="meter-bar-value" aria-hidden="true">—</span>
+            <div class="ovl-meter" title="ADC overload rate (2 s window)">
+              <span id="ovl-label">OVL</span>
+              <output id="ovl-value" class="meter-bar ovl-bar" aria-labelledby="ovl-label">0/s</output>
             </div>
-            <div id="snr-bar" class="meter-bar snr-bar" role="meter" aria-labelledby="snr-label" aria-valuemin="-40" aria-valuemax="50" aria-valuenow="0" aria-valuetext="Waiting for receiver data"><span></span></div>
-            <div class="snr-scale" role="group" aria-label="Typical minimum SNR by mode at a 2,500 Hz reference bandwidth">
-              <span class="snr-zero-label" aria-hidden="true">0</span>
-              <span class="snr-threshold wspr-threshold" data-snr-low="-29" data-snr-high="-28"><abbr title="−29 to −28 dB, ~6 Hz signal bandwidth. WSPR-15 reaches roughly −38 dB.">WSPR</abbr></span>
-              <span class="snr-threshold ft8-threshold" data-snr-low="-21" data-snr-high="-21"><abbr title="−21 dB, ~50 Hz signal bandwidth.">FT8</abbr></span>
-              <span class="snr-threshold" data-snr-low="-18" data-snr-high="-12"><abbr title="−18 to −12 dB, ~50–200 Hz signal bandwidth.">CW</abbr></span>
-              <span class="snr-threshold" data-snr-low="6" data-snr-high="10"><abbr title="+6 to +10 dB, ~2,400–2,500 Hz signal bandwidth.">SSB</abbr></span>
-              <span class="snr-threshold" data-snr-low="15" data-snr-high="20"><abbr title="+15 to +20 dB, ~6,000–10,000 Hz signal bandwidth.">AM</abbr></span>
-              <span class="snr-reference">2.5 kHz ref.</span>
+          </section>
+          <section id="rf-notch-settings" class="panel" aria-label="RF notch settings" hidden>
+            <button type="button" id="close-notch-settings">Close</button>
+            <div class="rf-notch-row" data-notch-slot>
+              <label for="notch-1-frequency">N1 (kHz)
+                <input type="number" id="notch-1-frequency" min="0" step="0.001" inputmode="decimal" data-notch-frequency>
+              </label>
+              <label for="notch-1-width">Width (Hz)
+                <input type="number" id="notch-1-width" min="5" max="500" step="1" value="30" inputmode="numeric" data-notch-width>
+              </label>
+              <span data-notch-status></span>
+              <button type="button" aria-label="Clear notch 1" data-notch-clear disabled>Clear</button>
             </div>
-          </div>
-          <div class="ovl-meter" title="ADC overload rate (2 s window)">
-            <span id="ovl-label">OVL</span>
-            <output id="ovl-value" class="meter-bar ovl-bar" aria-labelledby="ovl-label">0/s</output>
-          </div>
-        </section>
+            <div class="rf-notch-row" data-notch-slot>
+              <label for="notch-2-frequency">N2 (kHz)
+                <input type="number" id="notch-2-frequency" min="0" step="0.001" inputmode="decimal" data-notch-frequency>
+              </label>
+              <label for="notch-2-width">Width (Hz)
+                <input type="number" id="notch-2-width" min="5" max="500" step="1" value="30" inputmode="numeric" data-notch-width>
+              </label>
+              <span data-notch-status></span>
+              <button type="button" aria-label="Clear notch 2" data-notch-clear disabled>Clear</button>
+            </div>
+          </section>
+        </div>
       </section>
 
       <nav class="footer-actions" aria-label="Additional receiver controls" tabindex="0">
@@ -562,6 +597,7 @@
               <li>The Channel Memory box saves / restores up to 100 current frequencies and modes with descriptions</li>
               <li>Audio starts when connected unless "Start audio on launch" is unchecked in Advanced Controls. If the browser blocks autoplay, click or press a key to enable sound.</li>
               <li>In CWU or CWL, start audio and open CW Decode from the Audio panel. Set Pitch in Hz or leave it blank to follow the receiver’s CW pitch. The tuning meter shows the carrier’s offset from that pitch. Auto Pitch follows a nearby tone. Save Text downloads the transcript as a .txt file.</li>
+              <li>In USB, LSB, CWU, or CWL, press Set N1 or Set N2 and click or tap the spectrum to place a notch. Use Notch in the Audio panel to enter an exact frequency, adjust its width, or clear it. Both notches stay on their selected RF frequencies as you retune.</li>
               <li>Space bar toggles audio (when not in full screen mode)</li>
               <li>Check Auto Zoom Center to scroll spectrum background and keep tuned frequency centered</li>
               <li>Use the Edge button in Passband to apply the low and high filter edges.</li>
@@ -603,6 +639,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.92.19: Added two RF-locked notches for USB, LSB, CWU, and CWL. Placed the Notch settings over the meter and updated the Audio panel controls.</li>
             <li>v2.92.18: Saved the CW Decoder pitch across reloads and restored the receiver’s CW pitch when the field is cleared.</li>
             <li>v2.92.17: Added live CW decoding in CWU and CWL, with Auto Pitch, a selectable decode pitch, a tuning meter, and text capture. Extended the analog SNR needle to −10 dB.</li>
             <li>v2.92.16: Made the Squelch mode selector fit phones and tablets, added a purple NB button, and made SQ change from amber to green when the audio gate opens</li>

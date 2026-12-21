@@ -840,6 +840,7 @@ function sendFilter2(idx) {
         _lastWsOpenTs = Date.now();
         backendFreqSeen = false;
         backendShiftSeen = false;
+        window.ka9qNotches?.resetReceiver();
         try { if (typeof resetControlState === 'function') resetControlState(); } catch (e) {}
         if (ws && ws.readyState === WebSocket.OPEN) {
           /* Always force a known spectrum state on connect.
@@ -875,6 +876,7 @@ function sendFilter2(idx) {
         } catch (e) { console.warn('Failed to read UI state for reconnect sends', e); }
         window.ka9qCwDecoder?.syncMode();
         window.ka9qCwDecoder?.resetStream();
+        window.ka9qNotches?.syncMode();
         updateCWMarker();
         // If audio was running prior to reconnect, restart it after initial
         // mode/frequency commands have been sent so backend audio follows.
@@ -1327,6 +1329,7 @@ function sendFilter2(idx) {
       function on_ws_close(evt) {
         console.log("WebSocket closed:", evt);
         if (_wsHeartbeatWatchdog) { clearInterval(_wsHeartbeatWatchdog); _wsHeartbeatWatchdog = null; }
+        window.ka9qNotches?.resetReceiver();
       }
 
       async function on_ws_message(evt) {
@@ -1765,6 +1768,13 @@ function sendFilter2(idx) {
                   applyFrequencyFromServer(statusFreqHz);
                 }
               }
+              window.ka9qNotches?.updateReceiver({
+                mode: statusPreset,
+                frequencyHz: statusFreqHz,
+                shiftHz: statusShiftHz,
+                lowHz: Number.isFinite(statusLow) ? statusLow : null,
+                highHz: Number.isFinite(statusHigh) ? statusHigh : null
+              });
               // Feed FM squelch from one complete receiver status, independent of spectrum updates.
               const statusBandwidth = Math.abs(statusHigh - statusLow);
               if (statusPreset === 'fm' && statusFreqHz !== null && statusBandwidth > 0 &&
@@ -2781,6 +2791,7 @@ function sendFilter2(idx) {
       }
       if (modeEl) modeEl.value = selected_mode;
       window.ka9qCwDecoder?.syncMode();
+      window.ka9qNotches?.syncMode();
       try { ensurePcmPlayer(); } catch (e) {}
       saveSettings();
       setFilterEdgesForMode(selected_mode);
@@ -3951,6 +3962,7 @@ function setDefaultSettings(writeToStorage = true) {
   spectrum.cursor_active = false;
   document.getElementById("mode").value = "am";
   window.ka9qCwDecoder?.syncMode();
+  window.ka9qNotches?.syncMode();
   // Keep target_preset in sync with the UI default mode
   target_preset = document.getElementById("mode").value;
   increment = 1000;
@@ -4096,6 +4108,7 @@ function loadSettings() {
     target_preset = preset;
   }
   window.ka9qCwDecoder?.syncMode();
+  window.ka9qNotches?.syncMode();
   const savedCWShift = getSavedCWShift();
   if (savedCWShift !== null) {
     if (isCWMode(preset || target_preset)) shiftHz = savedCWShift;

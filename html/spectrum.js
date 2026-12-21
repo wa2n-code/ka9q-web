@@ -296,7 +296,8 @@ function Spectrum(id, options) {
 
     function beginGraphGesture(point, button, touch) {
         if (button === 0) { // Primary button or touch: tap, pan, or grab a filter edge.
-            const edgePixels = window.filterEdgeDragEnabled ? spectrum.getFilterEdgeScreenX() : null;
+            const edgePixels = window.filterEdgeDragEnabled && !window.ka9qNotches?.isArmed()
+                ? spectrum.getFilterEdgeScreenX() : null;
             if (edgePixels) {
                 const x = point.clientX - spectrum.canvas.getBoundingClientRect().left;
                 const distLow = Math.abs(x - edgePixels.xLow);
@@ -483,6 +484,10 @@ function Spectrum(id, options) {
             const distanceX = Math.abs(point.clientX - leftStartX);
             const distanceY = Math.abs(point.clientY - leftStartY);
             if (!leftDragStarted && !dragStarted && dragDuration < 250 && distanceX < threshold && (!touch || distanceY < threshold)) {
+                if (window.ka9qNotches?.pick(spectrum, leftStartX, leftStartY)) {
+                    cancelGraphGesture();
+                    return;
+                }
                 const hzPerPixel = spectrum.spanHz / spectrum.canvas.width;
                 const clickedHz = spectrum.centerHz + (leftStartX - rect.left - spectrum.canvas.width / 2) * hzPerPixel;
                 let freq_khz = clickedHz / 1000;
@@ -1279,6 +1284,7 @@ Spectrum.prototype.drawSpectrum = function(bins) {
     } catch (err) {
         try { console.log('drawSpectrum: ctx.drawImage failed', err); } catch (e) {}
     }
+    window.ka9qNotches?.drawMarkers(this);
 }
 
 /**

@@ -1,0 +1,320 @@
+(() => {
+  'use strict';
+
+  const modes = new Set(['usb', 'lsb', 'cwu', 'cwl']);
+  const minWidthHz = 5;
+  const maxWidthHz = 500;
+
+  function audioCenter(notch, receiver, sampleRate = Infinity) {
+    if (notch.rfHz === null || !modes.has(receiver.mode) ||
+        ![receiver.frequencyHz, receiver.lowHz, receiver.highHz].every(Number.isFinite)) return null;
+
+    const offset = notch.rfHz - receiver.frequencyHz;
+    if (offset < receiver.lowHz || offset > receiver.highHz) return null;
+    if ((receiver.mode === 'usb' && offset <= 0) || (receiver.mode === 'lsb' && offset >= 0)) return null;
+
+    // radiod applies a signed shift to the filtered complex baseband before
+    // taking its real part for SSB/CW audio.
+    const cw = receiver.mode === 'cwu' || receiver.mode === 'cwl';
+    if (cw && !Number.isFinite(receiver.shiftHz)) return null;
+    const center = Math.abs(offset + (receiver.shiftHz ?? 0));
+    return center > 0 && center < sampleRate / 2 ? center : null;
+  }
+
+  class BiquadNotch {
+    constructor(center, width, sampleRate, channels) {
+      // Audio EQ Cookbook notch. tan(pi * width / rate) gives the desired
+      // full width in Hz between the digital filter's half-power points.
+      const alpha = Math.tan(Math.PI * width / sampleRate);
+      this.b0 = 1 / (1 + alpha);
+      this.b1 = -2 * Math.cos(2 * Math.PI * center / sampleRate) * this.b0;
+      this.a2 = (1 - alpha) * this.b0;
+      this.delay1 = new Float64Array(channels);
+      this.delay2 = new Float64Array(channels);
+    }
+
+    step(sample, channel) {
+      const output = this.b0 * sample + this.delay1[channel];
+      this.delay1[channel] = this.b1 * (sample - output) + this.delay2[channel];
+      this.delay2[channel] = this.b0 * sample - this.a2 * output;
+      return output;
+    }
+  }
+
+  class NotchStage {
+    constructor(sampleRate, channels) {
+      this.sampleRate = sampleRate;
+      this.channels = channels;
+      this.transitionFrames = Math.max(1, Math.round(.012 * sampleRate));
+      this.reset();
+    }
+
+    reset() {
+      this.center = null;
+      this.width = 0;
+      this.filter = this.previous = null;
+      this.remaining = 0;
+    }
+
+    process(samples, center, width) {
+      if (!this.remaining && (this.center !== center || (center !== null && this.width !== width))) {
+        this.previous = this.filter;
+        this.center = center;
+        this.width = width;
+        this.filter = center === null ? null : new BiquadNotch(center, width, this.sampleRate, this.channels);
+        this.remaining = this.transitionFrames;
+      }
+      if (!this.filter && !this.remaining) return;
+
+      for (let start = 0; start < samples.length; start += this.channels) {
+        const mix = 1 - this.remaining / this.transitionFrames;
+        for (let channel = 0; channel < this.channels; channel++) {
+          const index = start + channel;
+          const sample = samples[index];
+          const wet = this.filter ? this.filter.step(sample, channel) : sample;
+          if (this.remaining) {
+            const old = this.previous ? this.previous.step(sample, channel) : sample;
+            samples[index] = old + mix * (wet - old);
+          } else {
+            samples[index] = wet;
+          }
+        }
+        if (this.remaining && --this.remaining === 0) this.previous = null;
+      }
+    }
+  }
+
+  class NotchBank {
+    constructor(sampleRate, channels) {
+      this.sampleRate = sampleRate;
+      this.channels = channels;
+      this.stages = [new NotchStage(sampleRate, channels), new NotchStage(sampleRate, channels)];
+      this.nextTimestamp = this.nextSequence = null;
+    }
+
+    process(samples, notches, receiver, timestamp, sequence) {
+      if (samples.length % this.channels !== 0) return;
+      if (Number.isInteger(timestamp) && Number.isInteger(sequence)) {
+        if (this.nextTimestamp !== null &&
+            (timestamp !== this.nextTimestamp || sequence !== this.nextSequence)) {
+          for (const stage of this.stages) stage.reset();
+        }
+        this.nextTimestamp = (timestamp + samples.length / this.channels) >>> 0;
+        this.nextSequence = (sequence + 1) & 0xffff;
+      }
+      for (const [index, stage] of this.stages.entries()) {
+        const notch = notches[index];
+        stage.process(samples, audioCenter(notch, receiver, this.sampleRate), notch.widthHz);
+      }
+    }
+  }
+
+  if (typeof module === 'object') module.exports = {audioCenter, NotchBank};
+  if (typeof document === 'undefined') return;
+
+  const controls = document.getElementById('rf-notch-controls');
+  if (!controls) return;
+  const mode = document.getElementById('mode');
+  const receiverPanel = document.getElementById('receiver');
+  const meterPanel = document.getElementById('signal-meter-panel');
+  const settingsButton = document.getElementById('notch-settings-button');
+  const settings = document.getElementById('rf-notch-settings');
+  const closeSettings = document.getElementById('close-notch-settings');
+  const prompt = document.getElementById('notch-prompt');
+  const slots = [...settings.querySelectorAll('[data-notch-slot]')].map((row, i) => ({
+    rfHz: null,
+    widthHz: 30,
+    name: `N${i + 1}`,
+    color: i === 0 ? '#ffd37a' : '#e7a9ff',
+    button: document.getElementById(`set-notch-${i + 1}`),
+    frequency: row.querySelector('[data-notch-frequency]'),
+    width: row.querySelector('[data-notch-width]'),
+    clear: row.querySelector('[data-notch-clear]'),
+    status: row.querySelector('[data-notch-status]')
+  }));
+
+  let armed = null;
+  let receiver = {};
+  let banks = new WeakMap();
+  let sampleRate = Infinity;
+
+  function refreshSpectrum() {
+    if (window.spectrum?.bin_copy?.length) {
+      // Use the last trace when the spectrum is paused without advancing waterfall history.
+      window.spectrum.drawSpectrumWaterfall(window.spectrum.bin_copy, false, true, true);
+    }
+  }
+
+  function updateSettings() {
+    let redraw = false;
+    for (const slot of slots) {
+      const active = audioCenter(slot, receiver, sampleRate) !== null;
+      if (active !== slot.active) redraw = true;
+      slot.active = active;
+      slot.clear.disabled = slot.rfHz === null;
+      const status = slot.rfHz === null ? 'Unset' : active ? 'Active' : 'Standby';
+      if (slot.status.textContent !== status) slot.status.textContent = status;
+    }
+    return redraw;
+  }
+
+  function arm(slot) {
+    armed = slot;
+    for (const item of slots) item.button.setAttribute('aria-pressed', String(item === slot));
+    prompt.hidden = !slot;
+    prompt.textContent = slot ? `Click or tap an RF signal for ${slot.name}.` : '';
+  }
+
+  function showSettings(show) {
+    settings.hidden = !show;
+    meterPanel.inert = show;
+    settingsButton.setAttribute('aria-expanded', String(show));
+  }
+
+  function syncMode() {
+    const show = modes.has(mode.value);
+    settingsButton.disabled = !show;
+    if (show === !controls.hidden) return;
+    controls.hidden = !show;
+    if (!show) {
+      arm(null);
+      showSettings(false);
+    }
+    refreshSpectrum();
+  }
+
+  function setFrequency(slot, hz) {
+    slot.rfHz = hz;
+    slot.frequency.value = hz === null ? '' : (hz / 1000).toFixed(3);
+    arm(null);
+    updateSettings();
+    refreshSpectrum();
+  }
+
+  function pick(graph, clientX, clientY) {
+    if (armed === null) return false;
+    const bounds = graph.canvas.getBoundingClientRect();
+    const x = (clientX - bounds.left) / bounds.width;
+    const y = (clientY - bounds.top) / bounds.height;
+    const hz = Math.round(graph.centerHz + (x - .5) * graph.spanHz);
+    if (graph.bin_copy?.length && graph.spanHz > 0 && x >= 0 && x <= 1 && y >= 0 &&
+        y < graph.spectrumHeight / graph.canvas.height && Number.isSafeInteger(hz) && hz >= 0) {
+      setFrequency(armed, hz);
+    }
+    return true;
+  }
+
+  function drawMarkers(graph) {
+    if (controls.hidden || !(graph.spanHz > 0)) return;
+    const {ctx, start_freq: low, spanHz, spectrumHeight: height} = graph;
+    ctx.save();
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textBaseline = 'bottom';
+    for (const [i, slot] of slots.entries()) {
+      if (slot.rfHz === null) continue;
+      const x = (slot.rfHz - low) * graph.canvas.width / spanHz;
+      if (x < 0 || x > graph.canvas.width) continue;
+      ctx.globalAlpha = slot.active ? 1 : .58;
+      ctx.strokeStyle = ctx.fillStyle = slot.color;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(Math.round(x) + .5, 16);
+      ctx.lineTo(Math.round(x) + .5, height);
+      ctx.stroke();
+      const labelRight = x <= graph.canvas.width - 21;
+      ctx.textAlign = labelRight ? 'left' : 'right';
+      ctx.fillText(slot.name, x + (labelRight ? 3 : -3), height - 3 - i * 12);
+    }
+    ctx.restore();
+  }
+
+  for (const slot of slots) {
+    slot.button.addEventListener('click', () => {
+      showSettings(false);
+      arm(armed === slot ? null : slot);
+    });
+    slot.frequency.addEventListener('change', () => {
+      const hz = Math.round(slot.frequency.valueAsNumber * 1000);
+      if (!slot.frequency.value) setFrequency(slot, null);
+      else if (Number.isSafeInteger(hz) && hz >= 0) setFrequency(slot, hz);
+      else slot.frequency.value = slot.rfHz === null ? '' : (slot.rfHz / 1000).toFixed(3);
+    });
+    slot.width.addEventListener('change', () => {
+      const width = slot.width.valueAsNumber;
+      if (Number.isFinite(width)) slot.widthHz = Math.max(minWidthHz, Math.min(maxWidthHz, Math.round(width)));
+      slot.width.value = slot.widthHz;
+    });
+    slot.clear.addEventListener('click', () => {
+      setFrequency(slot, null);
+      slot.frequency.focus();
+    });
+  }
+
+  settingsButton.addEventListener('click', () => {
+    arm(null);
+    showSettings(settings.hidden);
+    if (!settings.hidden) {
+      settings.scrollIntoView({block: 'nearest', inline: 'nearest'});
+      closeSettings.focus({preventScroll: true});
+    }
+  });
+  closeSettings.addEventListener('click', () => {
+    showSettings(false);
+    settingsButton.focus({preventScroll: true});
+  });
+  settings.addEventListener('keydown', event => {
+    if (event.target.tagName !== 'INPUT' || event.key === 'Escape') return;
+    event.stopPropagation();
+    if (event.key === 'Enter') event.target.blur();
+  });
+  receiverPanel.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || (armed === null && settings.hidden)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const button = armed?.button ?? settingsButton;
+    arm(null);
+    showSettings(false);
+    button.focus();
+  });
+  document.addEventListener('pointerdown', event => {
+    if (!settings.hidden && !settings.contains(event.target) && !settingsButton.contains(event.target)) showSettings(false);
+  });
+  mode.addEventListener('change', syncMode);
+
+  window.ka9qNotches = {
+    syncMode, drawMarkers, pick,
+    isArmed: () => armed !== null,
+    updateReceiver(report) {
+      const changed = Object.entries(report).some(([key, value]) => value !== null && receiver[key] !== value);
+      if (!changed) return;
+      for (const [key, value] of Object.entries(report)) {
+        if (value !== null) receiver[key] = value;
+      }
+      if (updateSettings()) refreshSpectrum();
+    },
+    resetReceiver() {
+      receiver = {};
+      banks = new WeakMap();
+      sampleRate = Infinity;
+      if (updateSettings()) refreshSpectrum();
+    },
+    filter(samples, player, timestamp, sequence) {
+      const rate = Number(player.option.sampleRate);
+      const channels = Number(player.option.channels);
+      let bank = banks.get(player);
+      if (!bank && slots.every(slot => slot.rfHz === null)) return;
+      if (!Number.isFinite(rate) || rate <= 2 * maxWidthHz || !Number.isInteger(channels) || channels < 1) return;
+      if (!bank) {
+        bank = new NotchBank(rate, channels);
+        banks.set(player, bank);
+      }
+      if (sampleRate !== rate) {
+        sampleRate = rate;
+        if (updateSettings()) refreshSpectrum();
+      }
+      bank.process(samples, slots, receiver, timestamp, sequence);
+    }
+  };
+  syncMode();
+  updateSettings();
+})();

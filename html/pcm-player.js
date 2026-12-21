@@ -159,12 +159,14 @@ PCMPlayer.prototype.feed = function(data, timestamp, sequence) {
         console.log("feed: not typed array");
         return;
     }
-    // Decode the received tone before playback gain, pan, or autoplay restrictions.
+    // Filter at the received sample rate before playback gain, pan, or CW decoding.
     const cw = window.ka9qCwDecoder;
-    let fdata;
-    if (cw?.receiving()) {
-        fdata = this.getFormatedValue(data);
-        if (fdata?.length) cw.listen(fdata, this, timestamp, sequence);
+    const decoding = cw?.receiving();
+    const canPlay = this.audioCtx && this.audioCtx.state !== 'suspended';
+    const fdata = canPlay || decoding ? this.getFormatedValue(data) : null;
+    if (fdata?.length) {
+        window.ka9qNotches?.filter(fdata, this, timestamp, sequence);
+        if (decoding) cw.listen(fdata, this, timestamp, sequence);
     }
     if (!this.audioCtx) return;
     if (this.audioCtx.state === 'suspended') {
@@ -176,8 +178,7 @@ PCMPlayer.prototype.feed = function(data, timestamp, sequence) {
         }
         return;
     }
-    fdata ??= this.getFormatedValue(data);
-    if (!fdata || !fdata.length) return;
+    if (!fdata?.length) return;
     this.pendingChunks.push(fdata);
     this.pendingSamples += fdata.length;
 
