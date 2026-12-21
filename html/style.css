@@ -248,6 +248,16 @@ input[type="checkbox"] { margin: 0; }
   gap: 6px;
   font-size: .875rem;
 }
+.panel, .squelch-popover {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.panel :is(input, textarea), .squelch-popover :is(input, textarea) {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}
 .panel label { font-weight: 600; white-space: nowrap; }
 .panel-title {
   margin: 0;
@@ -486,9 +496,11 @@ input[type="checkbox"] { margin: 0; }
   align-items: center;
   gap: 5px 8px;
 }
-.rf-notch-row label { display: grid; gap: 2px; white-space: normal; }
+.rf-notch-field { display: grid; gap: 2px; white-space: normal; }
 #rf-notch-settings :is(input, button) { min-height: 24px; padding: 1px 5px; border-radius: 6px; }
 .rf-notch-row input { width: 100%; font-size: inherit; }
+.notch-stepper { position: relative; min-width: 0; }
+.notch-caret-buttons { display: none; }
 .rf-notch-footer {
   grid-column: 1 / -1;
   display: flex;
@@ -901,6 +913,43 @@ input[type="checkbox"] { margin: 0; }
   #touch-drag-mode { display: flex; }
   input[type="text"], input[type="number"], select, textarea { font-size: max(1rem, 1em); }
   .display-controls button, .dialog-close button { min-height: 40px; }
+}
+
+@media (pointer: coarse) {
+  #rf-notch-settings .rf-notch-row input { min-height: 32px; }
+  #rf-notch-settings .notch-stepper input {
+    padding-inline: 4px 1.25rem;
+    appearance: textfield;
+  }
+  #rf-notch-settings .notch-stepper input::-webkit-inner-spin-button { appearance: none; }
+  #rf-notch-settings .notch-caret-buttons {
+    position: absolute;
+    inset-block: 1px;
+    inset-inline-end: 1px;
+    inline-size: 1.15rem;
+    display: grid;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    overflow: hidden;
+    border-inline-start: 1px solid var(--control-border);
+    border-start-end-radius: 5px;
+    border-end-end-radius: 5px;
+  }
+  #rf-notch-settings .notch-caret-buttons button {
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 0;
+    font-size: .7rem;
+    line-height: 1;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  #rf-notch-settings .notch-caret-buttons button + button { border-block-start: 1px solid var(--control-border); }
+  #rf-notch-settings .notch-caret-buttons button:active:not(:disabled) { background: var(--control-active); }
+  #rf-notch-settings .notch-caret-buttons button:focus-visible { outline-offset: -2px; }
 }
 
 @media (orientation: landscape) and (max-height: 540px) and (max-width: 1100px) {

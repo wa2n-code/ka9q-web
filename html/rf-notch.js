@@ -121,12 +121,14 @@
   const closeSettings = document.getElementById('close-notch-settings');
   const prompt = document.getElementById('notch-prompt');
   const slots = [...settings.querySelectorAll('[data-notch-slot]')].map((row, i) => ({
+    row,
     rfHz: null,
     widthHz: 30,
     name: `N${i + 1}`,
     color: i === 0 ? '#ffd37a' : '#e7a9ff',
     button: document.getElementById(`set-notch-${i + 1}`),
     frequency: row.querySelector('[data-notch-frequency]'),
+    freqSteppers: [...row.querySelectorAll('[data-notch-freq-step]')],
     width: row.querySelector('[data-notch-width]'),
     clear: row.querySelector('[data-notch-clear]'),
     status: row.querySelector('[data-notch-status]')
@@ -158,6 +160,7 @@
       slot.active = active;
       if (active) anyActive = true;
       slot.clear.disabled = slot.rfHz === null;
+      for (const stepper of slot.freqSteppers) stepper.disabled = slot.rfHz === null;
       const status = slot.rfHz === null ? 'Unset' : active ? 'Active' : 'Standby';
       if (slot.status.textContent !== status) slot.status.textContent = status;
     }
@@ -269,6 +272,52 @@
     ctx.restore();
   }
 
+  function setWidth(slot, width) {
+    const next = Math.max(minWidthHz, Math.min(maxWidthHz, Math.round(width)));
+    const changed = next !== slot.widthHz;
+    slot.widthHz = next;
+    slot.width.value = next;
+    if (changed) refreshSpectrum();
+  }
+
+  function bindHoldStepper(button, onStep) {
+    let holdDelay = 0;
+    let holdRepeat = 0;
+
+    const stopHold = () => {
+      clearTimeout(holdDelay);
+      clearInterval(holdRepeat);
+      holdDelay = holdRepeat = 0;
+    };
+
+    button.addEventListener('pointerdown', event => {
+      if (button.disabled || !event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
+      event.preventDefault();
+      stopHold();
+      try { button.setPointerCapture?.(event.pointerId); } catch {}
+      onStep(0);
+      let ticks = 0;
+      holdDelay = setTimeout(() => {
+        holdRepeat = setInterval(() => {
+          if (settings.hidden || button.disabled) {
+            stopHold();
+            return;
+          }
+          ticks++;
+          onStep(ticks);
+        }, 60);
+      }, 350);
+    });
+    button.addEventListener('contextmenu', event => event.preventDefault());
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      button.addEventListener(type, stopHold);
+    }
+    button.addEventListener('click', event => {
+      event.preventDefault();
+      if (!button.disabled && event.detail === 0) onStep(0);
+    });
+  }
+
   for (const slot of slots) {
     slot.button.addEventListener('click', () => {
       arm(armed === slot ? null : slot);
@@ -279,6 +328,14 @@
       else if (Number.isSafeInteger(hz) && hz >= 0) setFrequency(slot, hz);
       else slot.frequency.value = slot.rfHz === null ? '' : (slot.rfHz / 1000).toFixed(3);
     });
+    for (const stepper of slot.freqSteppers) {
+      const direction = Number(stepper.dataset.notchFreqStep);
+      bindHoldStepper(stepper, ticks => {
+        if (slot.rfHz === null) return;
+        const stepHz = ticks >= 25 ? 10 : ticks >= 9 ? 5 : 1;
+        setFrequency(slot, Math.max(0, slot.rfHz + direction * stepHz));
+      });
+    }
     slot.width.addEventListener('input', () => {
       if (slot.width.validity.badInput) return;
       const width = slot.width.valueAsNumber;
@@ -291,10 +348,15 @@
     });
     slot.width.addEventListener('change', () => {
       const width = slot.width.valueAsNumber;
-      if (Number.isFinite(width)) slot.widthHz = Math.max(minWidthHz, Math.min(maxWidthHz, Math.round(width)));
-      slot.width.value = slot.widthHz;
-      refreshSpectrum();
+      if (Number.isFinite(width)) setWidth(slot, width);
+      else slot.width.value = slot.widthHz;
     });
+    for (const stepper of slot.row.querySelectorAll('[data-notch-width-step]')) {
+      const direction = Number(stepper.dataset.notchWidthStep);
+      bindHoldStepper(stepper, ticks => {
+        setWidth(slot, slot.widthHz + direction * (ticks >= 12 ? 5 : 1));
+      });
+    }
     slot.clear.addEventListener('click', () => {
       setFrequency(slot, null);
       slot.frequency.focus();
