@@ -468,7 +468,6 @@
       let userTypedFreq = false;
       let userTypedFreqTimer = null;
       var autoscaleMode = "on"; // "off" (manual only), "on" (auto on events), "auto" (continuous averaging)
-      var enableAnalogSMeter = false;
       var enableBandEdges = false;
       // pending spectrum average to send once websocket opens
       var pendingSpectrumAverage = null;
@@ -3861,7 +3860,6 @@ function saveSettings() {
   localStorage.setItem("switchModesByFrequency", document.getElementById("cksbFrequency").checked.toString());
   localStorage.setItem("startAudioOnLaunch", document.getElementById("startAudioOnLaunch").checked.toString());
   localStorage.setItem("autoscaleMode", autoscaleMode);
-  localStorage.setItem("enableAnalogSMeter",enableAnalogSMeter);
   localStorage.setItem("enableBandEdges", enableBandEdges);
   try { localStorage.setItem("keepFreqCentered", (document.getElementById("ckKeepFreqCentered") && document.getElementById("ckKeepFreqCentered").checked) ? "true" : "false"); } catch (e) {}
   var volumeControlNumber = document.getElementById("volume_control").valueAsNumber;
@@ -3987,9 +3985,6 @@ function setDefaultSettings(writeToStorage = true) {
   document.getElementById("startAudioOnLaunch").checked = true;
   autoscaleMode = "on";
   document.getElementById("autoscaleModeSelect").value = "on";
-  enableAnalogSMeter = true; // Default to analog S-Meter on
-  document.getElementById("ckAnalogSMeter").checked = enableAnalogSMeter;
-  setAnalogMeterVisible(enableAnalogSMeter); // Set the visibility of the analog S-Meter based on the default setting
   enableBandEdges = false; // Default to not show band edges
   var beEl = document.getElementById('ckShowBandEdges');
   if (beEl) beEl.checked = enableBandEdges;
@@ -4036,7 +4031,6 @@ function setDefaultSettings(writeToStorage = true) {
     try { localStorage.setItem("switchModesByFrequency", (document.getElementById("cksbFrequency") && document.getElementById("cksbFrequency").checked) ? "true" : "false"); } catch (e) {}
     try { localStorage.setItem("startAudioOnLaunch", document.getElementById("startAudioOnLaunch").checked.toString()); } catch (e) { console.warn('Failed to save audio startup setting:', e); }
     try { localStorage.setItem("autoscaleMode", autoscaleMode); } catch (e) {}
-    try { localStorage.setItem("enableAnalogSMeter", enableAnalogSMeter ? "true" : "false"); } catch (e) {}
     try { localStorage.setItem("enableBandEdges", enableBandEdges ? "true" : "false"); } catch (e) {}
   }
 }
@@ -4154,10 +4148,6 @@ function loadSettings() {
   }
   try { document.getElementById("autoscaleModeSelect").value = autoscaleMode; } catch (e) {}
 
-  enableAnalogSMeter = getLS("enableAnalogSMeter", v => (v === "true"), enableAnalogSMeter);
-  try { document.getElementById("ckAnalogSMeter").checked = enableAnalogSMeter; } catch (e) {}
-  setAnalogMeterVisible(enableAnalogSMeter);
-
   enableBandEdges = getLS("enableBandEdges", v => (v === "true"), enableBandEdges);
   try { const beEl = document.getElementById('ckShowBandEdges'); if (beEl) beEl.checked = enableBandEdges; } catch (e) {}
   // adoptOnParameterMismatch client-side option removed; adoption is driven by backend shift
@@ -4245,7 +4235,7 @@ function diagnosticCheckSettings(showAlert = true) {
     "averaging","maxHold","paused","decay","cursor_active",
     "preset","step","colorIndex","meterIndex","cursor_freq",
     "check_max","check_min","switchModesByFrequency","autoscaleMode",
-    "enableAnalogSMeter","enableBandEdges","volume_control","frequency_memories"
+    "enableBandEdges","volume_control","frequency_memories"
   ];
   const missing = expected.filter(k => {
     try { return localStorage.getItem(k) === null; } catch (e) { return true; }
@@ -4409,13 +4399,6 @@ const bandOptions = {
 	]
 
 };
-
-// --- Ensure setAnalogMeterVisible is defined before use ---
-function setAnalogMeterVisible(visible) {
-    document.getElementById('sMeter').hidden = !visible;
-    enableAnalogSMeter = visible;
-    saveSettings();
-}
 
 // Ensure a global setShowBandEdges exists so inline onchange handlers won't fail
 function setShowBandEdges(checked) {
@@ -4851,7 +4834,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.93.6')
+    fetch('optionsDialog.html?v=2.93.7')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();

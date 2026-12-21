@@ -162,7 +162,7 @@ input[type="checkbox"] { margin: 0; }
 }
 #fullscreen-toggle, #touch-drag-mode { display: none; }
 #fullscreen-toggle {
-  min-height: 36px;
+  min-height: 32px;
   padding-inline: 8px;
   border-radius: 8px;
   background: #181818;
@@ -181,7 +181,7 @@ input[type="checkbox"] { margin: 0; }
 }
 #touch-drag-mode button {
   min-inline-size: 46px;
-  min-block-size: 34px;
+  min-block-size: 30px;
   padding: 1px 6px;
   border: 0;
   border-radius: 0;
@@ -449,7 +449,7 @@ input[type="checkbox"] { margin: 0; }
   font-size: 9px;
   line-height: 1;
 }
-.audio-actions, .zoom-actions {
+.audio-actions, .audio-format, .zoom-actions {
   display: grid;
   grid-template-columns: minmax(0, 10rem) 3.25rem minmax(0, 10rem);
   justify-content: center;
@@ -457,13 +457,14 @@ input[type="checkbox"] { margin: 0; }
   gap: 6px;
 }
 .zoom-actions .zoom-center-toggle { grid-column: 1 / 3; justify-self: center; }
-.zoom-audio-stack :is(.audio-actions, .zoom-actions) > button {
+.zoom-audio-stack :is(.audio-actions, .audio-format, .zoom-actions) > button {
   min-height: 24px;
   padding: 1px 4px;
   font-size: .8125rem;
   white-space: nowrap;
 }
-.audio-format { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.audio-format-controls, .audio-rate { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.audio-format-controls { grid-column: 1 / 3; flex-wrap: wrap; }
 .audio-format select {
   flex-shrink: 0;
   padding-inline: 5px 18px;
@@ -472,7 +473,7 @@ input[type="checkbox"] { margin: 0; }
 .audio-actions > .audio-button { color: var(--audio-violet); }
 .audio-actions > .record-button { color: var(--record-red); }
 .pcm-control { display: flex; align-items: center; justify-content: center; gap: 4px; }
-#notch-settings-button { margin-inline-start: auto; padding-inline: 5px; }
+#notch-settings-button { border-width: 2px; }
 #notch-settings-button[aria-expanded="true"] { background: var(--control-active); border-color: var(--blue); }
 #notch-settings-button.is-active { background: #ffe8a3; border-color: #9b7010; color: #302200; }
 .dark-mode #notch-settings-button.is-active { background: #4b3a12; border-color: #ffd37a; color: #ffd37a; }
@@ -812,7 +813,7 @@ input[type="checkbox"] { margin: 0; }
 .help-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .help-columns h3 { margin: 0; }
 .display-controls { display: grid; gap: 6px; }
-.dark-mode-control { display: flex; align-items: center; gap: 5px; justify-self: start; }
+.dark-mode-control { display: flex; align-items: center; gap: 5px; justify-self: start; margin-block-start: 6px; }
 .nudge-row { display: grid; grid-template-columns: 1fr 36px 36px 5.75rem; align-items: center; gap: 6px; }
 .nudge-row input[type="number"] { padding-inline: 6px 4px; font-variant-numeric: tabular-nums; }
 .display-controls .slider-row { grid-template-columns: 4.5rem minmax(0, 1fr) 3.75rem; }
@@ -846,7 +847,7 @@ input[type="checkbox"] { margin: 0; }
 .advanced-row button { padding-inline: 6px; }
 .advanced-row input[type="number"] { width: 4rem; padding-inline: 4px; }
 
-.cursor-readout { position: absolute; inset-inline-start: max(8px, env(safe-area-inset-left)); bottom: 6px; padding: 2px 5px; background: #181818; color: #fff; font-size: .75rem; pointer-events: none; }
+.cursor-readout { position: absolute; inset-inline-start: max(8px, env(safe-area-inset-left)); bottom: 6px; padding: 2px 5px; background: #181818; color: #fff; font-size: 1.5rem; pointer-events: none; }
 .alt-active { color: var(--alt-color); border: 2px solid currentColor; }
 #audiospan:empty { display: none; }
 #audiospan { font-size: .75rem; }
@@ -1002,7 +1003,7 @@ input[type="checkbox"] { margin: 0; }
   .frequency-row { gap: 4px; }
   #freq { font-size: clamp(1.125rem, 2.55vw, 1.5rem); min-height: 34px; }
   .slider-row { min-height: 22px; }
-  .audio-format, .filter-edges { gap: 4px; }
+  .filter-edges { gap: 4px; }
   .meter-panel { gap: 5px; }
   .meter-face { height: 85px; }
   .meter-bar { height: 13px; }
@@ -1031,10 +1032,9 @@ input[type="checkbox"] { margin: 0; }
 }
 
 @media (orientation: landscape) and (max-width: 650px) {
-  .audio-format, .audio-format .audio-processing-buttons { gap: 2px; }
+  .audio-format-controls, .audio-rate, .audio-format .audio-processing-buttons { gap: 2px; }
   .audio-format select { padding-inline: 3px 16px; }
   .audio-format .audio-processing-buttons button, #cw-decode-open { padding-inline: 3px; }
-  #notch-settings-button { padding-inline: 4px; }
 }
 
 @container (max-width: 714px) {

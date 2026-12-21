@@ -380,7 +380,6 @@ function createUpdateSMeter() {
 }
 
 function refreshAnalogNeedle() {
-    if (!enableAnalogSMeter) return;
     const type = meterSelect.value;
     const isPassbandSnr = type === passbandSnrType;
     const scale = meterScales[type];
