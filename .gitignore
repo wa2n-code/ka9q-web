@@ -26,3 +26,4 @@ Temporary Items
 # Ignore analysis / tooling outputs
 tools/
 html/version.json
+config_paths.h
