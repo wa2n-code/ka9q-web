@@ -2,6 +2,11 @@
 
 A browser-based SDR front end for [`ka9q-radio`](https://github.com/ka9q/ka9q-radio), originally created by John Melton (G0ORX) and updated for single-session per-client isolation behind `nginx` and `systemd` socket activation.
 
+## What's New in v2.93.3
+
+- The **Zoom** panel now has **Autoscale** beside **Auto Zoom Center**.
+- The **RF Notch** panel now has three independently adjustable notches and shows a warning when opened outside SSB or CW.
+
 ## How It Works (v2.91+)
 
 - **`nginx`** serves the static web application (`radio.html`, `radio.js`, CSS, `version.json`), handles optional IP blacklisting, and reverse-proxies WebSocket connections (`/ws`) to `127.0.0.1:8082`.
@@ -279,7 +284,7 @@ The decoder processes one carrier at a time from the browser's received PCM or O
 
 ### RF-locked notches
 
-In USB, LSB, CWU, or CWL, open **Notch** in the Audio panel to show the RF Notch controls over the signal meter. Click **Set N1** or **Set N2** and then click or tap the interfering signal on the spectrum, or enter either frequency directly to the nearest Hz. Zoom in for finer placement. The Notch panel stays open while you place notches, adjust widths (5 to 500 Hz, default 30 Hz), clear a notch, or retune, until you press **Close**.
+In USB, LSB, CWU, or CWL, open **Notch** in the Audio panel to show the RF Notch controls over the signal meter. Click **Set Notch 1**, **Set Notch 2**, or **Set Notch 3**, then click or tap the interfering signal on the spectrum. You can also enter the frequency directly to the nearest Hz. Zoom in for finer placement. The Notch panel stays open while you place notches, adjust widths (5 to 500 Hz, default 30 Hz), clear a notch, or retune, until you press **Close**. In other modes, **Notch** displays a warning.
 
 The marker stays at that RF frequency when you retune. Each notch returns to **Active** when its frequency is in the received passband and goes to **Standby** when it is outside. The browser applies the notches to received PCM or Opus audio before CW decoding and playback.
 
