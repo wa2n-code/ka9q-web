@@ -53,7 +53,7 @@ What `make` and `sudo make install` do:
 - `make` compiles `ka9q-web` (linking only `-lbsd -lm -pthread`) and generates `html/version.json` with the current version and git commit count.
 - `sudo make install` installs:
   - Binary: `/usr/local/sbin/ka9q-web`
-  - Static web assets: `/usr/local/share/ka9q-web/html/` (including `radio.html`, `radio.js`, `receiver-ui.js`, `cw-decoder.js`, `style.css`, and `version.json`)
+  - Static web assets: `/usr/local/share/ka9q-web/html/` (including `radio.html`, `radio.js`, `receiver-ui.js`, `cw-decoder.js`, `rf-notch.js`, `style.css`, and `version.json`)
 
 Optional: if you need the sample RX888 `radiod` configuration installed into `/etc/radio/`:
 ```bash
@@ -249,16 +249,24 @@ Blocked clients receive `403 Forbidden` directly from `nginx` before any static 
 
 The current version and build index appear in Detailed Parametrics and Help / About. If upgrading from an earlier version and your browser still shows cached styles, press `Ctrl+F5` (or `Ctrl+Shift+R`) once.
 
-### Live CW decoding (v2.92.17)
+### Live CW decoding
 
 Select **CWU** or **CWL**, start audio, and click **CW Decode** in the Audio panel. The decoder opens over Channel Memory and displays live Morse text, the detected tone, and an estimated sending speed in WPM. **Close** restores Channel Memory and keeps the transcript available for the current browser session.
 
-- **Pitch** sets the desired decode tone in Hz. Leave the field blank to follow the receiver's configured CW pitch.
+- **Pitch** sets the desired decode tone in Hz. As of v2.92.18, the browser remembers that setting across reloads. Clear the field to return to the receiver's configured CW pitch.
 - **Auto Pitch** locks onto a nearby carrier within about 120 Hz of the target pitch and follows it through brief keying gaps. Turn it off to decode at the selected pitch.
 - The center-zero **tuning meter** shows the detected carrier's audio-frequency offset from the target pitch.
 - **Save Text** downloads the current transcript as a dated `.txt` file. **Copy** copies the text, and **Clear** starts a fresh transcript.
 
 The decoder processes one carrier at a time from the browser's received PCM or Opus audio. Pitch controls affect local decoding. Receiver tuning stays under Main Tuning.
+
+### RF-locked notches (v2.92.19)
+
+In USB, LSB, CWU, or CWL, click **Set N1** or **Set N2** and click or tap the interfering signal on the spectrum. Zoom in for finer placement. The marker stays at that RF frequency when you retune. The notch returns to **Active** when that frequency is in the received passband and goes to **Standby** when it is outside.
+
+Open **Notch** in the Audio panel to show the settings over the signal meter. Enter either frequency to the nearest Hz, adjust the width from 5 to 500 Hz, or clear a notch. Both notches start at 30 Hz wide. **Close** or **Esc** returns to the meter. The browser applies the notches to received PCM or Opus audio before CW decoding and playback.
+
+In the Audio panel, the **PCM** checkbox sits between **Start Audio** and **Record**. The **Volume** slider shows 0–100, and **Notch** sits on the sample-rate row.
 
 ### Experimental squelch and noise blanker
 
