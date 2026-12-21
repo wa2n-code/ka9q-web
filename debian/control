@@ -1,0 +1,21 @@
+Source: ka9q-web
+Section: hamradio
+Priority: optional
+Maintainer: Wayne Roth <>
+Rules-Requires-Root: no
+Build-Depends: git, make, gcc, debhelper-compat (= 13),
+ libonion-dev, libbsd-dev, libiniparser-dev, libopus-dev,
+ libfftw3-dev
+Standards-Version: 4.7.2
+Homepage: http://www.ka9q.net
+Vcs-Git: git@github.com:wa2n-code/ka9q-web.git
+
+Package: ka9q-web
+Architecture: any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ libonion0,
+ nginx
+Description: Web front end for ka9q-radio
+ Web server that provides a GUI front end for the ka9q-radio spectrum server.

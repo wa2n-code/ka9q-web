@@ -19,7 +19,7 @@ server {
     listen [::]:8081;
     server_name _;
 
-    root /usr/local/share/ka9q-web/html;
+    root @datadir@/ka9q-web/html;
     index radio.html;
 
     # Optional IP blacklist: create /etc/nginx/ka9q-web-blacklist.conf with lines like:

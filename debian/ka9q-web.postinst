@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+
+do_reload() {
+    systemctl daemon-reload || true
+}
+case "$1" in
+    configure|abort-upgrade|abort-remove|abort-deconfigure)
+	nginx -t
+	if systemctl is-active --quiet nginx.service; then
+	    invoke-rc.d nginx reload
+	fi
+	do_reload
+        ;;
+esac
+
+#DEBHELPER#
+
+
