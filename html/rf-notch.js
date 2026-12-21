@@ -11,10 +11,10 @@
 
     const offset = notch.rfHz - receiver.frequencyHz;
     if (offset < receiver.lowHz || offset > receiver.highHz) return null;
-    if ((receiver.mode === 'usb' && offset <= 0) || (receiver.mode === 'lsb' && offset >= 0)) return null;
 
     // radiod applies a signed shift to the filtered complex baseband before
-    // taking its real part for SSB/CW audio.
+    // taking its real part for SSB/CW audio. The confirmed passband can admit
+    // either sign of RF offset, and opposite audio offsets fold together.
     const cw = receiver.mode === 'cwu' || receiver.mode === 'cwl';
     if (cw && !Number.isFinite(receiver.shiftHz)) return null;
     const center = Math.abs(offset + (receiver.shiftHz ?? 0));
