@@ -51,7 +51,7 @@ test('all RF frequencies stay put when the receiver retunes, while their audio c
   assert.equal(n3.rfHz, 7102800);
 });
 
-test('uses the LSB side and the signed CW offset, and bypasses unsupported or unconfirmed modes', () => {
+test('uses the signed CW offset and bypasses unsupported modes or unconfirmed receiver settings', () => {
   const lsb = {...usb, mode: 'lsb', frequencyHz: 7103000, lowHz: -2800, highHz: -50};
   assert.equal(audioCenter(n1, lsb), 1700);
   assert.equal(audioCenter(n2, lsb), 900);
@@ -63,6 +63,20 @@ test('uses the LSB side and the signed CW offset, and bypasses unsupported or un
   assert.equal(audioCenter(n1, {...usb, mode: 'am'}), null);
   assert.equal(audioCenter(n1, {...usb, lowHz: undefined}), null);
   assert.equal(audioCenter(n1, usb, 2400), null);
+});
+
+test('USB and LSB can notch the opposite side when the passband includes it', () => {
+  const lowerNotch = {...n1, rfHz: usb.frequencyHz - 1300};
+  const lsb = {...usb, mode: 'lsb', lowHz: -3000, highHz: -50};
+  for (const [receiver, notch] of [[usb, lowerNotch], [lsb, n1]]) {
+    assert.equal(audioCenter(notch, receiver), null);
+
+    const wide = {...receiver, lowHz: -3000, highHz: 3000};
+    assert.equal(audioCenter(notch, wide), 1300);
+    const response = apply(new NotchBank(12000, 1, 1), [notch], wide, [[900, 1300]]);
+    assert.ok(response(1300) < -65);
+    assert.ok(response(900) > -.2);
+  }
 });
 
 test('three notches reject their targets in stereo and reconfigure without leaving the old notches behind', () => {
