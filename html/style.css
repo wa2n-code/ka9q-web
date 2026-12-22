@@ -895,6 +895,13 @@ input[type="checkbox"] { margin: 0; }
   height: 24px;
   min-height: 24px;
 }
+.bandwidth-rx-rate {
+  margin-left: auto;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-color);
+  white-space: nowrap;
+}
 .parametrics-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .9rem; line-height: 1.35; }
 .parametrics-first { width: 45%; }
 .parametrics-second { width: 21%; }

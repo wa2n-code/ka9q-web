@@ -4405,6 +4405,7 @@ function initBandwidthControls() {
   }
   syncBandwidthControlsAvailability();
   applyBandwidthSettingsToServer();
+  updateRxRateDisplay();
 }
 function updateRxRateDisplay() {
   const rawKbps = (rx_rate / 1000.0) * 8.0;
@@ -4422,6 +4423,8 @@ function updateRxRateDisplay() {
   if (rxEl) rxEl.textContent = text;
   const footerEl = document.getElementById('footer_rx_rate');
   if (footerEl) footerEl.textContent = text;
+  const bwEl = document.getElementById('bw_rx_rate');
+  if (bwEl) bwEl.textContent = text;
 }
 function rx(x) {
   rx_bytes += x;
@@ -4963,7 +4966,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.94.3')
+    fetch('optionsDialog.html?v=2.94.4')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();
