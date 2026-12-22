@@ -1,45 +1,38 @@
 <section class="receiver-controls" aria-labelledby="receiver-settings-title">
   <h3 id="receiver-settings-title">Receiver settings</h3>
-        <div>
-           <input type="checkbox" id="cksbFrequency" name="cksbFrequency" title="Switch modes to LSB/USB by frequency < or > than 10 MHz">
-           <label for="cksbFrequency">Switch Modes by Frequency</label>
-        </div>
-        <div style="margin-top: 5px;">
-           <input type="checkbox" id="startAudioOnLaunch" name="startAudioOnLaunch" checked title="Start audio automatically when the page connects; takes effect on the next launch">
-           <label for="startAudioOnLaunch">Start audio on launch</label>
-        </div>
-        <div>
-           <input type="checkbox" id="pause-record-when-squelched">
-           <label for="pause-record-when-squelched">Pause Record when Squelched</label>
-        </div>
-        <div class="advanced-row">
-           <label for="samprate_select">Audio rate:</label>
-           <select id="samprate_select" title="Audio sample rate">
-              <option value="8000">8k</option>
-              <option value="12000">12k</option>
-              <option value="16000">16k</option>
-              <option value="24000">24k</option>
-              <option value="48000">48k</option>
-           </select>
-        </div>
-            <div style="margin-top: 5px; display:flex; align-items:center; gap:23px;">
-                <div>
-                   <label for="autoscaleModeSelect">Autoscale:</label>
-                   <select id="autoscaleModeSelect" name="autoscaleModeSelect" title="Autoscale mode: Off (manual only), On (auto on events), Auto (continuous averaging over 5 seconds)" style="margin-left: 4px;">
-                      <option value="off">Off</option>
-                      <option value="on">On</option>
-                      <option value="auto">Auto</option>
-                   </select>
-                </div>
-                <div>
-                   <input type="checkbox" id="ckShowBandEdges" name="ckShowBandEdges" title="Show or hide ham band edge markers" onchange="setShowBandEdges(this.checked)">
-                   <label for="ckShowBandEdges">Show Band Edges</label>
-                </div>
-            </div>
-        <div style="margin-top: 5px;">
-           <input type="checkbox" id="ckNoSpectrumFill" name="ckNoSpectrumFill" title="Draw spectrum as a line without filling below">
-           <label for="ckNoSpectrumFill">No Spectrum Fill</label>
-        </div>
+  <div class="advanced-row">
+    <label><input type="checkbox" id="cksbFrequency" name="cksbFrequency" title="Switch modes to LSB/USB by frequency &lt; or &gt; than 10 MHz"> Switch Modes by Frequency</label>
+  </div>
+  <div class="advanced-row">
+    <label><input type="checkbox" id="startAudioOnLaunch" name="startAudioOnLaunch" checked title="Start audio automatically when the page connects; takes effect on the next launch"> Start audio on launch</label>
+  </div>
+  <div class="advanced-row">
+    <label><input type="checkbox" id="pause-record-when-squelched"> Pause Record when Squelched</label>
+  </div>
+  <div class="advanced-row">
+    <label>Audio rate:
+      <select id="samprate_select" title="Audio sample rate">
+        <option value="8000">8k</option>
+        <option value="12000">12k</option>
+        <option value="16000">16k</option>
+        <option value="24000">24k</option>
+        <option value="48000">48k</option>
+      </select>
+    </label>
+  </div>
+  <div class="advanced-row">
+    <label>Autoscale:
+      <select id="autoscaleModeSelect" name="autoscaleModeSelect" title="Autoscale mode: Off (manual only), On (auto on events), Auto (continuous averaging over 5 seconds)">
+        <option value="off">Off</option>
+        <option value="on">On</option>
+        <option value="auto">Auto</option>
+      </select>
+    </label>
+    <div class="spectrum-display-toggles">
+      <label><input type="checkbox" id="ckShowBandEdges" name="ckShowBandEdges" title="Show or hide ham band edge markers" onchange="setShowBandEdges(this.checked)"> Show Band Edges</label>
+      <label><input type="checkbox" id="ckNoSpectrumFill" name="ckNoSpectrumFill" title="Draw spectrum as a line without filling below"> No Spectrum Fill</label>
+    </div>
+  </div>
         <div style="margin-top: 5px; display: flex; align-items: center;gap: 16px;">
            <div>
              <label for="colormap">Colormap:</label>

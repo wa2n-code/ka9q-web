@@ -9,17 +9,17 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.94.8">
-  <script src="colormap.js?v=2.94.8" defer></script>
-  <script src="spectrum.js?v=2.94.8" defer></script>
-  <script src="lr.js?v=2.94.8" defer></script>
-  <script src="cw-decoder.js?v=2.94.8" defer></script>
-  <script src="rf-notch.js?v=2.94.8" defer></script>
-  <script src="pcm-player.js?v=2.94.8" defer></script>
-  <script src="opus-decoder.min.js?v=2.94.8" defer></script>
-  <script src="radio.js?v=2.94.8" defer></script>
-  <script src="smeter.js?v=2.94.8" defer></script>
-  <script src="receiver-ui.js?v=2.94.8" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.94.9">
+  <script src="colormap.js?v=2.94.9" defer></script>
+  <script src="spectrum.js?v=2.94.9" defer></script>
+  <script src="lr.js?v=2.94.9" defer></script>
+  <script src="cw-decoder.js?v=2.94.9" defer></script>
+  <script src="rf-notch.js?v=2.94.9" defer></script>
+  <script src="pcm-player.js?v=2.94.9" defer></script>
+  <script src="opus-decoder.min.js?v=2.94.9" defer></script>
+  <script src="radio.js?v=2.94.9" defer></script>
+  <script src="smeter.js?v=2.94.9" defer></script>
+  <script src="receiver-ui.js?v=2.94.9" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -291,13 +291,9 @@
               </datalist>
             </div>
             <div class="audio-format">
-              <div class="audio-format-controls">
-                <div class="audio-processing-buttons">
-                  <button type="button" id="sq_button" popovertarget="sq_controls" aria-controls="sq_controls" aria-expanded="false" aria-label="Squelch settings" title="Squelch settings">SQ</button>
-                  <button type="button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-expanded="false" aria-label="Noise Blanker settings" title="Noise Blanker settings">NB</button>
-                </div>
-                <button type="button" class="audio-panel-button" id="cw-decode-open" aria-controls="cw-decode-panel" aria-expanded="false" hidden>CW Decode</button>
-              </div>
+              <button type="button" class="audio-panel-button" id="sq_button" popovertarget="sq_controls" aria-controls="sq_controls" aria-expanded="false" aria-label="Squelch settings" title="Squelch settings">Squelch</button>
+              <button type="button" class="audio-panel-button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-expanded="false" aria-label="Noise Blanker settings" title="Noise Blanker settings">Noise Blk.</button>
+              <button type="button" class="audio-panel-button" id="cw-decode-open" aria-controls="cw-decode-panel" aria-expanded="false" hidden>CW Decode</button>
               <button type="button" class="audio-panel-button" id="notch-settings-button" aria-expanded="false" aria-controls="rf-notch-settings" title="Open RF notch controls (SSB and CW)">Notch</button>
             </div>
             <div class="audio-actions">
@@ -704,6 +700,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.94.9: Kept Squelch, Noise Blk., and Notch available alongside CW Decode, matched the widths of their buttons, and moved No Spectrum Fill onto the Autoscale row with consistent Receiver settings spacing.</li>
             <li>v2.94.8: Moved Audio rate into Receiver settings, added an option to pause recording when squelched, aligned panel headings, and matched Audio button sizes on desktop and phone.</li>
             <li>v2.94.7: Added BANDWIDTH.md documenting Rob Robinett's low-bandwidth proposal, engineering analysis, and usage guide for the Network Bandwidth (Live) controls and presets.</li>
             <li>v2.94.6: Added Phase 2 live Network Bandwidth controls: server-side max-pooled spectrum bin reduction (1620/810/405 via B:1/2/4) with waterfall preservation and span-locked axis ticks, live Opus bitrate control (Auto/16k/12k/8k via K:bps), live poll dropdown, and Original / Optimized / Low BW (~50k) / Ultra-Low (~30k) presets.</li>

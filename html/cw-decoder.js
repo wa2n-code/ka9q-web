@@ -295,7 +295,6 @@
   const save = byId('cw-save-text');
   const copy = byId('cw-copy-text');
   const clear = byId('cw-clear-text');
-  const processingButtons = opener.parentElement.querySelector('.audio-processing-buttons');
   const pitchPreferenceKey = 'cwDecodePitchHz';
   const minPitch = Number(pitchInput.min);
   const maxPitch = Number(pitchInput.max);
@@ -428,9 +427,7 @@
   }
 
   function syncMode() {
-    const cw = supported();
-    opener.hidden = !cw;
-    processingButtons.hidden = cw;
+    opener.hidden = !supported();
     if (prevMode !== mode.value) {
       prevMode = mode.value;
       resetStream();
