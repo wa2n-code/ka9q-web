@@ -1871,7 +1871,8 @@ function sendFilter2(idx) {
                         encoding: '32bitFloat',
                         channels: decodedChannels,
                         sampleRate: result.sampleRate,
-                        flushingTime: 50
+                        flushingTime: 50,
+                        targetLatency: 0.14
                       });
                       watchAudioContext();
                       try { if (typeof applySavedPanner === 'function') applySavedPanner(); } catch (e) {}
@@ -4834,7 +4835,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.94.0')
+    fetch('optionsDialog.html?v=2.94.1')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();

@@ -17,16 +17,30 @@
 #define WS_OP_PONG   0xA
 
 // Perform the RFC 6455 HTTP/1.1 Upgrade handshake on connected socket `fd`.
+// Negotiates RFC 7692 permessage-deflate when compiled with HAVE_ZLIB and
+// offered by the client (unless KA9Q_NO_DEFLATE=1 is set).
 // Waits up to `timeout_ms` for the request headers.
 // If `client_ip` is non-NULL (`client_ip_len > 0`), populates it with the client IP
 // from X-Real-IP / X-Forwarded-For (or getpeername() fallback).
 // Returns 0 on success, -1 on error or non-WebSocket request.
 int ws_handshake(int fd, int timeout_ms, char *client_ip, size_t client_ip_len);
 
-// Send a single unmasked server-to-client WebSocket frame (FIN=1).
+// Return true if RFC 7692 permessage-deflate was negotiated on this session.
+bool ws_deflate_active(void);
+
+// Release any per-session WebSocket transport state (e.g., zlib streams).
+void ws_cleanup(void);
+
+// Send a single unmasked server-to-client WebSocket frame (FIN=1, uncompressed).
 // Caller must serialize concurrent calls on `fd` with a mutex.
 // Returns 0 on success, -1 on write timeout or socket error.
 int ws_send_frame(int fd, uint8_t opcode, const void *data, size_t len, int timeout_ms);
+
+// Send a single unmasked server-to-client WebSocket frame (FIN=1), optionally
+// compressing data frames with RFC 7692 permessage-deflate when negotiated.
+// Control frames and already-compressed payloads (e.g., Opus) should pass compress=false.
+int ws_send_frame_ex(int fd, uint8_t opcode, const void *data, size_t len,
+                     int timeout_ms, bool compress);
 
 // Receive the next complete text or binary WebSocket message into `buf` (up to `max_len`).
 // Automatically responds to Ping frames via `pong_cb` (if non-NULL, so caller can

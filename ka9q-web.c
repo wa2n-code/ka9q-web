@@ -58,7 +58,7 @@
  *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
  * ============================================================================ */
 
-const char *webserver_version = "2.94.0";
+const char *webserver_version = "2.94.1";
 
 /* Synthetic WebSocket RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range) */
 #define WS_RTP_TYPE_STATUS            0x46 /* 70: authoritative channel status TLVs */
@@ -81,6 +81,7 @@ const char *webserver_version = "2.94.0";
 #define WS_WRITE_TIMEOUT_MS           500
 #define WS_OUT_QUEUE_MAX              256
 #define DEFAULT_STANDALONE_MAX_CLIENTS 5
+#define OPUS_MAXDELAY                 2 /* extra 20 ms radiod blocks for Opus: 0=20ms, 1=40ms, 2=60ms */
 
 static int const DEFAULT_IP_TOS = 48;
 static int const DEFAULT_MCAST_TTL = 1;
@@ -142,6 +143,7 @@ struct ws_msg {
   uint8_t *data;
   size_t size;
   uint8_t opcode;
+  bool compress;
   struct ws_msg *next;
 };
 
@@ -413,7 +415,8 @@ static void request_session_shutdown(struct session *sp) {
  * Inputs:  sp - session; opcode - RFC 6455 frame opcode; buf/size - payload bytes
  * Outputs: enqueues frame on sp->out_head/out_tail and signals sp->out_cond
  */
-static void enqueue_ws_frame(struct session *sp, uint8_t opcode, const void *buf, size_t size) {
+static void enqueue_ws_frame(struct session *sp, uint8_t opcode, const void *buf,
+                             size_t size, bool compress) {
   if (!sp->running)
     return;
   struct ws_msg *m = calloc(1, sizeof(*m));
@@ -429,6 +432,7 @@ static void enqueue_ws_frame(struct session *sp, uint8_t opcode, const void *buf
   }
   m->size = size;
   m->opcode = opcode;
+  m->compress = compress;
 
   pthread_mutex_lock(&sp->out_mutex);
   if (sp->out_count >= WS_OUT_QUEUE_MAX) {
@@ -461,17 +465,28 @@ static void enqueue_ws_frame(struct session *sp, uint8_t opcode, const void *buf
  */
 static void send_ws_text(struct session *sp, const char *msg) {
   if (msg)
-    enqueue_ws_frame(sp, WS_OP_TEXT, msg, strlen(msg));
+    enqueue_ws_frame(sp, WS_OP_TEXT, msg, strlen(msg), false);
 }
 
 /*
- * Enqueue a binary frame (RTP spectrum, status, or audio) for the browser.
+ * Enqueue an uncompressed binary frame (e.g. Opus/PCM RTP audio) for the browser.
  * Inputs:  sp - session; buf - binary payload; size - payload byte count
- * Outputs: enqueues a WS_OP_BINARY frame onto sp's outbound queue
+ * Outputs: enqueues an uncompressed WS_OP_BINARY frame onto sp's outbound queue
  */
 static void send_ws_binary(struct session *sp, const void *buf, size_t size) {
   if (buf && size > 0)
-    enqueue_ws_frame(sp, WS_OP_BINARY, buf, size);
+    enqueue_ws_frame(sp, WS_OP_BINARY, buf, size, false);
+}
+
+/*
+ * Enqueue a compressible binary frame (RTP spectrum or status) for the browser.
+ * Compressed with RFC 7692 permessage-deflate when negotiated; sent raw otherwise.
+ * Inputs:  sp - session; buf - binary payload; size - payload byte count
+ * Outputs: enqueues a WS_OP_BINARY frame onto sp's outbound queue
+ */
+static void send_ws_binary_compressed(struct session *sp, const void *buf, size_t size) {
+  if (buf && size > 0)
+    enqueue_ws_frame(sp, WS_OP_BINARY, buf, size, true);
 }
 
 /*
@@ -480,7 +495,7 @@ static void send_ws_binary(struct session *sp, const void *buf, size_t size) {
  * Outputs: enqueues a WS_OP_PONG frame and returns 0
  */
 static int ws_pong_enqueue(void *ctx, const uint8_t *payload, size_t len) {
-  enqueue_ws_frame((struct session *)ctx, WS_OP_PONG, payload, len);
+  enqueue_ws_frame((struct session *)ctx, WS_OP_PONG, payload, len, false);
   return 0;
 }
 
@@ -513,7 +528,8 @@ static void *ws_writer_thread(void *arg) {
     }
 
     if (running) {
-      if (ws_send_frame(sp->ws_fd, m->opcode, m->data, m->size, WS_WRITE_TIMEOUT_MS) != 0) {
+      if (ws_send_frame_ex(sp->ws_fd, m->opcode, m->data, m->size,
+                           WS_WRITE_TIMEOUT_MS, m->compress) != 0) {
         if (verbose || debug_send)
           fprintf(stderr, "ws_writer: write failed/stalled on ssrc=%u, closing session\n", sp->ssrc);
         free(m->data);
@@ -642,12 +658,28 @@ static void control_set_frequency_ex(struct session *sp, const char *str, bool i
  * Inputs:  sp - session; str - preset name (e.g. "usb", "am"); is_retry - true on retransmit
  * Outputs: updates sp->requested_preset, transmits UDP CMD on Ctl_fd, arms CMD_MODE
  */
+static int get_opus_maxdelay(void) {
+  const char *env = getenv("KA9Q_OPUS_MAXDELAY");
+  if (env && env[0] != '\0') {
+    char *end = NULL;
+    long v = strtol(env, &end, 10);
+    if (end != env && *end == '\0' && v >= 0 && v <= 5)
+      return (int)v;
+  }
+  return OPUS_MAXDELAY;
+}
+
 static void control_set_mode_ex(struct session *sp, const char *str, bool is_retry) {
   if (!str || *str == '\0')
     return;
   uint8_t cmdbuffer[PKTSIZE];
   uint8_t *bp = cmdbuffer;
   uint32_t const tag = arc4random();
+
+  pthread_mutex_lock(&sp->state_mutex);
+  bool const use_opus = sp->opus_active;
+  strlcpy(sp->requested_preset, str, sizeof(sp->requested_preset));
+  pthread_mutex_unlock(&sp->state_mutex);
 
   *bp++ = CMD;
   encode_int(&bp, OUTPUT_SSRC, sp->ssrc);
@@ -656,12 +688,14 @@ static void control_set_mode_ex(struct session *sp, const char *str, bool is_ret
   encode_string(&bp, PRESET, str, strlen(str));
   if (Data_dest_socket.ss_family != 0)
     encode_socket(&bp, OUTPUT_DATA_DEST_SOCKET, &Data_dest_socket);
+  if (use_opus) {
+    encode_int(&bp, OUTPUT_ENCODING, OPUS);
+    encode_int(&bp, MAXDELAY, get_opus_maxdelay());
+  } else {
+    encode_int(&bp, MAXDELAY, 0);
+  }
   encode_eol(&bp);
   int const command_len = (int)(bp - cmdbuffer);
-
-  pthread_mutex_lock(&sp->state_mutex);
-  strlcpy(sp->requested_preset, str, sizeof(sp->requested_preset));
-  pthread_mutex_unlock(&sp->state_mutex);
 
   pthread_mutex_lock(&ctl_mutex);
   unsigned long const sent_ms = now_ms();
@@ -856,6 +890,7 @@ static void control_set_encoding(struct session *sp, bool use_opus) {
   encode_int(&bp, LIFETIME, DEFAULT_CHANNEL_LIFETIME);
   encode_int(&bp, COMMAND_TAG, arc4random());
   encode_int(&bp, OUTPUT_ENCODING, use_opus ? OPUS : S16BE);
+  encode_int(&bp, MAXDELAY, use_opus ? get_opus_maxdelay() : 0);
   encode_eol(&bp);
   int const command_len = (int)(bp - cmdbuffer);
 
@@ -1815,7 +1850,7 @@ static void process_spectrum_packet(struct session *sp, uint8_t *buffer, int rx_
   for (int i = 0; i < npower; i++)
     *fp++ = (uint8_t)roundf(powers[i]);
 
-  send_ws_binary(sp, output_buffer, (size_t)(fp - output_buffer));
+  send_ws_binary_compressed(sp, output_buffer, (size_t)(fp - output_buffer));
 }
 
 /*
@@ -1930,7 +1965,7 @@ static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_le
   encode_float(&bp, RF_LEVEL_CAL, Frontend.rf_level_cal);
   encode_float(&bp, NOISE_BW, Channel.spectrum.noise_bw);
 
-  send_ws_binary(sp, output_buffer, (size_t)(bp - output_buffer));
+  send_ws_binary_compressed(sp, output_buffer, (size_t)(bp - output_buffer));
 }
 
 /*
@@ -2133,10 +2168,14 @@ static void handle_ws_message(struct session *sp, char *tmp) {
     case 'o':
       token = strtok_r(NULL, ":", &saveptr);
       if (token && strcasecmp(token, "OPUS") == 0) {
+        pthread_mutex_lock(&sp->state_mutex);
         sp->opus_active = true;
+        pthread_mutex_unlock(&sp->state_mutex);
         control_set_encoding(sp, true);
       } else if (token && strcasecmp(token, "PCM") == 0) {
+        pthread_mutex_lock(&sp->state_mutex);
         sp->opus_active = false;
+        pthread_mutex_unlock(&sp->state_mutex);
         control_set_encoding(sp, false);
       }
       break;
@@ -2476,8 +2515,9 @@ static int run_single_session(int ws_fd, const char *mcast, const char *data_nam
     return EX_IOERR;
   }
 
-  fprintf(stderr, "ka9q-web v%s: session started (client=%s pid=%d ssrc=%u/%u)\n",
-          webserver_version, client_ip, (int)getpid(), sp->ssrc, sp->ssrc + 1);
+  fprintf(stderr, "ka9q-web v%s: session started (client=%s pid=%d ssrc=%u/%u deflate=%s opus_maxdelay=%d)\n",
+          webserver_version, client_ip, (int)getpid(), sp->ssrc, sp->ssrc + 1,
+          ws_deflate_active() ? "on" : "off", get_opus_maxdelay());
 
   control_set_spectrum_average(sp, "10");
   init_control(sp);
@@ -2520,6 +2560,7 @@ static int run_single_session(int ws_fd, const char *mcast, const char *data_nam
   stop_spectrum_if_running(sp);
   if (ws_fd >= 0)
     close(ws_fd);
+  ws_cleanup();
   fprintf(stderr, "ka9q-web: session ended (client=%s pid=%d ssrc=%u)\n",
           client_ip, (int)getpid(), sp->ssrc);
   _exit(0);

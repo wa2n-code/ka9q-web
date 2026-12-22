@@ -5,7 +5,7 @@ Maintainer: Wayne Roth <>
 Rules-Requires-Root: no
 Build-Depends: git, make, gcc, debhelper-compat (= 13),
  libonion-dev, libbsd-dev, libiniparser-dev, libopus-dev,
- libfftw3-dev
+ libfftw3-dev, zlib1g-dev
 Standards-Version: 4.7.2
 Homepage: http://www.ka9q.net
 Vcs-Git: git@github.com:wa2n-code/ka9q-web.git

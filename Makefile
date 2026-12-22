@@ -21,7 +21,7 @@ INCLUDES=
 CFLAGS=$(DOPTS) $(COPTS)
 GIT_COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || printf "unknown")
 GIT_COMMIT_INDEX := $(shell git rev-list --count HEAD 2>/dev/null || printf "unknown")
-CPPFLAGS=$(INCLUDES) -DRESOURCES_BASE_DIR=$(pkgdatadir) -DPKGDATADIR=\"$(pkgdatadir)\" -DGIT_COMMIT=\"$(GIT_COMMIT)\" -DGIT_COMMIT_INDEX=\"$(GIT_COMMIT_INDEX)\"
+CPPFLAGS=$(INCLUDES) -DHAVE_ZLIB=1 -DRESOURCES_BASE_DIR=$(pkgdatadir) -DPKGDATADIR=\"$(pkgdatadir)\" -DGIT_COMMIT=\"$(GIT_COMMIT)\" -DGIT_COMMIT_INDEX=\"$(GIT_COMMIT_INDEX)\"
 
 KA9Q_RADIO_OBJS=$(KA9QOBJS)
 SERVICEFILES=ka9q-web@.service ka9q-web.socket
@@ -31,7 +31,7 @@ WEBSERVER_VERSION := $(shell sed -n 's/^const char \*webserver_version = "\([^"]
 all: ka9q-web html/version.json $(SERVICEFILES) nginx-ka9q-web.conf
 
 ka9q-web: ka9q-web.o ws.o $(KA9Q_RADIO_OBJS)
-	$(CC) -pthread -o $@ $^ -lbsd -lm
+	$(CC) -pthread -o $@ $^ -lbsd -lz -lm
 
 html/version.json: ka9q-web.c Makefile
 	@printf '{"Version":"%s (%s)"}\n' '$(WEBSERVER_VERSION)' '$(GIT_COMMIT_INDEX)' > $@

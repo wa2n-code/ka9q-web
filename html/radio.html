@@ -9,17 +9,17 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.94.0">
-  <script src="colormap.js?v=2.94.0" defer></script>
-  <script src="spectrum.js?v=2.94.0" defer></script>
-  <script src="lr.js?v=2.94.0" defer></script>
-  <script src="cw-decoder.js?v=2.94.0" defer></script>
-  <script src="rf-notch.js?v=2.94.0" defer></script>
-  <script src="pcm-player.js?v=2.94.0" defer></script>
-  <script src="opus-decoder.min.js?v=2.94.0" defer></script>
-  <script src="radio.js?v=2.94.0" defer></script>
-  <script src="smeter.js?v=2.94.0" defer></script>
-  <script src="receiver-ui.js?v=2.94.0" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.94.1">
+  <script src="colormap.js?v=2.94.1" defer></script>
+  <script src="spectrum.js?v=2.94.1" defer></script>
+  <script src="lr.js?v=2.94.1" defer></script>
+  <script src="cw-decoder.js?v=2.94.1" defer></script>
+  <script src="rf-notch.js?v=2.94.1" defer></script>
+  <script src="pcm-player.js?v=2.94.1" defer></script>
+  <script src="opus-decoder.min.js?v=2.94.1" defer></script>
+  <script src="radio.js?v=2.94.1" defer></script>
+  <script src="smeter.js?v=2.94.1" defer></script>
+  <script src="receiver-ui.js?v=2.94.1" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -714,6 +714,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.94.1: Reduced WebSocket network bandwidth by adding RFC 7692 permessage-deflate compression on spectrum and status frames (leaving Opus audio uncompressed) and switching Opus audio to 60 ms frames (radiod MAXDELAY=2) with matching PCMPlayer jitter headroom.</li>
             <li>v2.94.0: Added Debian packaging (debian/ directory, parameterized systemd/nginx templates, automated Makefile install/uninstall, and upgrade-safe /etc/radio/ka9q-web-status.conf configuration); expanded RF-locked notches to three bilateral USB/LSB notches with non-SSB/CW warning and touch stepper carets; moved Autoscale to Zoom, enlarged the floating cursor readout, shortened mobile Pan/Tune and Fullscreen controls, matched Notch to Record, simplified Advanced Controls, and updated README install and port documentation.</li>
             <li>v2.93.0: Redesigned responsive console UI with Dark Mode, draggable spectrum/waterfall divider, selectable S-meter/SNR/OVL scales, and mobile touch/fullscreen support; added live CW Decoder, two RF-locked spectrum notches, experimental Voice/FM Squelch and Noise Blanker, 8 kHz stereo PCM RTP fix, and client IP session logging.</li>
             <li>v2.91: Redesigned as single-session per-client workers managed by systemd socket activation behind nginx, removed libonion with direct RFC 6455 WebSockets, and simplified backend-authoritative state synchronization</li>
