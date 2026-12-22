@@ -861,6 +861,40 @@ input[type="checkbox"] { margin: 0; }
   padding-inline: 6px 4px;
   font-variant-numeric: tabular-nums;
 }
+.bandwidth-controls {
+  margin: 8px 0 0;
+  padding: 6px 10px 8px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: var(--footer-background);
+  display: grid;
+  gap: 6px;
+}
+.bandwidth-controls legend {
+  padding: 0 5px;
+  font-size: .82rem;
+  font-weight: 700;
+  color: var(--blue);
+}
+.bandwidth-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 12px;
+}
+.bandwidth-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.bandwidth-controls select,
+.bandwidth-controls button {
+  font-size: 12px;
+  padding: 2px 6px;
+  height: 24px;
+  min-height: 24px;
+}
 .parametrics-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .9rem; line-height: 1.35; }
 .parametrics-first { width: 45%; }
 .parametrics-second { width: 21%; }

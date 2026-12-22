@@ -1330,6 +1330,7 @@ function sendFilter2(idx) {
         if (_wsHeartbeatWatchdog) { clearInterval(_wsHeartbeatWatchdog); _wsHeartbeatWatchdog = null; }
         ws_wire_kbps = null;
         ws_deflate_on = false;
+        ws_deflate_negotiated = null;
         window.ka9qNotches?.resetReceiver();
       }
 
@@ -1355,10 +1356,15 @@ function sendFilter2(idx) {
             if (Number.isFinite(wkbps) && wkbps >= 0) {
               ws_wire_kbps = wkbps;
               ws_deflate_on = (args[2] === '1');
+              if (args.length >= 4) {
+                ws_deflate_negotiated = (args[3] === '1');
+                syncBandwidthControlsAvailability();
+              }
               updateRxRateDisplay();
             }
           } else if(args[0]=='S') { // get our ssrc
             ssrc=parseInt(args[1]);
+            applyBandwidthSettingsToServer();
             if (initialAudioStartPending && Number.isFinite(ssrc)) {
               initialAudioStartPending = false;
               if (document.getElementById('startAudioOnLaunch').checked &&
@@ -1881,7 +1887,7 @@ function sendFilter2(idx) {
                         channels: decodedChannels,
                         sampleRate: result.sampleRate,
                         flushingTime: 50,
-                        targetLatency: 0.14
+                        targetLatency: (getSavedOpusMaxDelay() >= 2) ? 0.14 : 0.10
                       });
                       watchAudioContext();
                       try { if (typeof applySavedPanner === 'function') applySavedPanner(); } catch (e) {}
@@ -4307,6 +4313,99 @@ var last_rx_interval = Date.now();
 var rx_rate = 0;
 var ws_wire_kbps = null;
 var ws_deflate_on = false;
+var ws_deflate_negotiated = null;
+
+function getSavedWsDeflate() {
+  try {
+    const v = localStorage.getItem('wsDeflateEnabled');
+    if (v === 'false' || v === '0') return false;
+  } catch (e) {}
+  return true;
+}
+
+function getSavedOpusMaxDelay() {
+  try {
+    const v = localStorage.getItem('opusMaxDelay');
+    if (v !== null && v !== '') {
+      const n = parseInt(v, 10);
+      if (Number.isInteger(n) && n >= 0 && n <= 2) return n;
+    }
+  } catch (e) {}
+  return 2;
+}
+
+function syncBandwidthControlsAvailability() {
+  const cb = document.getElementById('wsDeflateCheckbox');
+  if (!cb) return;
+  if (ws_deflate_negotiated === false) {
+    cb.checked = false;
+    cb.disabled = true;
+    cb.title = 'WS Deflate was disabled at server startup (KA9Q_NO_DEFLATE=1)';
+  } else {
+    cb.disabled = false;
+    cb.checked = getSavedWsDeflate();
+    cb.title = 'Toggle RFC 7692 permessage-deflate compression on spectrum and status frames on the fly without reconnecting';
+  }
+}
+
+function applyBandwidthSettingsToServer() {
+  const deflateOn = getSavedWsDeflate();
+  const maxDelay = getSavedOpusMaxDelay();
+  try {
+    if (player && player.option && player.option.encoding === '32bitFloat') {
+      player.option.targetLatency = (maxDelay >= 2) ? 0.14 : 0.10;
+    }
+  } catch (e) {}
+  if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
+    try { ws.send('C:' + (deflateOn ? '1' : '0')); } catch (e) {}
+    try { ws.send('D:' + String(maxDelay)); } catch (e) {}
+  }
+}
+
+function setBandwidthSettings(deflateOn, maxDelay) {
+  const d = Boolean(deflateOn);
+  const m = Math.max(0, Math.min(2, parseInt(maxDelay, 10) || 0));
+  try {
+    localStorage.setItem('wsDeflateEnabled', d ? 'true' : 'false');
+    localStorage.setItem('opusMaxDelay', String(m));
+  } catch (e) {}
+  const cb = document.getElementById('wsDeflateCheckbox');
+  if (cb && !cb.disabled) cb.checked = d;
+  const sel = document.getElementById('opusFrameSelect');
+  if (sel) sel.value = String(m);
+  applyBandwidthSettingsToServer();
+}
+
+function initBandwidthControls() {
+  const cb = document.getElementById('wsDeflateCheckbox');
+  const sel = document.getElementById('opusFrameSelect');
+  const origBtn = document.getElementById('bwPresetOriginal');
+  const optBtn = document.getElementById('bwPresetOptimized');
+  if (cb) {
+    cb.checked = getSavedWsDeflate();
+    cb.addEventListener('change', function() {
+      setBandwidthSettings(this.checked, getSavedOpusMaxDelay());
+    });
+  }
+  if (sel) {
+    sel.value = String(getSavedOpusMaxDelay());
+    sel.addEventListener('change', function() {
+      setBandwidthSettings(getSavedWsDeflate(), this.value);
+    });
+  }
+  if (origBtn) {
+    origBtn.addEventListener('click', function() {
+      setBandwidthSettings(false, 0);
+    });
+  }
+  if (optBtn) {
+    optBtn.addEventListener('click', function() {
+      setBandwidthSettings(true, 2);
+    });
+  }
+  syncBandwidthControlsAvailability();
+  applyBandwidthSettingsToServer();
+}
 function updateRxRateDisplay() {
   const rawKbps = (rx_rate / 1000.0) * 8.0;
   let text;
@@ -4864,7 +4963,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.94.2')
+    fetch('optionsDialog.html?v=2.94.3')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();
@@ -5140,6 +5239,9 @@ window.addEventListener('DOMContentLoaded', function() {
                 }
               } catch (e) { /* ignore */ }
             } catch (e) { console.error('QuickBW init failed', e); }
+
+            // Initialize Network Bandwidth (Live) controls
+            try { initBandwidthControls(); } catch (e) { console.error('Bandwidth controls init failed', e); }
 
             // --- END OF ALL INITIALIZATION ---
             settingsReady = true; // Allow saveSettings() from now on

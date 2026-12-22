@@ -23,6 +23,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -58,7 +59,7 @@
  *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
  * ============================================================================ */
 
-const char *webserver_version = "2.94.2";
+const char *webserver_version = "2.94.3";
 
 /* Synthetic WebSocket RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range) */
 #define WS_RTP_TYPE_STATUS            0x46 /* 70: authoritative channel status TLVs */
@@ -157,6 +158,8 @@ struct session {
   bool opus_active;
   bool once;
   bool spectrum_requested_by_client;
+  _Atomic bool ws_compress_enabled;
+  _Atomic int opus_maxdelay;
 
   pthread_t spectrum_task;
   pthread_mutex_t spectrum_mutex;
@@ -485,8 +488,10 @@ static void send_ws_binary(struct session *sp, const void *buf, size_t size) {
  * Outputs: enqueues a WS_OP_BINARY frame onto sp's outbound queue
  */
 static void send_ws_binary_compressed(struct session *sp, const void *buf, size_t size) {
-  if (buf && size > 0)
-    enqueue_ws_frame(sp, WS_OP_BINARY, buf, size, true);
+  if (buf && size > 0) {
+    bool compress = atomic_load_explicit(&sp->ws_compress_enabled, memory_order_relaxed);
+    enqueue_ws_frame(sp, WS_OP_BINARY, buf, size, compress);
+  }
 }
 
 /*
@@ -690,7 +695,7 @@ static void control_set_mode_ex(struct session *sp, const char *str, bool is_ret
     encode_socket(&bp, OUTPUT_DATA_DEST_SOCKET, &Data_dest_socket);
   if (use_opus) {
     encode_int(&bp, OUTPUT_ENCODING, OPUS);
-    encode_int(&bp, MAXDELAY, get_opus_maxdelay());
+    encode_int(&bp, MAXDELAY, atomic_load_explicit(&sp->opus_maxdelay, memory_order_relaxed));
   } else {
     encode_int(&bp, MAXDELAY, 0);
   }
@@ -890,7 +895,8 @@ static void control_set_encoding(struct session *sp, bool use_opus) {
   encode_int(&bp, LIFETIME, DEFAULT_CHANNEL_LIFETIME);
   encode_int(&bp, COMMAND_TAG, arc4random());
   encode_int(&bp, OUTPUT_ENCODING, use_opus ? OPUS : S16BE);
-  encode_int(&bp, MAXDELAY, use_opus ? get_opus_maxdelay() : 0);
+  encode_int(&bp, MAXDELAY,
+             use_opus ? atomic_load_explicit(&sp->opus_maxdelay, memory_order_relaxed) : 0);
   encode_eol(&bp);
   int const command_len = (int)(bp - cmdbuffer);
 
@@ -1581,9 +1587,12 @@ static void *ws_ping_thread(void *arg) {
     if (ring_count < RATE_RING)
       ring_count++;
 
+    bool deflate_neg = ws_deflate_active();
+    bool compress_on = deflate_neg && atomic_load_explicit(&sp->ws_compress_enabled, memory_order_relaxed);
+    int cur_delay = atomic_load_explicit(&sp->opus_maxdelay, memory_order_relaxed);
     char ping_msg[64];
-    snprintf(ping_msg, sizeof(ping_msg), "PING:%.1f:%d",
-             wire_kbps, ws_deflate_active() ? 1 : 0);
+    snprintf(ping_msg, sizeof(ping_msg), "PING:%.1f:%d:%d:%d",
+             wire_kbps, compress_on ? 1 : 0, deflate_neg ? 1 : 0, cur_delay);
     send_ws_text(sp, ping_msg);
     if (debug_ws_ping)
       fprintf(stderr, "ws_ping: iter=%lu ssrc=%u wire_kbps=%.1f\n", iter, sp->ssrc, wire_kbps);
@@ -2316,6 +2325,39 @@ static void handle_ws_message(struct session *sp, char *tmp) {
       break;
     }
 
+    case 'C':
+    case 'c': {
+      char *val = strtok_r(NULL, ":", &saveptr);
+      if (val) {
+        bool enable = (atoi(val) != 0) && ws_deflate_active();
+        atomic_store_explicit(&sp->ws_compress_enabled, enable, memory_order_relaxed);
+        if (verbose)
+          fprintf(stderr, "SSRC %u: ws_compress_enabled=%d (deflate_negotiated=%d)\n",
+                  sp->ssrc, enable ? 1 : 0, ws_deflate_active() ? 1 : 0);
+      }
+      break;
+    }
+
+    case 'D':
+    case 'd': {
+      char *val = strtok_r(NULL, ":", &saveptr);
+      if (val) {
+        char *endptr = NULL;
+        long v = strtol(val, &endptr, 10);
+        if (val != endptr && v >= 0 && v <= 5) {
+          atomic_store_explicit(&sp->opus_maxdelay, (int)v, memory_order_relaxed);
+          pthread_mutex_lock(&sp->state_mutex);
+          bool use_opus = sp->opus_active;
+          pthread_mutex_unlock(&sp->state_mutex);
+          if (use_opus)
+            control_set_encoding(sp, true);
+          if (verbose)
+            fprintf(stderr, "SSRC %u: opus_maxdelay=%ld\n", sp->ssrc, v);
+        }
+      }
+      break;
+    }
+
     case 'Z':
     case 'z': {
       token = strtok_r(NULL, ":", &saveptr);
@@ -2523,6 +2565,8 @@ static int run_single_session(int ws_fd, const char *mcast, const char *data_nam
   sp->bins_max_db = 0;
   strlcpy(sp->requested_preset, "am", sizeof(sp->requested_preset));
   sp->spectrum_poll_us = default_spectrum_poll_us;
+  atomic_store_explicit(&sp->ws_compress_enabled, ws_deflate_active(), memory_order_relaxed);
+  atomic_store_explicit(&sp->opus_maxdelay, get_opus_maxdelay(), memory_order_relaxed);
 
   pthread_mutex_init(&sp->spectrum_mutex, NULL);
   pthread_mutex_init(&sp->state_mutex, NULL);
