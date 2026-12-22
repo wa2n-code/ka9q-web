@@ -291,7 +291,7 @@ In v2.94.9, **Squelch**, **Noise Blk.**, **CW Decode**, and **Notch** share the 
 
 ### Live CW decoding
 
-Select **CWU** or **CWL**, start audio, and click **CW Decode** in the Audio panel. The decoder opens over Channel Memory and displays live Morse text, the detected tone, and an estimated sending speed in WPM. **Close** restores Channel Memory and keeps the transcript available for the current browser session.
+Select **CWU** or **CWL**, start audio, and choose **CW** from **Decoder** in the Audio panel. The decoder opens over Channel Memory and displays live Morse text, the detected tone, and an estimated sending speed in WPM. **Close** restores Channel Memory and keeps the transcript available for the current browser session.
 
 - **Pitch** sets the desired decode tone in Hz. As of v2.92.18, the browser remembers that setting across reloads. Clear the field to return to the receiver's configured CW pitch.
 - **Auto Pitch** locks onto a nearby carrier within about 120 Hz of the target pitch and follows it through brief keying gaps. Turn it off to decode at the selected pitch.
@@ -299,6 +299,18 @@ Select **CWU** or **CWL**, start audio, and click **CW Decode** in the Audio pan
 - **Save Text** downloads the current transcript as a dated `.txt` file. **Copy** copies the text, and **Clear** starts a fresh transcript.
 
 The decoder processes one carrier at a time from the browser's received PCM or Opus audio. Pitch controls affect local decoding. Receiver tuning stays under Main Tuning.
+
+### Optional HFDL decoding
+
+Starting in v2.94.10, the orange-bordered **Decoder** menu in the Audio panel offers **CW** and **HFDL**. Tune to an HFDL frequency, then choose **HFDL**. Decoded messages appear over Channel Memory, and **Save Text** downloads the transcript. The HFDL panel uses the frequency selected when it opened. To decode at a different frequency, close the panel, retune, and select HFDL again.
+
+The server starts one `dumphfdl` process for the browser session only while **HFDL** is selected. It feeds the decoder from a private 12 kHz I/Q channel in `radiod`, so HFDL can run with receiver audio stopped. Closing the panel, switching decoders, or disconnecting stops the process and releases the private channel. Results go back to that browser session.
+
+HFDL is disabled by default. To enable it, install a working `dumphfdl` binary on the Linux KA9Q-Web host. Existing desktop and phone browser clients receive the decoded text over their WebSocket. Set the absolute path in the worker's environment by adding the following to `/etc/radio/ka9q-web-status.conf`. It applies to new sessions. [dumphfdl installation](https://github.com/szpajder/dumphfdl#installation)
+
+```ini
+KA9Q_HFDL_DECODER=/usr/local/bin/dumphfdl
+```
 
 ### RF-locked notches
 

@@ -30,7 +30,7 @@ WEBSERVER_VERSION := $(shell sed -n 's/^const char \*webserver_version = "\([^"]
 
 all: ka9q-web html/version.json $(SERVICEFILES) nginx-ka9q-web.conf
 
-ka9q-web: ka9q-web.o ws.o $(KA9Q_RADIO_OBJS)
+ka9q-web: ka9q-web.o hfdl.o ws.o $(KA9Q_RADIO_OBJS)
 	$(CC) -pthread -o $@ $^ -lbsd -lz -lm
 
 html/version.json: ka9q-web.c Makefile

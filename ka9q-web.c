@@ -40,6 +40,7 @@
 #include <unistd.h>
 
 #include "config.h"
+#include "hfdl.h"
 #include "misc.h"
 #include "multicast.h"
 #include "radio.h"
@@ -59,7 +60,7 @@
  *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
  * ============================================================================ */
 
-const char *webserver_version = "2.94.9";
+const char *webserver_version = "2.94.10";
 
 /* Synthetic WebSocket RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range) */
 #define WS_RTP_TYPE_STATUS            0x46 /* 70: authoritative channel status TLVs */
@@ -110,6 +111,7 @@ int Ctl_fd = -1, Input_fd = -1, Status_fd = -1;
 static struct sockaddr Metadata_source_socket;
 struct sockaddr Metadata_dest_socket;
 static struct sockaddr_storage Data_dest_socket;
+static char stream_iface[1024];
 static struct frontend Frontend;
 static struct channel Channel;
 uint64_t Metadata_packets = 0;
@@ -185,6 +187,14 @@ struct session {
   unsigned long last_filter_edge_command_ms;
 
   pthread_mutex_t state_mutex;
+
+  struct hfdl_process hfdl;
+  uint32_t hfdl_ssrc;
+  uint32_t hfdl_frequency;
+  unsigned long hfdl_next_command_ms;
+  unsigned long hfdl_last_iq_ms;
+  bool hfdl_has_iq;
+  pthread_mutex_t hfdl_mutex;
 
   /* Bounded outgoing WebSocket queue & writer thread */
   struct ws_msg *out_head;
@@ -1147,6 +1157,195 @@ static void control_refresh_lifetime_ssrc(uint32_t ssrc) {
     usleep(CONTROL_USLEEP_US);
   }
   pthread_mutex_unlock(&ctl_mutex);
+}
+
+/* The HFDL channel is separate from this session's listening and spectrum SSRCs. */
+static void control_hfdl_channel(struct session *sp, bool start) {
+  uint8_t command[PKTSIZE];
+  uint8_t *bp = command;
+  *bp++ = CMD;
+  encode_int(&bp, OUTPUT_SSRC, sp->hfdl_ssrc);
+  encode_int(&bp, LIFETIME, start ? DEFAULT_CHANNEL_LIFETIME : 1);
+  encode_int(&bp, COMMAND_TAG, arc4random());
+  if (start) {
+    encode_string(&bp, PRESET, "iq", 2);
+    encode_double(&bp, RADIO_FREQUENCY, sp->hfdl_frequency);
+    encode_int(&bp, OUTPUT_SAMPRATE, HFDL_SAMPLE_RATE);
+    encode_int(&bp, OUTPUT_CHANNELS, 2);
+    encode_int(&bp, OUTPUT_ENCODING, S16BE);
+    if (Data_dest_socket.ss_family != 0)
+      encode_socket(&bp, OUTPUT_DATA_DEST_SOCKET, &Data_dest_socket);
+  }
+  encode_eol(&bp);
+  pthread_mutex_lock(&ctl_mutex);
+  if (send(Ctl_fd, command, (size_t)(bp - command), 0) == -1)
+    perror("command send: HFDL channel");
+  pthread_mutex_unlock(&ctl_mutex);
+}
+
+/* Called with hfdl_mutex held. Clear the private channel even on decoder exit. */
+static void stop_hfdl(struct session *sp) {
+  if (sp->hfdl_ssrc == 0)
+    return;
+  hfdl_stop(&sp->hfdl);
+  control_hfdl_channel(sp, false);
+  sp->hfdl_ssrc = 0;
+}
+
+struct hfdl_receiver {
+  struct session *session;
+  uint32_t ssrc;
+  int fd;
+};
+
+static void *receive_hfdl(void *arg);
+
+static void start_hfdl(struct session *sp, const char *frequency) {
+  const char *path = getenv("KA9Q_HFDL_DECODER");
+  if (!path || *path != '/') {
+    send_ws_text(sp, "H:STATUS:HFDL is disabled on this server.");
+    return;
+  }
+  char *end = NULL;
+  unsigned long hz = frequency ? strtoul(frequency, &end, 10) : 0;
+  if (!end || *end != '\0' || hz < 1000000 || hz > 30000000) {
+    send_ws_text(sp, "H:STATUS:Tune to an HFDL frequency before selecting HFDL.");
+    return;
+  }
+
+  pthread_mutex_lock(&sp->hfdl_mutex);
+  if (sp->hfdl_ssrc != 0) {
+    pthread_mutex_unlock(&sp->hfdl_mutex);
+    return;
+  }
+  int fd = listen_mcast(NULL, &Data_dest_socket, stream_iface);
+  struct timeval timeout = {.tv_usec = 250000};
+  if (fd == -1 || setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) == -1) {
+    if (fd != -1) close(fd);
+    send_ws_text(sp, "H:STATUS:Could not open the HFDL I/Q input.");
+    pthread_mutex_unlock(&sp->hfdl_mutex);
+    return;
+  }
+
+  struct hfdl_receiver *receiver = malloc(sizeof(*receiver));
+  int error = receiver ? hfdl_spawn(&sp->hfdl, path, (uint32_t)hz) : ENOMEM;
+  if (error != 0) {
+    free(receiver);
+    close(fd);
+    fprintf(stderr, "HFDL: failed to start configured decoder: %s\n", strerror(error));
+    send_ws_text(sp, "H:STATUS:Could not start the HFDL decoder. Check the server log.");
+    pthread_mutex_unlock(&sp->hfdl_mutex);
+    return;
+  }
+  do {
+    sp->hfdl_ssrc = arc4random() & 0x7fffffffU;
+  } while (sp->hfdl_ssrc == 0 || sp->hfdl_ssrc == sp->ssrc || sp->hfdl_ssrc == sp->ssrc + 1);
+  sp->hfdl_frequency = (uint32_t)hz;
+  sp->hfdl_last_iq_ms = now_ms();
+  sp->hfdl_next_command_ms = sp->hfdl_last_iq_ms + 1000;
+  sp->hfdl_has_iq = false;
+  *receiver = (struct hfdl_receiver){.session = sp, .ssrc = sp->hfdl_ssrc, .fd = fd};
+  pthread_t reader;
+  error = pthread_create(&reader, NULL, receive_hfdl, receiver);
+  if (error != 0) {
+    hfdl_stop(&sp->hfdl);
+    sp->hfdl_ssrc = 0;
+    free(receiver);
+    close(fd);
+    fprintf(stderr, "HFDL: failed to start I/Q reader: %s\n", strerror(error));
+    send_ws_text(sp, "H:STATUS:Could not start the HFDL I/Q reader.");
+    pthread_mutex_unlock(&sp->hfdl_mutex);
+    return;
+  }
+  pthread_detach(reader);
+  control_hfdl_channel(sp, true);
+  send_ws_text(sp, "H:STATUS:Waiting for I/Q samples from radiod.");
+  pthread_mutex_unlock(&sp->hfdl_mutex);
+}
+
+static void service_hfdl(struct session *sp, uint32_t ssrc) {
+  pthread_mutex_lock(&sp->hfdl_mutex);
+  if (sp->hfdl_ssrc != ssrc) {
+    pthread_mutex_unlock(&sp->hfdl_mutex);
+    return;
+  }
+
+  char text[2048] = "H:TEXT:";
+  const size_t prefix = sizeof("H:TEXT:") - 1;
+  for (int i = 0; i < 8; ++i) {
+    ssize_t count = read(sp->hfdl.output_fd, text + prefix, sizeof(text) - prefix - 1);
+    if (count <= 0)
+      break;
+    // Keep external text valid on the WebSocket, including across pipe reads.
+    for (size_t j = prefix; j < prefix + (size_t)count; ++j) {
+      unsigned char c = (unsigned char)text[j];
+      if (c != '\r' && c != '\n' && c != '\t' && (c < ' ' || c > '~'))
+        text[j] = '?';
+    }
+    text[prefix + (size_t)count] = '\0';
+    send_ws_text(sp, text);
+  }
+
+  int status;
+  unsigned long now = now_ms();
+  if (hfdl_exited(&sp->hfdl, &status)) {
+    fprintf(stderr, "HFDL: decoder exited (wait status %d)\n", status);
+    send_ws_text(sp, "H:STATUS:The HFDL decoder exited. Check the server log.");
+    stop_hfdl(sp);
+  } else if (now - sp->hfdl_last_iq_ms >= 10000) {
+    send_ws_text(sp, "H:STATUS:No usable I/Q from radiod. Close and reselect HFDL to retry.");
+    stop_hfdl(sp);
+  } else if (now >= sp->hfdl_next_command_ms) {
+    if (sp->hfdl_has_iq)
+      control_refresh_lifetime_ssrc(sp->hfdl_ssrc);
+    else
+      control_hfdl_channel(sp, true);
+    sp->hfdl_next_command_ms = now + (sp->hfdl_has_iq ? DEFAULT_CHANNEL_LIFETIME * 10UL : 1000UL);
+  }
+  pthread_mutex_unlock(&sp->hfdl_mutex);
+}
+
+static void *receive_hfdl(void *arg) {
+  const struct hfdl_receiver receiver = *(struct hfdl_receiver *)arg;
+  free(arg);
+  struct session *sp = receiver.session;
+  uint32_t words[PKTSIZE / 4];
+  const uint8_t *packet = (const uint8_t *)words;
+  const int payload_type = pt_from_info(HFDL_SAMPLE_RATE, 2, S16BE);
+  unsigned long next_service = now_ms();
+  while (sp->running) {
+    ssize_t size = recv(receiver.fd, words, sizeof(words), 0);
+    int error = size == -1 ? errno : 0;
+    pthread_mutex_lock(&sp->hfdl_mutex);
+    if (sp->hfdl_ssrc != receiver.ssrc) {
+      pthread_mutex_unlock(&sp->hfdl_mutex);
+      break;
+    }
+    if (error && error != EINTR && error != EAGAIN && error != EWOULDBLOCK) {
+      fprintf(stderr, "HFDL: receive I/Q failed: %s\n", strerror(error));
+      send_ws_text(sp, "H:STATUS:The HFDL I/Q input failed. Check the server log.");
+      stop_hfdl(sp);
+      pthread_mutex_unlock(&sp->hfdl_mutex);
+      break;
+    }
+    // radiod's raw PCM packets use a fixed RTP header without extensions.
+    if (size > RTP_MIN_SIZE && packet[0] == (RTP_VERS << 6) &&
+        (packet[1] & 0x7f) == payload_type && ntohl(words[2]) == receiver.ssrc &&
+        hfdl_feed(&sp->hfdl, packet + RTP_MIN_SIZE, (size_t)size - RTP_MIN_SIZE)) {
+      sp->hfdl_last_iq_ms = now_ms();
+      if (!sp->hfdl_has_iq) {
+        sp->hfdl_has_iq = true;
+        send_ws_text(sp, "H:STATUS:Receiving I/Q. Waiting for HFDL frames.");
+      }
+    }
+    pthread_mutex_unlock(&sp->hfdl_mutex);
+    if (now_ms() >= next_service) {
+      service_hfdl(sp, receiver.ssrc);
+      next_service = now_ms() + 250;
+    }
+  }
+  close(receiver.fd);
+  return NULL;
 }
 
 /*
@@ -2224,6 +2423,17 @@ static void handle_ws_message(struct session *sp, char *tmp) {
         sp->audio_active = false;
       break;
 
+    case 'H':
+      token = strtok_r(NULL, ":", &saveptr);
+      if (token && strcmp(token, "START") == 0) {
+        start_hfdl(sp, strtok_r(NULL, ":", &saveptr));
+      } else if (token && strcmp(token, "STOP") == 0) {
+        pthread_mutex_lock(&sp->hfdl_mutex);
+        stop_hfdl(sp);
+        pthread_mutex_unlock(&sp->hfdl_mutex);
+      }
+      break;
+
     case 'O':
     case 'o':
       token = strtok_r(NULL, ":", &saveptr);
@@ -2528,15 +2738,14 @@ static void set_data_dest(char const *data_name, char const *status_name) {
  * Outputs: populates Metadata_dest_socket, Status_fd, Ctl_fd; returns EX_OK or EX_IOERR
  */
 static int init_mcast_sockets(const char *multicast_group) {
-  char iface[1024];
   time_t start = time(NULL);
 
   for (;;) {
     if (!Session.running)
       return EX_IOERR;
     resolve_mcast(multicast_group, &Metadata_dest_socket, DEFAULT_STAT_PORT,
-                  iface, sizeof(iface), 0);
-    Status_fd = listen_mcast(NULL, &Metadata_dest_socket, iface);
+                  stream_iface, sizeof(stream_iface), 0);
+    Status_fd = listen_mcast(NULL, &Metadata_dest_socket, stream_iface);
     if (Status_fd != -1)
       break;
     if (ConnTimeoutSeconds > 0 && (int)(time(NULL) - start) >= ConnTimeoutSeconds) {
@@ -2556,7 +2765,7 @@ static int init_mcast_sockets(const char *multicast_group) {
   for (;;) {
     if (!Session.running)
       return EX_IOERR;
-    Ctl_fd = connect_mcast(&Metadata_dest_socket, iface, Mcast_ttl, IP_tos);
+    Ctl_fd = connect_mcast(&Metadata_dest_socket, stream_iface, Mcast_ttl, IP_tos);
     if (Ctl_fd >= 0)
       break;
     if (ConnTimeoutSeconds > 0 && (int)(time(NULL) - start) >= ConnTimeoutSeconds) {
@@ -2633,6 +2842,8 @@ static int run_single_session(int ws_fd, const char *mcast, const char *data_nam
 
   pthread_mutex_init(&sp->spectrum_mutex, NULL);
   pthread_mutex_init(&sp->state_mutex, NULL);
+  pthread_mutex_init(&sp->hfdl_mutex, NULL);
+  sp->hfdl.input_fd = sp->hfdl.output_fd = -1;
   pthread_mutex_init(&sp->out_mutex, NULL);
   pthread_cond_init(&sp->out_cond, NULL);
 
@@ -2689,6 +2900,9 @@ static int run_single_session(int ws_fd, const char *mcast, const char *data_nam
 
   /* Clean teardown: stop spectrum stream on radiod and exit; kernel reclaims everything */
   request_session_shutdown(sp);
+  pthread_mutex_lock(&sp->hfdl_mutex);
+  stop_hfdl(sp);
+  pthread_mutex_unlock(&sp->hfdl_mutex);
   stop_spectrum_if_running(sp);
   if (ws_fd >= 0)
     close(ws_fd);
@@ -2797,7 +3011,7 @@ static int run_standalone_listener(const char *bind_addr, const char *port_str,
     if (pr <= 0)
       continue;
 
-    int cfd = accept(lfd, NULL, NULL);
+    int cfd = accept4(lfd, NULL, NULL, SOCK_CLOEXEC);
     if (cfd < 0)
       continue;
 

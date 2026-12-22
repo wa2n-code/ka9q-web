@@ -110,7 +110,7 @@ int output_mcast(void const * const group, char const * const iface, int const t
     return -1;
   }
 
-  int fd = socket(group_sock->sa_family, SOCK_DGRAM, 0);
+  int fd = socket(group_sock->sa_family, SOCK_DGRAM | SOCK_CLOEXEC, 0);
   if(fd == -1)
     return -1;
 
@@ -232,7 +232,7 @@ int listen_mcast(void const *source, void const *group, char const *iface){
     return -1;
 
   struct sockaddr const *group_socket = group;
-  int const fd = socket(group_socket->sa_family, SOCK_DGRAM, 0);
+  int const fd = socket(group_socket->sa_family, SOCK_DGRAM | SOCK_CLOEXEC, 0);
   if(fd == -1){
     fprintf(stderr,"listen_mcast(source=%s,group=%s,iface=%s) failed %s:\n",
 	    formatsock(source,false),formatsock(group,false),iface,strerror(errno));
