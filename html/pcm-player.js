@@ -247,7 +247,6 @@ PCMPlayer.prototype.destroy = function() {
     this.currentRate = 1.0;
     this.mediaRecorder = null;
     this.mediaStreamDestination = null;
-    this.recordedChunks = null;
 };
 
 PCMPlayer.prototype.flush = function() {
@@ -394,6 +393,24 @@ PCMPlayer.prototype.flush = function() {
 
 /* duplicate/old destroy removed; consolidated destroy above is the canonical implementation */
 
+PCMPlayer.prototype.setSquelched = function(squelched) {
+    if (this.squelched === squelched) return;
+    this.squelched = squelched;
+    this.syncRecordingPause();
+};
+
+PCMPlayer.prototype.syncRecordingPause = function() {
+    const recorder = this.mediaRecorder;
+    if (!recorder || recorder.state === 'inactive') return;
+
+    if (this.squelched && window.ssbLR?.pauseRecordWhenSquelched) {
+        if (recorder.state === 'recording') recorder.pause();
+        return;
+    }
+    if (recorder.state === 'paused') recorder.resume();
+    this.recordingHasOpenAudio = true;
+};
+
 PCMPlayer.prototype.startRecording = function() {
     if (!this.audioCtx) {
         console.error("AudioContext is not initialized.");
@@ -406,35 +423,34 @@ PCMPlayer.prototype.startRecording = function() {
 
     // Initialize MediaRecorder
     this.mediaRecorder = new MediaRecorder(this.mediaStreamDestination.stream);
-    this.recordedChunks = [];
+    const recordedChunks = this.recordedChunks = [];
+    this.recordingHasOpenAudio = false;
 
     // Collect audio data chunks
     this.mediaRecorder.ondataavailable = (event) => {
         if (event.data.size > 0) {
-            this.recordedChunks.push(event.data);
+            recordedChunks.push(event.data);
         }
     };
 
     // Start recording
     this.mediaRecorder.start();
+    this.syncRecordingPause();
     //console.log("Recording started...");
 };
 
 PCMPlayer.prototype.stopRecording = function(frequency, mode) {
-    if (!this.mediaRecorder) {
+    const recorder = this.mediaRecorder;
+    if (!recorder || recorder.state === 'inactive') {
         console.error("MediaRecorder is not initialized.");
         return;
     }
 
-    // Stop the MediaRecorder
-    this.mediaRecorder.stop();
-    //console.log("Recording stopped...");
-
-    // Save the recorded audio when recording stops
-    this.mediaRecorder.onstop = () => {
-        //console.log("MediaRecorder onstop event triggered.");
-
-        const audioBlob = new Blob(this.recordedChunks, { type: 'audio/webm' });
+    const recordedChunks = this.recordedChunks;
+    const hasOpenAudio = this.recordingHasOpenAudio;
+    recorder.onstop = () => {
+        if (!hasOpenAudio || !recordedChunks.length) return;
+        const audioBlob = new Blob(recordedChunks, { type: recorder.mimeType });
         //console.log("Audio Blob created:", audioBlob);
 
         // Decode the audio Blob into raw PCM data
@@ -513,6 +529,11 @@ PCMPlayer.prototype.stopRecording = function(frequency, mode) {
 
         reader.readAsArrayBuffer(audioBlob);
     };
+    recorder.stop();
+    this.gainNode.disconnect(this.mediaStreamDestination);
+    this.mediaRecorder = null;
+    this.mediaStreamDestination = null;
+    this.recordedChunks = null;
 };
 
 // Helper function to encode PCM data into a valid .wav file

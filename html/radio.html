@@ -9,17 +9,17 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.94.7">
-  <script src="colormap.js?v=2.94.7" defer></script>
-  <script src="spectrum.js?v=2.94.7" defer></script>
-  <script src="lr.js?v=2.94.7" defer></script>
-  <script src="cw-decoder.js?v=2.94.7" defer></script>
-  <script src="rf-notch.js?v=2.94.7" defer></script>
-  <script src="pcm-player.js?v=2.94.7" defer></script>
-  <script src="opus-decoder.min.js?v=2.94.7" defer></script>
-  <script src="radio.js?v=2.94.7" defer></script>
-  <script src="smeter.js?v=2.94.7" defer></script>
-  <script src="receiver-ui.js?v=2.94.7" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.94.8">
+  <script src="colormap.js?v=2.94.8" defer></script>
+  <script src="spectrum.js?v=2.94.8" defer></script>
+  <script src="lr.js?v=2.94.8" defer></script>
+  <script src="cw-decoder.js?v=2.94.8" defer></script>
+  <script src="rf-notch.js?v=2.94.8" defer></script>
+  <script src="pcm-player.js?v=2.94.8" defer></script>
+  <script src="opus-decoder.min.js?v=2.94.8" defer></script>
+  <script src="radio.js?v=2.94.8" defer></script>
+  <script src="smeter.js?v=2.94.8" defer></script>
+  <script src="receiver-ui.js?v=2.94.8" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -292,28 +292,18 @@
             </div>
             <div class="audio-format">
               <div class="audio-format-controls">
-                <div class="audio-rate">
-                  <label for="samprate_select">Rate:</label>
-                  <select id="samprate_select" title="Audio sample rate">
-                    <option value="8000">8k</option>
-                    <option value="12000">12k</option>
-                    <option value="16000">16k</option>
-                    <option value="24000">24k</option>
-                    <option value="48000">48k</option>
-                  </select>
-                </div>
                 <div class="audio-processing-buttons">
                   <button type="button" id="sq_button" popovertarget="sq_controls" aria-controls="sq_controls" aria-expanded="false" aria-label="Squelch settings" title="Squelch settings">SQ</button>
                   <button type="button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-expanded="false" aria-label="Noise Blanker settings" title="Noise Blanker settings">NB</button>
                 </div>
-                <button type="button" id="cw-decode-open" aria-controls="cw-decode-panel" aria-expanded="false" hidden>CW Decode</button>
+                <button type="button" class="audio-panel-button" id="cw-decode-open" aria-controls="cw-decode-panel" aria-expanded="false" hidden>CW Decode</button>
               </div>
-              <button type="button" id="notch-settings-button" aria-expanded="false" aria-controls="rf-notch-settings" title="Open RF notch controls (SSB and CW)">Notch</button>
+              <button type="button" class="audio-panel-button" id="notch-settings-button" aria-expanded="false" aria-controls="rf-notch-settings" title="Open RF notch controls (SSB and CW)">Notch</button>
             </div>
             <div class="audio-actions">
-              <button class="audio-button" id="audio_button" onclick="audio_start_stop()" value="START" title="Start or stop audio">Start Audio</button>
+              <button class="audio-panel-button audio-button" id="audio_button" onclick="audio_start_stop()" value="START" title="Start or stop audio">Start Audio</button>
               <label class="pcm-control"><input type="checkbox" id="pcm_checkbox" onchange="onPcmCheckboxChange(this.checked)" /> PCM</label>
-              <button class="record-button" id="toggleRecording" onclick="toggleAudioRecording()" title="Start/Stop Audio Recording. Do not change frequency while recording.">Record</button>
+              <button class="audio-panel-button record-button" id="toggleRecording" onclick="toggleAudioRecording()" title="Start/Stop Audio Recording. Do not change frequency while recording.">Record</button>
             </div>
             <span id="audiospan" role="status"></span>
           </section>
@@ -714,6 +704,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.94.8: Moved Audio rate into Receiver settings, added an option to pause recording when squelched, aligned panel headings, and matched Audio button sizes on desktop and phone.</li>
             <li>v2.94.7: Added BANDWIDTH.md documenting Rob Robinett's low-bandwidth proposal, engineering analysis, and usage guide for the Network Bandwidth (Live) controls and presets.</li>
             <li>v2.94.6: Added Phase 2 live Network Bandwidth controls: server-side max-pooled spectrum bin reduction (1620/810/405 via B:1/2/4) with waterfall preservation and span-locked axis ticks, live Opus bitrate control (Auto/16k/12k/8k via K:bps), live poll dropdown, and Original / Optimized / Low BW (~50k) / Ultra-Low (~30k) presets.</li>
             <li>v2.94.5: Kept the uncompressed (raw) rate visible alongside wire kbps even when WS Deflate is disabled for consistent A/B comparison.</li>

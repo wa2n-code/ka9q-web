@@ -3,7 +3,7 @@
 if(window.ssbLR)return;
 const preferenceKey='ka9q-web.audioProcessing';
 const defaults={mode:'OFF',threshold:58,hang:1200,depth:80,delay:150,tone:true,qrn:true,
- nbEnabled:false,nbSensitivity:50,fmEnabled:false,fmThreshold:8};
+ nbEnabled:false,nbSensitivity:50,fmEnabled:false,fmThreshold:8,pauseRecordWhenSquelched:false};
 const rangeLimits={threshold:[0,100,1],hang:[0,3000,50],depth:[0,80,1],delay:[0,250,10],
  nbSensitivity:[1,100,1],fmThreshold:[0,30,1]};
 // Monitor is a temporary bypass and stays outside the saved preferences.
@@ -39,6 +39,11 @@ let info='Waiting for Web Audio';
 let repairedImpulses=0;
 let voiceGateOpen=false;
 let playbackPlayer=null;
+cfg.setPauseRecordWhenSquelched=enabled=>{
+ cfg.pauseRecordWhenSquelched=enabled;
+ savePreferences();
+ playbackPlayer?.syncRecordingPause();
+};
 const receiverMode=()=>document.getElementById('mode')?.value.toLowerCase()||'';
 const supportsVoiceProcessing=mode=>/^(?:am|sam|w?[ul]sb)$/.test(mode);
 const fmSignal={snr:NaN,frequency:null,receivedAt:-Infinity};
@@ -148,7 +153,8 @@ function noiseBlanker(rate) {
  return {reset,process,cleanL,cleanR};
 }
 
-function processor(ctx){
+function processor(player){
+ const ctx=player.audioCtx;
  const rate=ctx.sampleRate, N=Math.round(rate*.04), hop=Math.round(rate*.01);
  const data=new Float32Array(N), leftRing=new Float32Array(Math.ceil(rate*.26));
  const rightRing=new Float32Array(leftRing.length);
@@ -221,11 +227,12 @@ function processor(ctx){
    pos=ptr=tick=vote=hold=frames=0;voiceGateOpen=false;lastMode=mode;lastReceiver=receiver;g=1;
   }
   if(mode==='OFF')info='Voice Squelch off';
+  const fmMuted=receiver==='fm'&&fmSquelchState()==='Muted';
+  if(mode==='OFF')player.setSquelched(fmMuted);
   if(receiver==='fm') {
-   const muted=fmSquelchState()==='Muted';
-   if(muted||fmGain<1) {
+   if(fmMuted||fmGain<1) {
     for(let i=0;i<l.length;i++) {
-     fmGain=muted?Math.max(0,fmGain-fmFadeStep):Math.min(1,fmGain+fmFadeStep);
+     fmGain=fmMuted?Math.max(0,fmGain-fmFadeStep):Math.min(1,fmGain+fmFadeStep);
      L[i]=l[i]*fmGain;
      R[i]=r[i]*fmGain;
     }
@@ -259,6 +266,7 @@ function processor(ctx){
    const gain=Math.max(floor,g);
    L[i]=leftRing[read]*gain;R[i]=rightRing[read]*gain;
   }
+  if(mode!=='OFF')player.setSquelched(!voiceGateOpen);
  };
  return node
 }
@@ -268,7 +276,7 @@ cfg.attach=player=>{
  voiceGateOpen=false;
  playbackPlayer=null;
  try{
-  const node=processor(ctx);
+  const node=processor(player);
   node.connect(ctx.destination);
   player.gainNode.connect(node);
   player.lrNode=node;

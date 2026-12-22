@@ -327,6 +327,7 @@
         if (player && player.audioCtx) {
           player.audioCtx.addEventListener('statechange', updateAudioPlaybackStatus);
         }
+        document.getElementById('toggleRecording').textContent = 'Record';
         updateAudioPlaybackStatus();
       }
 
@@ -665,9 +666,8 @@ function syncPassbandPresetUI(lowVal, highVal) {
   } catch (e) {}
 }
 
-// Sample rate control: a plain dropdown of Opus-legal audio sample rates,
-// placed next to the QuickBW button. Tracks/highlights the backend-reported
-// current rate (backendOutputSampleRate) via <select>.value.
+// Audio rates available in Advanced Controls. The dropdown reflects the
+// current rate reported by the backend.
 const SAMPLE_RATES = [8000, 12000, 16000, 24000, 48000];
 let sampleRateManuallySet = false;
 
@@ -747,21 +747,6 @@ function applySampleRateForMode(mode) {
   }
   clampFilterEdgesToRate(rate);
 }
-
-(function attachSampRateControl(){
-  function attach() {
-    const sel = document.getElementById('samprate_select');
-    if (!sel) return;
-    sel.addEventListener('change', function() {
-      sampleRateManuallySet = true;
-      const rate = Number(sel.value);
-      sendSampleRate(rate);
-      clampFilterEdgesToRate(rate);
-    });
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attach, { once: true });
-  else attach();
-})();
 
 // Filter2 (secondary sharper post-filter) control: dropdown of index values
 // 0 (off) through 10 (blocks), sent as-is to the backend. Reflects the
@@ -4755,6 +4740,21 @@ function initializeDialogEventListeners() {
 
   document.getElementById('startAudioOnLaunch').addEventListener('change', saveSettings);
 
+  const pauseRecord = document.getElementById('pause-record-when-squelched');
+  if (pauseRecord && window.ssbLR) {
+    pauseRecord.checked = window.ssbLR.pauseRecordWhenSquelched;
+    pauseRecord.addEventListener('change', () => window.ssbLR.setPauseRecordWhenSquelched(pauseRecord.checked));
+  }
+
+  const audioRate = document.getElementById('samprate_select');
+  audioRate?.addEventListener('change', () => {
+    sampleRateManuallySet = true;
+    const rate = Number(audioRate.value);
+    sendSampleRate(rate);
+    clampFilterEdgesToRate(rate);
+  });
+  updateSampRateUI();
+
   document.getElementById('autoscaleModeSelect').addEventListener('change', function () {
     autoscaleMode = this.value;
     // If switching to "auto" mode, initialize averaging in spectrum
@@ -4780,14 +4780,21 @@ function setPlayerVolume(value) {
   }
 
 
-let isRecording = false;
 function toggleAudioRecording() {
     if (!player) {
         console.error("Player object is not initialized.");
         return;
     }
 
-    // Check if the audio is currently stopped
+    const recordingButton = document.getElementById('toggleRecording');
+    if (['recording', 'paused'].includes(player.mediaRecorder?.state)) {
+      const currentFrequency = frequencyHz / 1000.0;
+      const currentMode = document.getElementById('mode').value;
+      player.stopRecording(currentFrequency, currentMode);
+      recordingButton.textContent = 'Record';
+      return;
+    }
+
     const audioButton = document.getElementById("audio_button");
     if (audioButton && audioButton.value === "START") {
       console.error("Cannot start recording because audio is not running.");
@@ -4795,17 +4802,8 @@ function toggleAudioRecording() {
       return;
     }
 
-    if (isRecording) {
-      const currentFrequency = frequencyHz / 1000.0; // Convert frequency to kHz
-      const currentMode = document.getElementById('mode').value; // Get the current mode
-      player.stopRecording(currentFrequency, currentMode); // Pass frequency and mode
-      document.getElementById('toggleRecording').innerText = 'Record';
-  } else {
-      player.startRecording();
-      document.getElementById('toggleRecording').innerText = 'Stop Recording';
-  }
-
-    isRecording = !isRecording;
+    player.startRecording();
+    if (player.mediaRecorder) recordingButton.textContent = 'Stop Recording';
 }
 
 function getZoomTableSize() {
@@ -5064,7 +5062,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.94.7')
+    fetch('optionsDialog.html?v=2.94.8')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();

@@ -231,6 +231,7 @@ input[type="checkbox"] { margin: 0; }
   padding-block: var(--console-gap);
 }
 .control-deck {
+  --stack-panel-padding: clamp(6px, .5vw, 9px);
   display: grid;
   grid-template-columns: minmax(170px, .72fr) repeat(2, minmax(0, 1fr)) minmax(170px, .72fr);
   grid-auto-rows: 1fr;
@@ -267,7 +268,7 @@ input[type="checkbox"] { margin: 0; }
   line-height: 1.05;
 }
 
-.memories-panel { justify-content: space-evenly; }
+.memories-panel { justify-content: space-between; }
 .memory-panel-slot, .meter-panel-slot { display: grid; position: relative; min-width: 0; }
 .memory-panel-slot.is-decoding > .memories-panel { visibility: hidden; }
 .cw-decode-panel {
@@ -322,7 +323,7 @@ input[type="checkbox"] { margin: 0; }
   font-family: ui-monospace, monospace;
 }
 .cw-decode-actions button { flex: 1 0 auto; }
-.cw-decode-panel button, #cw-decode-open { min-height: 26px; padding-inline: 5px; }
+.cw-decode-panel button { min-height: 26px; padding-inline: 5px; }
 #cw-decode-open { color: #302600; background: #fff6c7; border-color: #9b8240; }
 #cw-decode-open:is(:hover, [aria-expanded="true"]) { background: #ffedab; border-color: #806521; }
 .memory-fields { display: grid; gap: 4px; }
@@ -418,13 +419,13 @@ input[type="checkbox"] { margin: 0; }
 #bandwidth { white-space: nowrap; }
 
 .panel-stack {
-  --stack-panel-padding: clamp(6px, .5vw, 9px);
   display: grid;
   grid-template-rows: auto 1fr;
   gap: clamp(5px, .45vw, 9px);
   min-width: 0;
 }
-.panel-stack > .panel { min-height: 0; padding-block: var(--stack-panel-padding); }
+.memory-panel-slot > .memories-panel, .panel-stack > .panel { padding-block: var(--stack-panel-padding); }
+.panel-stack > .panel { min-height: 0; }
 .panel-stack > .passband-panel {
   justify-content: space-evenly;
   gap: calc(var(--stack-panel-padding) + 1px);
@@ -457,19 +458,21 @@ input[type="checkbox"] { margin: 0; }
   gap: 6px;
 }
 .zoom-actions .zoom-center-toggle { grid-column: 1 / 3; justify-self: center; }
-.zoom-audio-stack :is(.audio-actions, .audio-format, .zoom-actions) > button {
+.zoom-audio-stack .zoom-actions > button {
   min-height: 24px;
   padding: 1px 4px;
   font-size: .8125rem;
   white-space: nowrap;
 }
-.audio-format-controls, .audio-rate { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.audio-format-controls { grid-column: 1 / 3; flex-wrap: wrap; }
-.audio-format select {
-  flex-shrink: 0;
-  padding-inline: 5px 18px;
-  background-position: right 8px center, right 3px center;
+.audio-actions { grid-template-columns: minmax(0, 8rem) max-content minmax(0, 8rem); }
+.audio-panel .audio-panel-button {
+  block-size: var(--audio-button-height, 22px);
+  min-block-size: 0;
+  padding: 0 4px;
+  font-size: .8125rem;
+  line-height: 1.1;
 }
+.audio-format-controls { grid-column: 1 / 3; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; white-space: nowrap; }
 .audio-actions > .audio-button { color: var(--audio-violet); }
 .audio-actions > .record-button { color: var(--record-red); }
 .pcm-control { display: flex; align-items: center; justify-content: center; gap: 4px; }
@@ -1027,10 +1030,10 @@ input[type="checkbox"] { margin: 0; }
     padding-block-end: 0;
     zoom: var(--phone-fit, 1);
   }
-  .control-deck { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; }
+  .control-deck { --stack-panel-padding: 5px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; }
   .panel { padding: 6px; min-height: 0; border-radius: 12px; gap: 3px; }
   .memory-fields { gap: 2px; }
-  .panel-stack { --stack-panel-padding: 5px; gap: 4px; }
+  .panel-stack { gap: 4px; }
   .tuning-panel, .tuning-row { gap: 5px; }
   .zoom-panel, .audio-panel { gap: 3px; }
   .panel-title { font-size: .875rem; }
@@ -1040,6 +1043,8 @@ input[type="checkbox"] { margin: 0; }
   }
   .panel button { min-height: 28px; padding-block: 1px; border-radius: 8px; }
   .panel select { padding-left: 5px; padding-right: 19px; background-position: right 9px center, right 4px center; }
+  .audio-actions { gap: 4px; }
+  .audio-panel .audio-panel-button { padding-inline: 2px; font-size: .75rem; }
   .tuning-buttons, .zoom-buttons { gap: 3px; }
   .frequency-row { gap: 4px; }
   #freq { font-size: clamp(1.125rem, 2.55vw, 1.5rem); min-height: 34px; }
@@ -1073,14 +1078,17 @@ input[type="checkbox"] { margin: 0; }
 }
 
 @media (orientation: landscape) and (max-width: 650px) {
-  .audio-format-controls, .audio-rate, .audio-format .audio-processing-buttons { gap: 2px; }
-  .audio-format select { padding-inline: 3px 16px; }
-  .audio-format .audio-processing-buttons button, #cw-decode-open { padding-inline: 3px; }
+  .audio-format-controls, .audio-format .audio-processing-buttons { gap: 2px; }
+  .audio-format .audio-processing-buttons button { padding-inline: 3px; }
 }
 
 @container (max-width: 714px) {
   .footer-actions { font-size: .75rem; }
   .footer-actions > :is(button, .footer-display) { padding-inline: 3px; }
+}
+
+@container (max-width: 820px) {
+  .audio-panel { --audio-button-height: 28px; }
 }
 
 @container (715px <= width <= 820px) {
