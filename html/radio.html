@@ -9,17 +9,17 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.94.6">
-  <script src="colormap.js?v=2.94.6" defer></script>
-  <script src="spectrum.js?v=2.94.6" defer></script>
-  <script src="lr.js?v=2.94.6" defer></script>
-  <script src="cw-decoder.js?v=2.94.6" defer></script>
-  <script src="rf-notch.js?v=2.94.6" defer></script>
-  <script src="pcm-player.js?v=2.94.6" defer></script>
-  <script src="opus-decoder.min.js?v=2.94.6" defer></script>
-  <script src="radio.js?v=2.94.6" defer></script>
-  <script src="smeter.js?v=2.94.6" defer></script>
-  <script src="receiver-ui.js?v=2.94.6" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.94.7">
+  <script src="colormap.js?v=2.94.7" defer></script>
+  <script src="spectrum.js?v=2.94.7" defer></script>
+  <script src="lr.js?v=2.94.7" defer></script>
+  <script src="cw-decoder.js?v=2.94.7" defer></script>
+  <script src="rf-notch.js?v=2.94.7" defer></script>
+  <script src="pcm-player.js?v=2.94.7" defer></script>
+  <script src="opus-decoder.min.js?v=2.94.7" defer></script>
+  <script src="radio.js?v=2.94.7" defer></script>
+  <script src="smeter.js?v=2.94.7" defer></script>
+  <script src="receiver-ui.js?v=2.94.7" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -714,6 +714,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.94.7: Added BANDWIDTH.md documenting Rob Robinett's low-bandwidth proposal, engineering analysis, and usage guide for the Network Bandwidth (Live) controls and presets.</li>
             <li>v2.94.6: Added Phase 2 live Network Bandwidth controls: server-side max-pooled spectrum bin reduction (1620/810/405 via B:1/2/4) with waterfall preservation and span-locked axis ticks, live Opus bitrate control (Auto/16k/12k/8k via K:bps), live poll dropdown, and Original / Optimized / Low BW (~50k) / Ultra-Low (~30k) presets.</li>
             <li>v2.94.5: Kept the uncompressed (raw) rate visible alongside wire kbps even when WS Deflate is disabled for consistent A/B comparison.</li>
             <li>v2.94.4: Added the live RX rate readout inside the Advanced Controls Network Bandwidth (Live) box for instant comparison while toggling settings.</li>

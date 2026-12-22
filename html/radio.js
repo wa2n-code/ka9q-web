@@ -5064,7 +5064,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.94.6')
+    fetch('optionsDialog.html?v=2.94.7')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();
