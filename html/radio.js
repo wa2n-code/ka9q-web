@@ -4411,11 +4411,7 @@ function updateRxRateDisplay() {
   const rawKbps = (rx_rate / 1000.0) * 8.0;
   let text;
   if (typeof ws_wire_kbps === 'number' && Number.isFinite(ws_wire_kbps)) {
-    if (ws_deflate_on) {
-      text = `RX rate: ${ws_wire_kbps.toFixed(0)} kbps (raw ${rawKbps.toFixed(0)})`;
-    } else {
-      text = `RX rate: ${ws_wire_kbps.toFixed(0)} kbps`;
-    }
+    text = `RX rate: ${ws_wire_kbps.toFixed(0)} kbps (raw ${rawKbps.toFixed(0)})`;
   } else {
     text = `RX rate: ${rawKbps.toFixed(0)} kbps`;
   }
@@ -4966,7 +4962,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.94.4')
+    fetch('optionsDialog.html?v=2.94.5')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();

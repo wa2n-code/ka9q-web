@@ -9,17 +9,17 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.94.4">
-  <script src="colormap.js?v=2.94.4" defer></script>
-  <script src="spectrum.js?v=2.94.4" defer></script>
-  <script src="lr.js?v=2.94.4" defer></script>
-  <script src="cw-decoder.js?v=2.94.4" defer></script>
-  <script src="rf-notch.js?v=2.94.4" defer></script>
-  <script src="pcm-player.js?v=2.94.4" defer></script>
-  <script src="opus-decoder.min.js?v=2.94.4" defer></script>
-  <script src="radio.js?v=2.94.4" defer></script>
-  <script src="smeter.js?v=2.94.4" defer></script>
-  <script src="receiver-ui.js?v=2.94.4" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.94.5">
+  <script src="colormap.js?v=2.94.5" defer></script>
+  <script src="spectrum.js?v=2.94.5" defer></script>
+  <script src="lr.js?v=2.94.5" defer></script>
+  <script src="cw-decoder.js?v=2.94.5" defer></script>
+  <script src="rf-notch.js?v=2.94.5" defer></script>
+  <script src="pcm-player.js?v=2.94.5" defer></script>
+  <script src="opus-decoder.min.js?v=2.94.5" defer></script>
+  <script src="radio.js?v=2.94.5" defer></script>
+  <script src="smeter.js?v=2.94.5" defer></script>
+  <script src="receiver-ui.js?v=2.94.5" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -714,6 +714,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.94.5: Kept the uncompressed (raw) rate visible alongside wire kbps even when WS Deflate is disabled for consistent A/B comparison.</li>
             <li>v2.94.4: Added the live RX rate readout inside the Advanced Controls Network Bandwidth (Live) box for instant comparison while toggling settings.</li>
             <li>v2.94.3: Added a Network Bandwidth (Live) section in Advanced Controls to toggle WS Deflate (C:0/1) and Opus frame size 20/40/60 ms (D:0/1/2) on the fly, with one-click Original (Pre-v2.94.1) and Optimized (Default) presets.</li>
             <li>v2.94.2: Replaced the lower-right footer station URL with a live RX rate readout showing server-measured WebSocket wire kbps (plus uncompressed payload rate when permessage-deflate is active).</li>
