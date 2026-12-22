@@ -994,6 +994,13 @@ function sendFilter2(idx) {
           return;
         }
         spectrumPoll = v;
+        try {
+          localStorage.setItem('bwPollMs', String(v));
+          const pollSel = document.getElementById('bwPollSelect');
+          if (pollSel && Array.from(pollSel.options).some(o => Number(o.value) === v)) {
+            pollSel.value = String(v);
+          }
+        } catch (e) {}
         if (ws && ws.readyState === WebSocket.OPEN) {
           try {
             sendControl('spectrum_poll', 'r:' + v.toString());
@@ -4334,6 +4341,36 @@ function getSavedOpusMaxDelay() {
   return 2;
 }
 
+function getSavedBinDecimate() {
+  try {
+    const v = localStorage.getItem('bwBinDecimate');
+    if (v === '1' || v === '2' || v === '4') return parseInt(v, 10);
+  } catch (e) {}
+  return 1;
+}
+
+function getSavedOpusBitrate() {
+  try {
+    const v = localStorage.getItem('bwOpusBitrate');
+    if (v !== null && v !== '') {
+      const n = parseInt(v, 10);
+      if (n === 0 || (Number.isInteger(n) && n >= 6000 && n <= 128000)) return n;
+    }
+  } catch (e) {}
+  return 0;
+}
+
+function getSavedBwPollMs() {
+  try {
+    const v = localStorage.getItem('bwPollMs');
+    if (v !== null && v !== '') {
+      const n = parseInt(v, 10);
+      if (Number.isInteger(n) && n >= 30 && n <= 2000) return n;
+    }
+  } catch (e) {}
+  return (typeof spectrumPoll === 'number' && spectrumPoll > 0) ? spectrumPoll : 100;
+}
+
 function syncBandwidthControlsAvailability() {
   const cb = document.getElementById('wsDeflateCheckbox');
   if (!cb) return;
@@ -4351,56 +4388,121 @@ function syncBandwidthControlsAvailability() {
 function applyBandwidthSettingsToServer() {
   const deflateOn = getSavedWsDeflate();
   const maxDelay = getSavedOpusMaxDelay();
+  const binDec = getSavedBinDecimate();
+  const opusBps = getSavedOpusBitrate();
+  const pollMs = getSavedBwPollMs();
+  spectrumPoll = pollMs;
   try {
+    const pollInput = document.getElementById('spectrumPollInput');
+    if (pollInput) pollInput.value = String(pollMs);
     if (player && player.option && player.option.encoding === '32bitFloat') {
       player.option.targetLatency = (maxDelay >= 2) ? 0.14 : 0.10;
     }
   } catch (e) {}
   if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
     try { ws.send('C:' + (deflateOn ? '1' : '0')); } catch (e) {}
+    try { ws.send('B:' + String(binDec)); } catch (e) {}
+    try { ws.send('r:' + String(pollMs)); } catch (e) {}
     try { ws.send('D:' + String(maxDelay)); } catch (e) {}
+    try { ws.send('K:' + String(opusBps)); } catch (e) {}
   }
 }
 
-function setBandwidthSettings(deflateOn, maxDelay) {
-  const d = Boolean(deflateOn);
-  const m = Math.max(0, Math.min(2, parseInt(maxDelay, 10) || 0));
+function setBandwidthSettings(opts) {
+  const d = (opts && typeof opts.deflate === 'boolean') ? opts.deflate : getSavedWsDeflate();
+  const m = (opts && opts.maxDelay !== undefined) ? Math.max(0, Math.min(2, parseInt(opts.maxDelay, 10) || 0)) : getSavedOpusMaxDelay();
+  const bRaw = (opts && opts.binDecimate !== undefined) ? parseInt(opts.binDecimate, 10) : getSavedBinDecimate();
+  const b = (bRaw === 2 || bRaw === 4) ? bRaw : 1;
+  const kRaw = (opts && opts.opusBitrate !== undefined) ? parseInt(opts.opusBitrate, 10) : getSavedOpusBitrate();
+  const k = (kRaw === 0 || (kRaw >= 6000 && kRaw <= 128000)) ? kRaw : 0;
+  const pRaw = (opts && opts.pollMs !== undefined) ? parseInt(opts.pollMs, 10) : getSavedBwPollMs();
+  const p = (Number.isInteger(pRaw) && pRaw >= 30 && pRaw <= 2000) ? pRaw : 100;
+
   try {
     localStorage.setItem('wsDeflateEnabled', d ? 'true' : 'false');
     localStorage.setItem('opusMaxDelay', String(m));
+    localStorage.setItem('bwBinDecimate', String(b));
+    localStorage.setItem('bwOpusBitrate', String(k));
+    localStorage.setItem('bwPollMs', String(p));
   } catch (e) {}
+
   const cb = document.getElementById('wsDeflateCheckbox');
   if (cb && !cb.disabled) cb.checked = d;
-  const sel = document.getElementById('opusFrameSelect');
-  if (sel) sel.value = String(m);
+  const selFrame = document.getElementById('opusFrameSelect');
+  if (selFrame) selFrame.value = String(m);
+  const selBins = document.getElementById('bwBinsSelect');
+  if (selBins) selBins.value = String(b);
+  const selBps = document.getElementById('opusBitrateSelect');
+  if (selBps) selBps.value = String(k);
+  const selPoll = document.getElementById('bwPollSelect');
+  if (selPoll && Array.from(selPoll.options).some(o => Number(o.value) === p)) selPoll.value = String(p);
+  const pollInput = document.getElementById('spectrumPollInput');
+  if (pollInput) pollInput.value = String(p);
+
   applyBandwidthSettingsToServer();
 }
 
 function initBandwidthControls() {
   const cb = document.getElementById('wsDeflateCheckbox');
-  const sel = document.getElementById('opusFrameSelect');
+  const selBins = document.getElementById('bwBinsSelect');
+  const selPoll = document.getElementById('bwPollSelect');
+  const selFrame = document.getElementById('opusFrameSelect');
+  const selBps = document.getElementById('opusBitrateSelect');
   const origBtn = document.getElementById('bwPresetOriginal');
   const optBtn = document.getElementById('bwPresetOptimized');
+  const lowBtn = document.getElementById('bwPresetLow');
+  const ultraBtn = document.getElementById('bwPresetUltraLow');
+
   if (cb) {
     cb.checked = getSavedWsDeflate();
     cb.addEventListener('change', function() {
-      setBandwidthSettings(this.checked, getSavedOpusMaxDelay());
+      setBandwidthSettings({ deflate: this.checked });
     });
   }
-  if (sel) {
-    sel.value = String(getSavedOpusMaxDelay());
-    sel.addEventListener('change', function() {
-      setBandwidthSettings(getSavedWsDeflate(), this.value);
+  if (selBins) {
+    selBins.value = String(getSavedBinDecimate());
+    selBins.addEventListener('change', function() {
+      setBandwidthSettings({ binDecimate: this.value });
+    });
+  }
+  if (selPoll) {
+    const savedP = getSavedBwPollMs();
+    if (Array.from(selPoll.options).some(o => Number(o.value) === savedP))
+      selPoll.value = String(savedP);
+    selPoll.addEventListener('change', function() {
+      setBandwidthSettings({ pollMs: this.value });
+    });
+  }
+  if (selFrame) {
+    selFrame.value = String(getSavedOpusMaxDelay());
+    selFrame.addEventListener('change', function() {
+      setBandwidthSettings({ maxDelay: this.value });
+    });
+  }
+  if (selBps) {
+    selBps.value = String(getSavedOpusBitrate());
+    selBps.addEventListener('change', function() {
+      setBandwidthSettings({ opusBitrate: this.value });
     });
   }
   if (origBtn) {
     origBtn.addEventListener('click', function() {
-      setBandwidthSettings(false, 0);
+      setBandwidthSettings({ deflate: false, binDecimate: 1, pollMs: 100, maxDelay: 0, opusBitrate: 0 });
     });
   }
   if (optBtn) {
     optBtn.addEventListener('click', function() {
-      setBandwidthSettings(true, 2);
+      setBandwidthSettings({ deflate: true, binDecimate: 1, pollMs: 100, maxDelay: 2, opusBitrate: 0 });
+    });
+  }
+  if (lowBtn) {
+    lowBtn.addEventListener('click', function() {
+      setBandwidthSettings({ deflate: true, binDecimate: 2, pollMs: 200, maxDelay: 2, opusBitrate: 16000 });
+    });
+  }
+  if (ultraBtn) {
+    ultraBtn.addEventListener('click', function() {
+      setBandwidthSettings({ deflate: true, binDecimate: 4, pollMs: 500, maxDelay: 2, opusBitrate: 12000 });
     });
   }
   syncBandwidthControlsAvailability();
@@ -4962,7 +5064,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.94.5')
+    fetch('optionsDialog.html?v=2.94.6')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();

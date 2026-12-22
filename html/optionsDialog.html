@@ -107,6 +107,26 @@
                <input type="checkbox" id="wsDeflateCheckbox" checked />
                WS Deflate
             </label>
+            <label for="bwBinsSelect" title="Server-side max-pooled spectrum bin count (preserves narrow signal peaks and exact frequency span)">
+               Bins:
+               <select id="bwBinsSelect">
+                  <option value="1" selected>1620 (Full)</option>
+                  <option value="2">810 (1/2 Max)</option>
+                  <option value="4">405 (1/4 Max)</option>
+               </select>
+            </label>
+            <label for="bwPollSelect" title="Spectrum poll interval (synced with Poll input above)">
+               Poll:
+               <select id="bwPollSelect">
+                  <option value="100" selected>100 ms (Default)</option>
+                  <option value="200">200 ms</option>
+                  <option value="300">300 ms</option>
+                  <option value="500">500 ms</option>
+                  <option value="1000">1000 ms</option>
+               </select>
+            </label>
+         </div>
+         <div class="bandwidth-row">
             <label for="opusFrameSelect" title="Opus audio packet duration (radiod MAXDELAY): 20 ms = original 50 pkt/s, 40 ms = 25 pkt/s, 60 ms = 16.7 pkt/s">
                Opus frame:
                <select id="opusFrameSelect">
@@ -115,11 +135,22 @@
                   <option value="2" selected>60 ms (Default)</option>
                </select>
             </label>
+            <label for="opusBitrateSelect" title="Opus encoder target bitrate in radiod (OPUS_BIT_RATE, live switch without dropout)">
+               Opus bitrate:
+               <select id="opusBitrateSelect">
+                  <option value="0" selected>Auto</option>
+                  <option value="16000">16 kbps</option>
+                  <option value="12000">12 kbps</option>
+                  <option value="8000">8 kbps</option>
+               </select>
+            </label>
          </div>
          <div class="bandwidth-row bandwidth-presets">
-            <button type="button" id="bwPresetOriginal" title="Switch live to original pre-v2.94.1 behavior: WS Deflate off, 20 ms Opus frames">Original (Pre-v2.94.1)</button>
-            <button type="button" id="bwPresetOptimized" title="Switch live to optimized defaults: WS Deflate on, 60 ms Opus frames">Optimized (Default)</button>
-            <span id="bw_rx_rate" class="bandwidth-rx-rate" title="Live WebSocket receive rate (wire kbps, plus uncompressed payload rate when deflate is active)">RX rate: — kbps</span>
+            <button type="button" id="bwPresetOriginal" title="Pre-v2.94.1 baseline: Deflate off, 1620 bins, 100 ms poll, 20 ms Opus, Auto bitrate">Original</button>
+            <button type="button" id="bwPresetOptimized" title="Lossless defaults: Deflate on, 1620 bins, 100 ms poll, 60 ms Opus, Auto bitrate">Optimized</button>
+            <button type="button" id="bwPresetLow" title="Target ~50 kbps: Deflate on, 810 bins (max-pooled), 200 ms poll, 60 ms Opus, 16 kbps">Low BW (~50k)</button>
+            <button type="button" id="bwPresetUltraLow" title="Target ~30 kbps: Deflate on, 405 bins (max-pooled), 500 ms poll, 60 ms Opus, 12 kbps">Ultra-Low (~30k)</button>
+            <span id="bw_rx_rate" class="bandwidth-rx-rate" title="Live WebSocket receive rate (wire kbps, plus uncompressed payload rate)">RX rate: — kbps</span>
          </div>
       </fieldset>
 </section>

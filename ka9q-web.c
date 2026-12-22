@@ -59,7 +59,7 @@
  *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
  * ============================================================================ */
 
-const char *webserver_version = "2.94.5";
+const char *webserver_version = "2.94.6";
 
 /* Synthetic WebSocket RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range) */
 #define WS_RTP_TYPE_STATUS            0x46 /* 70: authoritative channel status TLVs */
@@ -160,6 +160,8 @@ struct session {
   bool spectrum_requested_by_client;
   _Atomic bool ws_compress_enabled;
   _Atomic int opus_maxdelay;
+  _Atomic int opus_bitrate;
+  _Atomic int bin_decimate;
 
   pthread_t spectrum_task;
   pthread_mutex_t spectrum_mutex;
@@ -696,6 +698,7 @@ static void control_set_mode_ex(struct session *sp, const char *str, bool is_ret
   if (use_opus) {
     encode_int(&bp, OUTPUT_ENCODING, OPUS);
     encode_int(&bp, MAXDELAY, atomic_load_explicit(&sp->opus_maxdelay, memory_order_relaxed));
+    encode_int(&bp, OPUS_BIT_RATE, atomic_load_explicit(&sp->opus_bitrate, memory_order_relaxed));
   } else {
     encode_int(&bp, MAXDELAY, 0);
   }
@@ -897,6 +900,8 @@ static void control_set_encoding(struct session *sp, bool use_opus) {
   encode_int(&bp, OUTPUT_ENCODING, use_opus ? OPUS : S16BE);
   encode_int(&bp, MAXDELAY,
              use_opus ? atomic_load_explicit(&sp->opus_maxdelay, memory_order_relaxed) : 0);
+  if (use_opus)
+    encode_int(&bp, OPUS_BIT_RATE, atomic_load_explicit(&sp->opus_bitrate, memory_order_relaxed));
   encode_eol(&bp);
   int const command_len = (int)(bp - cmdbuffer);
 
@@ -1815,9 +1820,11 @@ static void process_spectrum_packet(struct session *sp, uint8_t *buffer, int rx_
   float s_n0 = (float)sp->noise_density_audio;
   pthread_mutex_unlock(&sp->state_mutex);
 
+  uint32_t *hdr_bins = ip;
   *ip++ = htonl(s_bins);
   *ip++ = htonl(s_center);
   *ip++ = htonl(s_freq);
+  uint32_t *hdr_bw = ip;
   *ip++ = htonl(s_bw);
 
   *ip++ = (uint32_t)round(fabs(Frontend.samprate));
@@ -1880,9 +1887,28 @@ static void process_spectrum_packet(struct session *sp, uint8_t *buffer, int rx_
     npower = use_bins;
   }
 
+  int dec = atomic_load_explicit(&sp->bin_decimate, memory_order_relaxed);
+  if (dec != 2 && dec != 4)
+    dec = 1;
+
   uint8_t *fp = (uint8_t *)ip;
-  for (int i = 0; i < npower; i++)
-    *fp++ = (uint8_t)roundf(powers[i]);
+  if (dec > 1 && npower >= dec) {
+    int out_bins = npower / dec;
+    *hdr_bins = htonl((uint32_t)out_bins);
+    *hdr_bw = htonl((uint32_t)(s_bw * (uint32_t)dec));
+    for (int i = 0; i < out_bins; i++) {
+      float mx = powers[i * dec];
+      for (int j = 1; j < dec; j++) {
+        if (powers[i * dec + j] > mx)
+          mx = powers[i * dec + j];
+      }
+      *fp++ = (uint8_t)roundf(mx);
+    }
+  } else {
+    *hdr_bins = htonl((uint32_t)npower);
+    for (int i = 0; i < npower; i++)
+      *fp++ = (uint8_t)roundf(powers[i]);
+  }
 
   send_ws_binary_compressed(sp, output_buffer, (size_t)(fp - output_buffer));
 }
@@ -2325,6 +2351,41 @@ static void handle_ws_message(struct session *sp, char *tmp) {
       break;
     }
 
+    case 'B':
+    case 'b': {
+      char *val = strtok_r(NULL, ":", &saveptr);
+      if (val) {
+        char *endptr = NULL;
+        long v = strtol(val, &endptr, 10);
+        if (val != endptr && (v == 1 || v == 2 || v == 4)) {
+          atomic_store_explicit(&sp->bin_decimate, (int)v, memory_order_relaxed);
+          if (verbose)
+            fprintf(stderr, "SSRC %u: bin_decimate=%ld\n", sp->ssrc, v);
+        }
+      }
+      break;
+    }
+
+    case 'K':
+    case 'k': {
+      char *val = strtok_r(NULL, ":", &saveptr);
+      if (val) {
+        char *endptr = NULL;
+        long v = strtol(val, &endptr, 10);
+        if (val != endptr && (v == 0 || (v >= 6000 && v <= 128000))) {
+          atomic_store_explicit(&sp->opus_bitrate, (int)v, memory_order_relaxed);
+          pthread_mutex_lock(&sp->state_mutex);
+          bool use_opus = sp->opus_active;
+          pthread_mutex_unlock(&sp->state_mutex);
+          if (use_opus)
+            control_set_encoding(sp, true);
+          if (verbose)
+            fprintf(stderr, "SSRC %u: opus_bitrate=%ld\n", sp->ssrc, v);
+        }
+      }
+      break;
+    }
+
     case 'C':
     case 'c': {
       char *val = strtok_r(NULL, ":", &saveptr);
@@ -2567,6 +2628,8 @@ static int run_single_session(int ws_fd, const char *mcast, const char *data_nam
   sp->spectrum_poll_us = default_spectrum_poll_us;
   atomic_store_explicit(&sp->ws_compress_enabled, ws_deflate_active(), memory_order_relaxed);
   atomic_store_explicit(&sp->opus_maxdelay, get_opus_maxdelay(), memory_order_relaxed);
+  atomic_store_explicit(&sp->opus_bitrate, 0, memory_order_relaxed);
+  atomic_store_explicit(&sp->bin_decimate, 1, memory_order_relaxed);
 
   pthread_mutex_init(&sp->spectrum_mutex, NULL);
   pthread_mutex_init(&sp->state_mutex, NULL);

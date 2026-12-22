@@ -1347,7 +1347,10 @@ Spectrum.prototype.updateAxes = function() {
     this.ctx_axes.textBaseline = "top";
 
     let inc;
-    switch(this.spanHz/this.nbins) {
+    // Key tick spacing off equivalent 1620-bin resolution (spanHz / 1620) so
+    // frequency grid spacing stays identical when bin decimation (810 / 405 bins) is active.
+    const refBinHz = Math.round(this.spanHz / 1620);
+    switch(refBinHz) {
         case 40:
           inc=5000;
           break;
@@ -1382,7 +1385,7 @@ Spectrum.prototype.updateAxes = function() {
           inc=2000000;
           break;
         default:
-          inc = (this.spanHz / this.nbins) * 100;
+          inc = (this.spanHz / 1620) * 100;
           break;
     }
     // Ensure inc is finite (not NaN or Infinity); fallback to large default if not
@@ -1510,10 +1513,22 @@ Spectrum.prototype.updateAxes = function() {
 Spectrum.prototype.addData = function(data) {
     if (!this.paused) {
         if ((data.length) != this.wf_size) {
+            // Preserve existing waterfall history when switching bin counts (1620 <-> 810 <-> 405)
+            let prevCanvas = null;
+            if (this.wf_size > 0 && this.wf && this.wf.width > 0 && this.wf.height > 0) {
+                prevCanvas = document.createElement('canvas');
+                prevCanvas.width = this.wf.width;
+                prevCanvas.height = this.wf.height;
+                prevCanvas.getContext('2d').drawImage(this.wf, 0, 0);
+            }
             this.wf_size = (data.length);
             this.ctx_wf.canvas.width = (data.length);
             this.ctx_wf.fillStyle = "black";
             this.ctx_wf.fillRect(0, 0, this.wf.width, this.wf.height);
+            if (prevCanvas) {
+                this.ctx_wf.drawImage(prevCanvas, 0, 0, prevCanvas.width, prevCanvas.height,
+                                      0, 0, this.wf.width, this.wf.height);
+            }
             this.imagedata = this.ctx_wf.createImageData((data.length), 1);
         }
         this.bin_copy=data;
@@ -1645,9 +1660,10 @@ Spectrum.prototype.measureMinMax = function(data) {
                 //});
                 return false;
             }
-            var binsToBracket = 1600;  // look at the whole spectrum   // Math.floor(this.bins / this.spanHz * frequencyToBracket);
-            var lowBin = Math.max(20, currentFreqBin - binsToBracket); // binsToBracket bins to the left of the current frequency
-            var highBin = Math.min(this.nbins-20, currentFreqBin + binsToBracket); // binsToBracket bins to the right of the current frequency
+            var binsToBracket = Math.max(100, this.nbins);
+            var edgeMargin = Math.max(10, Math.min(20, Math.floor(this.nbins / 20)));
+            var lowBin = Math.max(edgeMargin, currentFreqBin - binsToBracket);
+            var highBin = Math.min(this.nbins - edgeMargin, currentFreqBin + binsToBracket);
             //console.log("currentFreqBin=",currentFreqBin," binsToBracket=", binsToBracket," lowBin=", lowBin, " highBin=", highBin);
 
             var computeMean = true; // true = mean, false = median
