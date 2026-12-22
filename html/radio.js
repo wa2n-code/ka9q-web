@@ -818,6 +818,12 @@ function sendFilter2(idx) {
         spanHz = binCount * binWidthHz;
       }
 
+      function sendHfdlCommand(command) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+        ws.send(`H:${command}`);
+        return true;
+      }
+
       function on_ws_open(firstConnection) {
         // get the SSRC
         _lastWsMsgTs = Date.now();
@@ -825,6 +831,7 @@ function sendFilter2(idx) {
         backendFreqSeen = false;
         backendShiftSeen = false;
         window.ka9qNotches?.resetReceiver();
+        window.ka9qHfdl?.start();
         try { if (typeof resetControlState === 'function') resetControlState(); } catch (e) {}
         if (ws && ws.readyState === WebSocket.OPEN) {
           /* Always force a known spectrum state on connect.
@@ -1324,6 +1331,7 @@ function sendFilter2(idx) {
         ws_deflate_on = false;
         ws_deflate_negotiated = null;
         window.ka9qNotches?.resetReceiver();
+        window.ka9qHfdl?.disconnected();
       }
 
       async function on_ws_message(evt) {
@@ -1332,6 +1340,10 @@ function sendFilter2(idx) {
           // text data
           //console.log(evt.data);
           let temp=evt.data.toString();
+          if (temp.startsWith('H:')) {
+            window.ka9qHfdl?.receive(temp);
+            return;
+          }
           try {
             if (temp.startsWith('BUSY:')) {
               const reason = temp.substring(5).trim();
@@ -5062,7 +5074,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.94.9')
+    fetch('optionsDialog.html?v=2.94.10')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();

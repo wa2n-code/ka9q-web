@@ -279,7 +279,8 @@
 
   const byId = id => document.getElementById(id);
   const panel = byId('cw-decode-panel');
-  const opener = byId('cw-decode-open');
+  const chooser = byId('decoder-select');
+  const cwOption = byId('cw-decoder-choice');
   const memories = byId('memories_box');
   const close = byId('cw-decode-close');
   const mode = byId('mode');
@@ -416,25 +417,28 @@
     renderStatus();
   }
 
-  function show(open) {
+  function show(open, restoreFocus = true) {
+    if (panel.hidden === !open) return;
     panel.hidden = !open;
-    opener.setAttribute('aria-expanded', String(open));
     memories.inert = open;
     panel.parentElement.classList.toggle('is-decoding', open);
     resetStream();
     if (open) close.focus({preventScroll: true});
-    else (opener.hidden ? mode : opener).focus({preventScroll: true});
+    else {
+      if (chooser.value === 'cw') chooser.value = '';
+      if (restoreFocus) chooser.focus({preventScroll: true});
+    }
   }
 
   function syncMode() {
-    opener.hidden = !supported();
+    cwOption.disabled = !supported();
+    if (cwOption.disabled && !panel.hidden) show(false);
     if (prevMode !== mode.value) {
       prevMode = mode.value;
       resetStream();
     }
   }
 
-  opener.addEventListener('click', () => show(panel.hidden));
   close.addEventListener('click', () => show(false));
   panel.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
@@ -498,7 +502,7 @@
   });
 
   window.ka9qCwDecoder = {
-    receiving, listen, syncMode, resetStream,
+    receiving, listen, syncMode, resetStream, show,
     syncAudio() {
       syncMode();
       if (!receiving() && decoder) resetStream();
