@@ -287,6 +287,8 @@ The current version and build index appear in Detailed Parametrics and Help / Ab
 
 In v2.94.8, the Channel Memory heading aligns with Main Tuning and Zoom. **CW Decode**, **Notch**, **Start Audio**, and **Record** use matching heights and font sizes in both desktop and landscape phone layouts.
 
+In v2.94.9, **Squelch**, **Noise Blk.**, **CW Decode**, and **Notch** share the same width. Squelch, Noise Blk., and Notch remain accessible when the CW Decoder is open. The four buttons use two rows on the smallest landscape phone screens. In **Advanced Controls → Receiver settings**, the top rows use uniform text and spacing, with **No Spectrum Fill** beside **Show Band Edges** on the **Autoscale** row.
+
 ### Live CW decoding
 
 Select **CWU** or **CWL**, start audio, and click **CW Decode** in the Audio panel. The decoder opens over Channel Memory and displays live Morse text, the detected tone, and an estimated sending speed in WPM. **Close** restores Channel Memory and keeps the transcript available for the current browser session.
@@ -308,7 +310,7 @@ In the Audio panel, the **PCM** checkbox sits between **Start Audio** and **Reco
 
 ### Experimental squelch and noise blanker
 
-**SQ** opens Voice Squelch in AM, SAM, USB, and LSB, and FM Squelch in FM mode. **NB** opens a separate panel for the Noise Blanker. Both features are off by default and process the left and right playback channels together, preserving the L/R pan setting. The browser remembers your settings after a reload. **FM Monitor** starts off each time.
+**Squelch** opens Voice Squelch in AM, SAM, USB, and LSB, and FM Squelch in FM mode. **Noise Blk.** opens a separate panel for the Noise Blanker. Both features are off by default and process the left and right playback channels together, preserving the L/R pan setting. The browser remembers your settings after a reload. **FM Monitor** starts off each time.
 
 **Pause Record when Squelched** in **Advanced Controls → Receiver settings** skips muted periods in the recording and resumes in the same file when squelch opens. The browser remembers this setting, which is off by default.
 
