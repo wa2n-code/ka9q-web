@@ -28,6 +28,9 @@ int ws_handshake(int fd, int timeout_ms, char *client_ip, size_t client_ip_len);
 // Return true if RFC 7692 permessage-deflate was negotiated on this session.
 bool ws_deflate_active(void);
 
+// Return cumulative WebSocket wire bytes transmitted (frame headers + compressed/raw payloads).
+uint64_t ws_get_tx_wire_bytes(void);
+
 // Release any per-session WebSocket transport state (e.g., zlib streams).
 void ws_cleanup(void);
 

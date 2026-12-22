@@ -58,7 +58,7 @@
  *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
  * ============================================================================ */
 
-const char *webserver_version = "2.94.1";
+const char *webserver_version = "2.94.2";
 
 /* Synthetic WebSocket RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range) */
 #define WS_RTP_TYPE_STATUS            0x46 /* 70: authoritative channel status TLVs */
@@ -1555,13 +1555,38 @@ static void *lifetime_refresh_thread(void *arg) {
 static void *ws_ping_thread(void *arg) {
   struct session *sp = (struct session *)arg;
   unsigned long iter = 0;
+  /* 2-second sliding window (4 x 500 ms) for server-measured WS wire bitrate */
+  enum { RATE_RING = 5 };
+  unsigned long ring_ms[RATE_RING];
+  uint64_t ring_bytes[RATE_RING];
+  ring_ms[0] = now_ms();
+  ring_bytes[0] = ws_get_tx_wire_bytes();
+  int ring_count = 1;
+  int ring_head = 0;
+
   while (sp->running) {
     usleep(500000); /* 500 ms */
     if (!sp->running)
       break;
-    send_ws_text(sp, "PING");
+    unsigned long cur_ms = now_ms();
+    uint64_t cur_bytes = ws_get_tx_wire_bytes();
+    int old_idx = (ring_count < RATE_RING) ? 0 : ((ring_head + 1) % RATE_RING);
+    unsigned long dt_ms = (cur_ms > ring_ms[old_idx]) ? (cur_ms - ring_ms[old_idx]) : 1UL;
+    uint64_t dbytes = (cur_bytes >= ring_bytes[old_idx]) ? (cur_bytes - ring_bytes[old_idx]) : 0ULL;
+    double wire_kbps = ((double)dbytes * 8.0) / (double)dt_ms;
+
+    ring_head = (ring_head + 1) % RATE_RING;
+    ring_ms[ring_head] = cur_ms;
+    ring_bytes[ring_head] = cur_bytes;
+    if (ring_count < RATE_RING)
+      ring_count++;
+
+    char ping_msg[64];
+    snprintf(ping_msg, sizeof(ping_msg), "PING:%.1f:%d",
+             wire_kbps, ws_deflate_active() ? 1 : 0);
+    send_ws_text(sp, ping_msg);
     if (debug_ws_ping)
-      fprintf(stderr, "ws_ping: iter=%lu ssrc=%u\n", iter, sp->ssrc);
+      fprintf(stderr, "ws_ping: iter=%lu ssrc=%u wire_kbps=%.1f\n", iter, sp->ssrc, wire_kbps);
     iter++;
   }
   return NULL;

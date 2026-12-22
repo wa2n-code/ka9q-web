@@ -1328,6 +1328,8 @@ function sendFilter2(idx) {
       function on_ws_close(evt) {
         console.log("WebSocket closed:", evt);
         if (_wsHeartbeatWatchdog) { clearInterval(_wsHeartbeatWatchdog); _wsHeartbeatWatchdog = null; }
+        ws_wire_kbps = null;
+        ws_deflate_on = false;
         window.ka9qNotches?.resetReceiver();
       }
 
@@ -1348,7 +1350,14 @@ function sendFilter2(idx) {
             }
           } catch (e) {}
           let args=temp.split(":");
-          if(args[0]=='S') { // get our ssrc
+          if (args[0] === 'PING' && args.length >= 2) {
+            const wkbps = parseFloat(args[1]);
+            if (Number.isFinite(wkbps) && wkbps >= 0) {
+              ws_wire_kbps = wkbps;
+              ws_deflate_on = (args[2] === '1');
+              updateRxRateDisplay();
+            }
+          } else if(args[0]=='S') { // get our ssrc
             ssrc=parseInt(args[1]);
             if (initialAudioStartPending && Number.isFinite(ssrc)) {
               initialAudioStartPending = false;
@@ -3524,7 +3533,7 @@ function update_stats() {
     spectrumAvgInputEl.value = spectrum_average;
   }
   document.getElementById('decay').innerHTML = "Decay: " + spectrum.decay.toString();
-  document.getElementById("rx_rate").textContent = `RX rate: ${((rx_rate / 1000.0) * 8.0).toFixed(0)} kbps`;
+  updateRxRateDisplay();
   if (typeof ssrc !== 'undefined') {
     document.getElementById('ssrc').innerHTML = "SSRC: " + ssrc.toString();
   }
@@ -4296,6 +4305,25 @@ function diagnosticCheckSettings(showAlert = true) {
 var rx_bytes = 0;
 var last_rx_interval = Date.now();
 var rx_rate = 0;
+var ws_wire_kbps = null;
+var ws_deflate_on = false;
+function updateRxRateDisplay() {
+  const rawKbps = (rx_rate / 1000.0) * 8.0;
+  let text;
+  if (typeof ws_wire_kbps === 'number' && Number.isFinite(ws_wire_kbps)) {
+    if (ws_deflate_on) {
+      text = `RX rate: ${ws_wire_kbps.toFixed(0)} kbps (raw ${rawKbps.toFixed(0)})`;
+    } else {
+      text = `RX rate: ${ws_wire_kbps.toFixed(0)} kbps`;
+    }
+  } else {
+    text = `RX rate: ${rawKbps.toFixed(0)} kbps`;
+  }
+  const rxEl = document.getElementById('rx_rate');
+  if (rxEl) rxEl.textContent = text;
+  const footerEl = document.getElementById('footer_rx_rate');
+  if (footerEl) footerEl.textContent = text;
+}
 function rx(x) {
   rx_bytes += x;
   const t = Date.now();
@@ -4303,6 +4331,7 @@ function rx(x) {
     rx_rate = (rx_bytes / (t - last_rx_interval)) * 1000.0;
     rx_bytes = 0;
     last_rx_interval = t;
+    updateRxRateDisplay();
   }
 }
 
@@ -4835,7 +4864,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.94.1')
+    fetch('optionsDialog.html?v=2.94.2')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();

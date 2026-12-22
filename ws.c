@@ -11,6 +11,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +37,12 @@ static bool ws_tx_zs_init = false;
 static z_stream ws_rx_zs;
 static bool ws_rx_zs_init = false;
 #endif
+
+static _Atomic uint64_t ws_tx_wire_bytes = 0;
+
+uint64_t ws_get_tx_wire_bytes(void) {
+  return atomic_load_explicit(&ws_tx_wire_bytes, memory_order_relaxed);
+}
 
 bool ws_deflate_active(void) {
 #ifdef HAVE_ZLIB
@@ -458,6 +465,7 @@ int ws_handshake(int fd, int timeout_ms, char *client_ip, size_t client_ip_len) 
   unsigned long deadline = monotonic_ms() + (unsigned long)(timeout_ms > 0 ? timeout_ms : 5000);
 
   ws_cleanup();
+  atomic_store_explicit(&ws_tx_wire_bytes, 0, memory_order_relaxed);
   fill_peer_ip(fd, client_ip, client_ip_len);
 
   int one = 1;
@@ -753,6 +761,8 @@ int ws_send_frame_ex(int fd, uint8_t opcode, const void *data, size_t len,
 #ifdef HAVE_ZLIB
   free(heap_zbuf);
 #endif
+  if (ret == 0)
+    atomic_fetch_add_explicit(&ws_tx_wire_bytes, (uint64_t)(hlen + send_len), memory_order_relaxed);
   return ret;
 }
 
