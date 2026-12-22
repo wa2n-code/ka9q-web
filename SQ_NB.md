@@ -32,6 +32,6 @@ With NB and Voice Squelch both enabled, NB repairs the audio before Voice Squelc
 
 ## Why it runs in the browser
 
-The SQ and NB controls operate on each listener's decoded playback, so adjusting them leaves other connections to the same `radiod` receiver unaffected. The recording path and spectrum/waterfall use data upstream of this processing.
+The SQ and NB controls operate on each listener's decoded playback, so adjusting them leaves other connections to the same `radiod` receiver unaffected. The recording path and spectrum/waterfall use data upstream of this processing. To skip muted periods in a recording, check **Pause Record when Squelched** in **Advanced Controls → Receiver settings**. It follows the Voice or FM Squelch gate, including FM Monitor, and continues in the same file when the gate opens.
 
 Earlier processing in `radiod` could be more effective. A receiver-side blanker can intercept an impulse before narrow filters spread it into ringing, and a receiver-side squelch can use demodulator measurements before the audio is encoded. Browser-side processing gives each listener independent control on the shared receiver.

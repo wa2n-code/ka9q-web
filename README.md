@@ -285,6 +285,8 @@ Blocked clients receive `403 Forbidden` directly from `nginx` before any static 
 
 The current version and build index appear in Detailed Parametrics and Help / About. If upgrading from an earlier version and your browser still shows cached styles, press `Ctrl+F5` (or `Ctrl+Shift+R`) once.
 
+In v2.94.8, the Channel Memory heading aligns with Main Tuning and Zoom. **CW Decode**, **Notch**, **Start Audio**, and **Record** use matching heights and font sizes in both desktop and landscape phone layouts.
+
 ### Live CW decoding
 
 Select **CWU** or **CWL**, start audio, and click **CW Decode** in the Audio panel. The decoder opens over Channel Memory and displays live Morse text, the detected tone, and an estimated sending speed in WPM. **Close** restores Channel Memory and keeps the transcript available for the current browser session.
@@ -302,11 +304,13 @@ In USB, LSB, CWU, or CWL, open **Notch** in the Audio panel to show the RF Notch
 
 The marker stays at that RF frequency when you retune. Each notch returns to **Active** when its frequency is in the received passband and goes to **Standby** when it is outside. In USB and LSB, use the **Passband** controls to include the other side of the tuned frequency when needed. If both sides contain signals at the same offset from the tuned frequency, they share an audio frequency and the notch attenuates both. The browser applies the notches to received PCM or Opus audio before CW decoding and playback.
 
-In the Audio panel, the **PCM** checkbox sits between **Start Audio** and **Record**. The **Volume** slider shows 0–100, and **Notch** sits on the sample-rate row.
+In the Audio panel, the **PCM** checkbox sits between **Start Audio** and **Record**, with **Notch** above **Record**. The **Volume** slider shows 0–100. **Audio rate** is in **Advanced Controls → Receiver settings**.
 
 ### Experimental squelch and noise blanker
 
 **SQ** opens Voice Squelch in AM, SAM, USB, and LSB, and FM Squelch in FM mode. **NB** opens a separate panel for the Noise Blanker. Both features are off by default and process the left and right playback channels together, preserving the L/R pan setting. The browser remembers your settings after a reload. **FM Monitor** starts off each time.
+
+**Pause Record when Squelched** in **Advanced Controls → Receiver settings** skips muted periods in the recording and resumes in the same file when squelch opens. The browser remembers this setting, which is off by default.
 
 Each listener controls these features in their own browser, so one listener's settings do not affect other `radiod` connections. See [SQ and NB operation](SQ_NB.md) for the controls, signal flow, and the trade-offs of browser-side processing.
 
@@ -413,7 +417,7 @@ recovery-rate = 20
 
 Notes:
 - Preset section tags in `presets.conf` must be **lowercase** (`[wusb]`, `[user1]`, etc.), matching the uppercase labels in the `ka9q-web` mode drop-down.
-- `ka9q-web` uses a default audio sample rate of 24 kHz for `FM` and 12 kHz for other modes (unless overridden via the Audio Sample Rate control). Selecting `IQ` switches recording to 2-channel stereo I/Q WAV output.
+- **Audio rate** in **Advanced Controls → Receiver settings** overrides the mode's default sample rate. The defaults are 24 kHz for `FM`, 48 kHz for `IQ`, and 12 kHz for other modes. Selecting `IQ` switches recording to 2-channel stereo I/Q WAV output.
 
 ---
 
