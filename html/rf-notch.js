@@ -118,7 +118,6 @@
   const receiverPanel = document.getElementById('receiver');
   const meterPanel = document.getElementById('signal-meter-panel');
   const settingsButton = document.getElementById('notch-settings-button');
-  const buttonState = document.getElementById('notch-button-state');
   const power = document.getElementById('notch-power');
   const powerOn = document.getElementById('notch-enabled');
   const powerOff = power.querySelector('[value="off"]');
@@ -179,7 +178,6 @@
     }
     settingsButton.classList.toggle('is-active', anyActive);
     const state = !enabled ? 'Off' : anyActive ? 'On' : anyConfigured ? 'Standby' : 'Unset';
-    if (buttonState.textContent !== state) buttonState.textContent = state;
     const description = state === 'Unset' ? 'No notches set' : `Notch filter ${state.toLowerCase()}`;
     if (settingsButton.getAttribute('aria-description') !== description) settingsButton.setAttribute('aria-description', description);
     const guidance = supported && enabled && !anyConfigured ? 'Set a notch below.' : '';

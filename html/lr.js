@@ -381,7 +381,6 @@ function mount() {
  const sqPower = document.getElementById('sq-power');
  const sqEnabled = document.getElementById('sq-enabled');
  const sqOff = sqPower.querySelector('[value="off"]');
- const sqButtonState = document.getElementById('sq-button-state');
  const sqModeWarning = document.getElementById('sq-mode-warning');
  const settings = sqPanel.querySelector('.squelch-settings');
  const modeSelect = document.getElementById('squelch-mode');
@@ -395,7 +394,6 @@ function mount() {
  const nbPower = document.getElementById('nb-power');
  const nbEnabled = document.getElementById('nb-enabled');
  const nbOff = nbPower.querySelector('[value="off"]');
- const nbButtonState = document.getElementById('nb-button-state');
  const nbSensitivity = document.getElementById('nb-sensitivity');
  const nbValue = document.getElementById('nb-sensitivity-value');
  const nbStatus = document.getElementById('nb-status');
@@ -454,7 +452,6 @@ function mount() {
   if (fmState === 'Monitor') buttonState = 'Monitor';
   else if (unmuted) buttonState = 'Open';
   else if (squelchEnabled && playing && (!fm || fmState === 'Muted')) buttonState = 'Muted';
-  if (sqButtonState.textContent !== buttonState) sqButtonState.textContent = buttonState;
   const description = `Squelch ${buttonState.toLowerCase()}`;
   if (sqButton.getAttribute('aria-description') !== description) sqButton.setAttribute('aria-description', description);
   sqEnabled.disabled = sqOff.disabled = !(fm || voice);
@@ -490,8 +487,6 @@ function mount() {
   const supported = supportsVoiceProcessing(receiverMode());
   const active = cfg.nbEnabled && supported;
   nbButton.classList.toggle('is-processing', active);
-  const buttonState = active ? 'On' : cfg.nbEnabled ? 'Standby' : 'Off';
-  if (nbButtonState.textContent !== buttonState) nbButtonState.textContent = buttonState;
   nbEnabled.disabled = nbOff.disabled = !supported;
   nbSensitivity.disabled = !active;
   const description = active ? 'Noise blanker active' : cfg.nbEnabled ? 'Unavailable in this mode' : 'Noise blanker off';

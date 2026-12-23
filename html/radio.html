@@ -9,18 +9,18 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.94.12-r2">
-  <script src="colormap.js?v=2.94.12" defer></script>
-  <script src="spectrum.js?v=2.94.12" defer></script>
-  <script src="lr.js?v=2.94.12-r1" defer></script>
-  <script src="cw-decoder.js?v=2.94.12-r1" defer></script>
-  <script src="hfdl-decoder.js?v=2.94.12-r1" defer></script>
-  <script src="rf-notch.js?v=2.94.12-r1" defer></script>
-  <script src="pcm-player.js?v=2.94.12" defer></script>
-  <script src="opus-decoder.min.js?v=2.94.12" defer></script>
-  <script src="radio.js?v=2.94.12-r1" defer></script>
-  <script src="smeter.js?v=2.94.12" defer></script>
-  <script src="receiver-ui.js?v=2.94.12" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.94.13-r1">
+  <script src="colormap.js?v=2.94.13-r1" defer></script>
+  <script src="spectrum.js?v=2.94.13-r1" defer></script>
+  <script src="lr.js?v=2.94.13-r1" defer></script>
+  <script src="cw-decoder.js?v=2.94.13-r1" defer></script>
+  <script src="hfdl-decoder.js?v=2.94.13-r1" defer></script>
+  <script src="rf-notch.js?v=2.94.13-r1" defer></script>
+  <script src="pcm-player.js?v=2.94.13-r1" defer></script>
+  <script src="opus-decoder.min.js?v=2.94.13-r1" defer></script>
+  <script src="radio.js?v=2.94.13-r1" defer></script>
+  <script src="smeter.js?v=2.94.13-r1" defer></script>
+  <script src="receiver-ui.js?v=2.94.13-r1" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -92,7 +92,7 @@
               </div>
               <span aria-hidden="true">+120 Hz</span>
             </div>
-            <textarea class="decoder-transcript" id="cw-transcript" readonly spellcheck="false" aria-label="Decoded CW text"></textarea>
+            <textarea class="decoder-transcript" id="cw-transcript" readonly spellcheck="false" aria-label="Decoded CW text" aria-description="Press Enter to enlarge" title="Click or tap to enlarge"></textarea>
             <div class="cw-decode-actions">
               <button type="button" id="cw-save-text" title="Download the captured CW text" disabled>Save Text</button>
               <button type="button" id="cw-copy-text" disabled>Copy</button>
@@ -108,7 +108,7 @@
               <span id="hfdl-decode-status" role="status"></span>
               <span id="hfdl-decode-frequency"></span>
             </div>
-            <textarea class="decoder-transcript" id="hfdl-transcript" readonly spellcheck="false" aria-label="Decoded HFDL text"></textarea>
+            <textarea class="decoder-transcript" id="hfdl-transcript" readonly spellcheck="false" aria-label="Decoded HFDL text" aria-description="Press Enter to enlarge" title="Click or tap to enlarge"></textarea>
             <div class="cw-decode-actions">
               <button type="button" id="hfdl-save-text" disabled>Save Text</button>
               <button type="button" id="hfdl-clear-text" disabled>Clear</button>
@@ -262,9 +262,9 @@
         <div class="panel-stack utility-stack">
           <section class="panel utility-panel" aria-labelledby="filters-title">
             <h2 class="panel-title" id="filters-title">Filters</h2>
-            <button type="button" id="sq_button" popovertarget="sq_controls" aria-controls="sq_controls" aria-expanded="false" aria-label="Squelch settings" title="Squelch settings">Squelch<span class="filter-button-state" id="sq-button-state" aria-hidden="true">Off</span></button>
-            <button type="button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-expanded="false" aria-label="Noise Blanker settings" title="Noise Blanker settings">Noise Blk.<span class="filter-button-state" id="nb-button-state" aria-hidden="true">Off</span></button>
-            <button type="button" id="notch-settings-button" aria-expanded="false" aria-controls="rf-notch-settings" aria-label="Notch Filter settings" title="Open RF notch controls (SSB and CW)">Notch Filter<span class="filter-button-state" id="notch-button-state" aria-hidden="true">Unset</span></button>
+            <button type="button" id="sq_button" popovertarget="sq_controls" aria-controls="sq_controls" aria-expanded="false" aria-label="Squelch settings" title="Squelch settings">Squelch</button>
+            <button type="button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-expanded="false" aria-label="Noise Blanker settings" title="Noise Blanker settings">Noise Blk.</button>
+            <button type="button" id="notch-settings-button" aria-expanded="false" aria-controls="rf-notch-settings" aria-label="Notch Filter settings" title="Open RF notch controls (SSB and CW)">Notch Filter</button>
           </section>
 
           <section class="panel utility-panel" aria-labelledby="decoders-title">
@@ -573,6 +573,13 @@
     </aside>
     </div>
 
+    <dialog id="decoder-transcript-dialog" class="transcript-dialog" aria-labelledby="decoder-transcript-title">
+      <div class="cw-decode-heading">
+        <h2 class="panel-title" id="decoder-transcript-title"></h2>
+        <form method="dialog"><button type="submit" autofocus>Close</button></form>
+      </div>
+    </dialog>
+
     <dialog id="parametrics" class="scrolling-dialog" aria-label="Detailed Parametrics">
       <form method="dialog" class="dialog-close"><button>Close</button></form>
       <div class="dialog-scroll" role="region" aria-label="Receiver readings and notes" tabindex="0">
@@ -700,7 +707,8 @@
               <li>The Channel Memory box saves / restores up to 100 current frequencies and modes with descriptions</li>
               <li>Audio starts when connected unless "Start audio on launch" is unchecked in Advanced Controls. If the browser blocks autoplay, click or press a key to enable sound.</li>
               <li>In CWU or CWL, start audio and press CW in the Decoders panel. Set Pitch in Hz or leave it blank to follow the receiver’s CW pitch. The tuning meter shows the carrier’s offset from that pitch. Auto Pitch follows a nearby tone. Save Text downloads the transcript as a .txt file.</li>
-              <li>Tune to an HFDL channel and press HFDL in the Decoders panel. The panel shows decoded text when HFDL is enabled on the server. It follows Main Tuning while open. Close it to stop decoding.</li>
+              <li>Tune to an HFDL channel and press HFDL in the Decoders panel. The panel shows decoded text when HFDL is enabled on the server. It follows Main Tuning while open. Close the decoder panel to stop decoding.</li>
+              <li>Tap or click the CW or HFDL text area to enlarge it. Close the larger window to return to the decoder panel.</li>
               <li>In USB, LSB, CWU, or CWL, press Notch Filter in the Filters panel to view the RF Notch controls over the meter. Use Set Notch 1, Set Notch 2, or Set Notch 3, then click or tap the spectrum to place it. You can also enter an exact frequency and width. The Notch panel stays open while you adjust or retune until you press Close.</li>
               <li>Squelch, Noise Blk., and any configured notches continue to operate when their settings panels are closed.</li>
               <li>Space bar toggles audio (when not in full screen mode)</li>
@@ -744,6 +752,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.94.13: Added larger CW and HFDL transcript windows and simplified the Filters buttons to show activity by color.</li>
             <li>v2.94.12: Made the Decoders CW and HFDL buttons respect Dark Mode while keeping their orange border accent, and added HFDL.md with step-by-step dumphfdl installation and configuration instructions.</li>
             <li>v2.94.11: Narrowed Channel Memory by 30% and added Filters and Decoders panels between Main Tuning and Zoom and Audio. Filters holds Squelch, Noise Blk., and Notch Filter. Decoders has separate CW and HFDL buttons.</li>
             <li>v2.94.10: Added an orange-bordered Decoder menu for CW and optional HFDL. The HFDL panel displays decoded text over Channel Memory and runs the external decoder only while HFDL is selected.</li>
