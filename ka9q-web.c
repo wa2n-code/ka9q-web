@@ -40,6 +40,7 @@
 #include <unistd.h>
 
 #include "config.h"
+#include "ftx.h"
 #include "hfdl.h"
 #include "misc.h"
 #include "multicast.h"
@@ -60,7 +61,7 @@
  *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
  * ============================================================================ */
 
-const char *webserver_version = "2.94.12";
+const char *webserver_version = "2.94.13";
 
 /* Synthetic WebSocket RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range) */
 #define WS_RTP_TYPE_STATUS            0x46 /* 70: authoritative channel status TLVs */
@@ -195,6 +196,15 @@ struct session {
   unsigned long hfdl_last_iq_ms;
   bool hfdl_has_iq;
   pthread_mutex_t hfdl_mutex;
+
+  struct ftx_process ftx;
+  pthread_mutex_t ftx_mutex;
+  uint32_t ftx_ssrc;
+  uint32_t ftx_frequency;
+  unsigned long ftx_next_command_ms;
+  unsigned long ftx_last_audio_ms;
+  char ftx_mode;
+  bool ftx_has_audio;
 
   /* Bounded outgoing WebSocket queue & writer thread */
   struct ws_msg *out_head;
@@ -1348,6 +1358,174 @@ static void *receive_hfdl(void *arg) {
   return NULL;
 }
 
+/* Private USB audio for pcmrecord. The listening channel keeps its own mode and filters. */
+static void control_ftx_channel(struct session *sp, bool start) {
+  uint8_t command[PKTSIZE];
+  uint8_t *bp = command;
+  *bp++ = CMD;
+  encode_int(&bp, OUTPUT_SSRC, sp->ftx_ssrc);
+  encode_int(&bp, LIFETIME, start ? DEFAULT_CHANNEL_LIFETIME : 1);
+  encode_int(&bp, COMMAND_TAG, arc4random());
+  if (start) {
+    encode_string(&bp, PRESET, "usb", 3);
+    encode_double(&bp, RADIO_FREQUENCY, sp->ftx_frequency);
+    encode_float(&bp, LOW_EDGE, 100);
+    encode_float(&bp, HIGH_EDGE, 3500);
+    encode_int(&bp, OUTPUT_SAMPRATE, FTX_SAMPLE_RATE);
+    encode_int(&bp, OUTPUT_CHANNELS, 1);
+    encode_int(&bp, OUTPUT_ENCODING, S16BE);
+    encode_int(&bp, SNR_SQUELCH, 0);
+    encode_int(&bp, STATUS_INTERVAL, 25);
+    encode_socket(&bp, OUTPUT_DATA_DEST_SOCKET, &Data_dest_socket);
+  }
+  encode_eol(&bp);
+  pthread_mutex_lock(&ctl_mutex);
+  if (send(Ctl_fd, command, (size_t)(bp - command), 0) == -1)
+    perror("command send: FT4/FT8 channel");
+  pthread_mutex_unlock(&ctl_mutex);
+}
+
+static void send_ftx_status(struct session *sp, char mode, const char *message) {
+  char text[256];
+  snprintf(text, sizeof(text), "J:STATUS:%c:%s", mode, message);
+  send_ws_text(sp, text);
+}
+
+static void send_ftx_input_status(struct session *sp) {
+  send_ftx_status(sp, sp->ftx_mode, sp->ftx_has_audio ?
+                  "Receiving USB audio." : "Waiting for USB audio from radiod.");
+}
+
+/* Called with ftx_mutex held. */
+static void stop_ftx(struct session *sp) {
+  if (sp->ftx_ssrc == 0)
+    return;
+  ftx_stop(&sp->ftx);
+  control_ftx_channel(sp, false);
+  sp->ftx_ssrc = 0;
+}
+
+static void start_ftx(struct session *sp, const char *mode, const char *frequency) {
+  if (!mode || (strcmp(mode, "4") != 0 && strcmp(mode, "8") != 0))
+    return;
+  char *end = NULL;
+  unsigned long hz = frequency ? strtoul(frequency, &end, 10) : 0;
+  if (!end || *end != '\0' || hz < 1000 || hz > UINT32_MAX) {
+    send_ftx_status(sp, *mode, "Tune to an FT4 or FT8 dial frequency before opening the decoder.");
+    return;
+  }
+
+  const char *decoder = getenv("KA9Q_FTX_DECODER");
+  if (!decoder || *decoder != '/') {
+    send_ftx_status(sp, *mode, "FT4/FT8 is disabled on this server.");
+    return;
+  }
+  const char *recorder = getenv("KA9Q_FTX_PCMRECORD");
+  if (!recorder || !*recorder)
+    recorder = "/usr/local/bin/pcmrecord";
+  if (*recorder != '/' || access(recorder, X_OK) == -1) {
+    send_ftx_status(sp, *mode, "The server cannot run pcmrecord. Check its configured path.");
+    return;
+  }
+
+  char address[INET_ADDRSTRLEN];
+  const struct sockaddr_in *data = (const struct sockaddr_in *)&Data_dest_socket;
+  if (!inet_ntop(AF_INET, &data->sin_addr, address, sizeof(address))) {
+    send_ftx_status(sp, *mode, "Could not determine the FT4/FT8 multicast group.");
+    return;
+  }
+  char group[INET_ADDRSTRLEN + sizeof(stream_iface)];
+  snprintf(group, sizeof(group), "%s%s%s", address, *stream_iface ? "," : "", stream_iface);
+
+  pthread_mutex_lock(&sp->hfdl_mutex);
+  stop_hfdl(sp);
+  pthread_mutex_unlock(&sp->hfdl_mutex);
+
+  pthread_mutex_lock(&sp->ftx_mutex);
+  if (sp->ftx_ssrc && sp->ftx_mode == *mode && sp->ftx_frequency == hz) {
+    send_ftx_input_status(sp);
+    pthread_mutex_unlock(&sp->ftx_mutex);
+    return;
+  }
+  stop_ftx(sp);
+
+  uint32_t ssrc;
+  do {
+    ssrc = arc4random() & 0x7fffffffU;
+  } while (ssrc == 0 || ssrc == sp->ssrc || ssrc == sp->ssrc + 1);
+  int error = ftx_spawn(&sp->ftx, recorder, decoder, *mode == '4' ? "-4" : "-8", group, ssrc);
+  if (error != 0) {
+    fprintf(stderr, "FT4/FT8: could not start the configured tools: %s\n", strerror(error));
+    send_ftx_status(sp, *mode, "Could not start the FT4/FT8 decoder. Check the server log.");
+  } else {
+    sp->ftx_ssrc = ssrc;
+    sp->ftx_mode = *mode;
+    sp->ftx_frequency = (uint32_t)hz;
+    sp->ftx_last_audio_ms = now_ms();
+    sp->ftx_next_command_ms = sp->ftx_last_audio_ms + 2000;
+    sp->ftx_has_audio = false;
+    control_ftx_channel(sp, true);
+    send_ftx_input_status(sp);
+  }
+  pthread_mutex_unlock(&sp->ftx_mutex);
+}
+
+static void service_ftx(struct session *sp) {
+  pthread_mutex_lock(&sp->ftx_mutex);
+  if (!sp->ftx_ssrc) {
+    pthread_mutex_unlock(&sp->ftx_mutex);
+    return;
+  }
+
+  char text[2048] = "J:TEXT:8:";
+  text[7] = sp->ftx_mode;
+  const size_t prefix = sizeof("J:TEXT:8:") - 1;
+  for (int i = 0; i < 8; ++i) {
+    ssize_t count = read(sp->ftx.output_fd, text + prefix, sizeof(text) - prefix - 1);
+    if (count <= 0)
+      break;
+    for (size_t j = prefix; j < prefix + (size_t)count; ++j) {
+      unsigned char c = (unsigned char)text[j];
+      if (c != '\n' && c != '\r' && c != '\t' && (c < ' ' || c > '~'))
+        text[j] = '?';
+    }
+    text[prefix + (size_t)count] = '\0';
+    send_ws_text(sp, text);
+  }
+
+  int status = 0;
+  bool receiving;
+  int pending = ftx_check_spool(&sp->ftx, &receiving);
+  unsigned long now = now_ms();
+  if (ftx_exited(&sp->ftx.recorder, &status) || ftx_exited(&sp->ftx.decoder, &status)) {
+    fprintf(stderr, "FT4/FT8: recorder or decoder exited (wait status %d)\n", status);
+    send_ftx_status(sp, sp->ftx_mode, "The recorder or decoder stopped. Check the server log.");
+    stop_ftx(sp);
+  } else if (pending < 0 || pending > 4) {
+    send_ftx_status(sp, sp->ftx_mode, "The decoder could not keep up with the recordings.");
+    stop_ftx(sp);
+  } else {
+    if (receiving) {
+      sp->ftx_last_audio_ms = now;
+      if (!sp->ftx_has_audio) {
+        sp->ftx_has_audio = true;
+        send_ftx_input_status(sp);
+      }
+    }
+    if (now - sp->ftx_last_audio_ms >= 10000) {
+      send_ftx_status(sp, sp->ftx_mode, "No USB audio from radiod. Close and reopen the decoder to retry.");
+      stop_ftx(sp);
+    } else if (now >= sp->ftx_next_command_ms) {
+      if (sp->ftx_has_audio)
+        control_refresh_lifetime_ssrc(sp->ftx_ssrc);
+      else
+        control_ftx_channel(sp, true);
+      sp->ftx_next_command_ms = now + (sp->ftx_has_audio ? DEFAULT_CHANNEL_LIFETIME * 10UL : 2000UL);
+    }
+  }
+  pthread_mutex_unlock(&sp->ftx_mutex);
+}
+
 /*
  * Create this session's audio/status channel (sp->ssrc) and spectrum channel
  * (sp->ssrc + 1) on radiod, arm initial CMD_MODE + 1 s startup_quiet_until_ms,
@@ -1744,6 +1922,7 @@ static void *lifetime_refresh_thread(void *arg) {
     if (!sp->running)
       break;
     control_poll_ssrc(sp->ssrc);
+    service_ftx(sp);
     if (elapsed_ms >= refresh_interval_ms) {
       if (sp->spectrum_requested_by_client)
         control_refresh_lifetime_ssrc(sp->ssrc + 1);
@@ -2426,11 +2605,27 @@ static void handle_ws_message(struct session *sp, char *tmp) {
     case 'H':
       token = strtok_r(NULL, ":", &saveptr);
       if (token && strcmp(token, "START") == 0) {
+        pthread_mutex_lock(&sp->ftx_mutex);
+        stop_ftx(sp);
+        pthread_mutex_unlock(&sp->ftx_mutex);
         start_hfdl(sp, strtok_r(NULL, ":", &saveptr));
       } else if (token && strcmp(token, "STOP") == 0) {
         pthread_mutex_lock(&sp->hfdl_mutex);
         stop_hfdl(sp);
         pthread_mutex_unlock(&sp->hfdl_mutex);
+      }
+      break;
+
+    case 'J':
+      token = strtok_r(NULL, ":", &saveptr);
+      if (token && strcmp(token, "START") == 0) {
+        const char *mode = strtok_r(NULL, ":", &saveptr);
+        const char *frequency = strtok_r(NULL, ":", &saveptr);
+        start_ftx(sp, mode, frequency);
+      } else if (token && strcmp(token, "STOP") == 0) {
+        pthread_mutex_lock(&sp->ftx_mutex);
+        stop_ftx(sp);
+        pthread_mutex_unlock(&sp->ftx_mutex);
       }
       break;
 
@@ -2844,6 +3039,8 @@ static int run_single_session(int ws_fd, const char *mcast, const char *data_nam
   pthread_mutex_init(&sp->state_mutex, NULL);
   pthread_mutex_init(&sp->hfdl_mutex, NULL);
   sp->hfdl.input_fd = sp->hfdl.output_fd = -1;
+  pthread_mutex_init(&sp->ftx_mutex, NULL);
+  sp->ftx.output_fd = -1;
   pthread_mutex_init(&sp->out_mutex, NULL);
   pthread_cond_init(&sp->out_cond, NULL);
 
@@ -2903,6 +3100,9 @@ static int run_single_session(int ws_fd, const char *mcast, const char *data_nam
   pthread_mutex_lock(&sp->hfdl_mutex);
   stop_hfdl(sp);
   pthread_mutex_unlock(&sp->hfdl_mutex);
+  pthread_mutex_lock(&sp->ftx_mutex);
+  stop_ftx(sp);
+  pthread_mutex_unlock(&sp->ftx_mutex);
   stop_spectrum_if_running(sp);
   if (ws_fd >= 0)
     close(ws_fd);

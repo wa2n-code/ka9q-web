@@ -9,18 +9,19 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.94.12">
-  <script src="colormap.js?v=2.94.12" defer></script>
-  <script src="spectrum.js?v=2.94.12" defer></script>
-  <script src="lr.js?v=2.94.12" defer></script>
-  <script src="cw-decoder.js?v=2.94.12" defer></script>
-  <script src="hfdl-decoder.js?v=2.94.12" defer></script>
-  <script src="rf-notch.js?v=2.94.12" defer></script>
-  <script src="pcm-player.js?v=2.94.12" defer></script>
-  <script src="opus-decoder.min.js?v=2.94.12" defer></script>
-  <script src="radio.js?v=2.94.12" defer></script>
-  <script src="smeter.js?v=2.94.12" defer></script>
-  <script src="receiver-ui.js?v=2.94.12" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.94.13">
+  <script src="colormap.js?v=2.94.13" defer></script>
+  <script src="spectrum.js?v=2.94.13" defer></script>
+  <script src="lr.js?v=2.94.13" defer></script>
+  <script src="cw-decoder.js?v=2.94.13" defer></script>
+  <script src="hfdl-decoder.js?v=2.94.13" defer></script>
+  <script src="ftx-decoder.js?v=2.94.13" defer></script>
+  <script src="rf-notch.js?v=2.94.13" defer></script>
+  <script src="pcm-player.js?v=2.94.13" defer></script>
+  <script src="opus-decoder.min.js?v=2.94.13" defer></script>
+  <script src="radio.js?v=2.94.13" defer></script>
+  <script src="smeter.js?v=2.94.13" defer></script>
+  <script src="receiver-ui.js?v=2.94.13" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -82,6 +83,7 @@
             </div>
             <div class="cw-decode-status-row">
               <span id="cw-decode-status" role="status">Start Audio to decode.</span>
+              <span id="cw-decode-frequency"></span>
               <span id="cw-decode-speed"></span>
             </div>
             <div class="cw-tuning" title="Carrier offset from the selected decode pitch">
@@ -111,6 +113,27 @@
             <div class="cw-decode-actions">
               <button type="button" id="hfdl-save-text" disabled>Save Text</button>
               <button type="button" id="hfdl-clear-text" disabled>Clear</button>
+            </div>
+          </section>
+          <section class="panel decoder-panel" id="ftx-decode-panel" aria-labelledby="ftx-decode-title" hidden>
+            <div class="cw-decode-heading">
+              <h2 class="panel-title" id="ftx-decode-title">FT4/FT8</h2>
+              <button type="button" id="ftx-decode-close">Close</button>
+            </div>
+            <div class="cw-decode-options">
+              <label for="ftx-decode-mode">Mode
+                <select id="ftx-decode-mode">
+                  <option value="8">FT8</option>
+                  <option value="4">FT4</option>
+                </select>
+              </label>
+              <span id="ftx-decode-frequency"></span>
+            </div>
+            <span id="ftx-decode-status" role="status"></span>
+            <textarea class="decoder-transcript" id="ftx-transcript" readonly spellcheck="false" aria-label="Decoded FT4 and FT8 messages" title="UTC, sync score, time offset, RF frequency in Hz and message"></textarea>
+            <div class="cw-decode-actions">
+              <button type="button" id="ftx-save-text" disabled>Save Text</button>
+              <button type="button" id="ftx-clear-text" disabled>Clear</button>
             </div>
           </section>
         </div>
@@ -261,15 +284,16 @@
         <div class="panel-stack utility-stack">
           <section class="panel utility-panel" aria-labelledby="filters-title">
             <h2 class="panel-title" id="filters-title">Filters</h2>
-            <button type="button" id="sq_button" popovertarget="sq_controls" aria-controls="sq_controls" aria-expanded="false" aria-label="Squelch settings" title="Squelch settings">Squelch</button>
-            <button type="button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-expanded="false" aria-label="Noise Blanker settings" title="Noise Blanker settings">Noise Blk.</button>
-            <button type="button" id="notch-settings-button" aria-expanded="false" aria-controls="rf-notch-settings" title="Open RF notch controls (SSB and CW)">Notch Filter</button>
+            <button type="button" id="sq_button" popovertarget="sq_controls" aria-controls="sq_controls" aria-expanded="false" aria-label="Squelch settings" title="Squelch settings">Squelch<span class="filter-button-state" id="sq-button-state" aria-hidden="true">Off</span></button>
+            <button type="button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-expanded="false" aria-label="Noise Blanker settings" title="Noise Blanker settings">Noise Blk.<span class="filter-button-state" id="nb-button-state" aria-hidden="true">Off</span></button>
+            <button type="button" id="notch-settings-button" aria-expanded="false" aria-controls="rf-notch-settings" aria-label="Notch Filter settings" title="Open RF notch controls (SSB and CW)">Notch Filter<span class="filter-button-state" id="notch-button-state" aria-hidden="true">Unset</span></button>
           </section>
 
           <section class="panel utility-panel" aria-labelledby="decoders-title">
             <h2 class="panel-title" id="decoders-title">Decoders</h2>
             <button type="button" class="decoder-button" id="cw-decoder-button" aria-expanded="false" aria-controls="cw-decode-panel" title="Open the CW decoder (CWU and CWL)" disabled>CW</button>
             <button type="button" class="decoder-button" id="hfdl-decoder-button" aria-expanded="false" aria-controls="hfdl-decode-panel" title="Open the HFDL decoder">HFDL</button>
+            <button type="button" class="decoder-button" id="ftx-decoder-button" aria-expanded="false" aria-controls="ftx-decode-panel" title="Open the FT4/FT8 decoder">FT4/FT8</button>
           </section>
         </div>
 
@@ -403,6 +427,13 @@
               <h2 class="panel-title" id="rf-notch-title">RF Notch</h2>
               <button type="button" id="close-notch-settings">Close</button>
             </div>
+            <div class="filter-power-row">
+              <div class="filter-power" id="notch-power" role="group" aria-label="Notch Filter power">
+                <label><input type="radio" name="notch-power" value="off"> <span>Off</span></label>
+                <label><input type="radio" name="notch-power" value="on" id="notch-enabled" checked> <span>On</span></label>
+              </div>
+              <span id="notch-power-status" role="status">Set a notch below.</span>
+            </div>
             <p id="notch-mode-warning" role="status" hidden>RF notches are available in SSB (USB/LSB) and CW (CWU/CWL) only.</p>
             <div class="rf-notch-slots">
               <div class="rf-notch-row" data-notch-slot>
@@ -511,11 +542,15 @@
         <h2 id="squelch-title">Squelch</h2>
         <button type="button" id="squelch-close" popovertarget="sq_controls" popovertargetaction="hide">Close</button>
       </div>
+      <div class="filter-power" id="sq-power" role="group" aria-label="Squelch power">
+        <label><input type="radio" name="sq-power" value="off" checked> <span>Off</span></label>
+        <label><input type="radio" name="sq-power" value="on" id="sq-enabled"> <span>On</span></label>
+      </div>
+      <p id="sq-mode-warning" class="squelch-status" hidden>Available in AM, SAM, USB, LSB, and FM.</p>
       <fieldset class="audio-settings" id="fm-squelch-section" aria-describedby="fm-squelch-status" hidden>
         <legend>FM Squelch (experimental)</legend>
         <div class="audio-settings-toggles">
-          <label><input type="checkbox" id="fm-squelch-enabled"> Enable</label>
-          <label><input type="checkbox" id="fm-squelch-monitor" title="Bypass the browser squelch" autocomplete="off" disabled> Monitor</label>
+          <label><input type="checkbox" id="fm-squelch-monitor" title="Bypass the browser squelch" autocomplete="off" disabled> Monitor (bypass)</label>
         </div>
         <label class="audio-settings-range fm-squelch-range">Threshold
           <input type="range" id="fm-squelch-threshold" aria-label="Threshold in dB SNR" min="0" max="30" value="8" disabled>
@@ -528,7 +563,6 @@
         <div class="squelch-settings">
           <label class="squelch-mode-row">Mode
             <select id="squelch-mode">
-              <option>OFF</option>
               <option>HYBRID</option>
               <option>VOICE</option>
               <option>SNR</option>
@@ -543,10 +577,11 @@
         <h2 id="nb-title">Noise Blanker</h2>
         <button type="button" id="nb-close" popovertarget="nb_controls" popovertargetaction="hide">Close</button>
       </div>
+      <div class="filter-power" id="nb-power" role="group" aria-label="Noise Blanker power">
+        <label><input type="radio" name="nb-power" value="off" checked> <span>Off</span></label>
+        <label><input type="radio" name="nb-power" value="on" id="nb-enabled"> <span>On</span></label>
+      </div>
       <div class="audio-settings">
-        <div class="audio-settings-toggles">
-          <label><input type="checkbox" id="nb-enabled"> NB</label>
-        </div>
         <label class="audio-settings-range">Sensitivity
           <input type="range" id="nb-sensitivity" min="1" max="100" value="50" disabled>
           <output id="nb-sensitivity-value" for="nb-sensitivity">50</output>
@@ -683,8 +718,10 @@
               <li>The Channel Memory box saves / restores up to 100 current frequencies and modes with descriptions</li>
               <li>Audio starts when connected unless "Start audio on launch" is unchecked in Advanced Controls. If the browser blocks autoplay, click or press a key to enable sound.</li>
               <li>In CWU or CWL, start audio and press CW in the Decoders panel. Set Pitch in Hz or leave it blank to follow the receiver’s CW pitch. The tuning meter shows the carrier’s offset from that pitch. Auto Pitch follows a nearby tone. Save Text downloads the transcript as a .txt file.</li>
-              <li>Tune to an HFDL channel and press HFDL in the Decoders panel. The panel shows decoded text when HFDL is enabled on the server. Close it to stop decoding.</li>
+              <li>Tune to an HFDL channel and press HFDL in the Decoders panel. The panel shows decoded text when HFDL is enabled on the server. It follows Main Tuning while open. Close it to stop decoding.</li>
+              <li>Tune to an FT4 or FT8 USB dial frequency, press FT4/FT8 in the Decoders panel, and choose the mode. Results appear after each UTC slot. The decoder follows Main Tuning while open.</li>
               <li>In USB, LSB, CWU, or CWL, press Notch Filter in the Filters panel to view the RF Notch controls over the meter. Use Set Notch 1, Set Notch 2, or Set Notch 3, then click or tap the spectrum to place it. You can also enter an exact frequency and width. The Notch panel stays open while you adjust or retune until you press Close.</li>
+              <li>Squelch, Noise Blk., and any configured notches continue to operate when their settings panels are closed.</li>
               <li>Space bar toggles audio (when not in full screen mode)</li>
               <li>Check Auto Zoom Center to scroll spectrum background and keep tuned frequency centered</li>
               <li>Use the Edge button in Passband to apply the low and high filter edges.</li>
@@ -726,6 +763,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.94.13: Added experimental FT4/FT8 decoding, On/Off controls and visible state indicators for Squelch, Noise Blanker, and Notch Filter, and equal-sized Filters and Decoders panels.</li>
             <li>v2.94.12: Made the Decoders CW and HFDL buttons respect Dark Mode while keeping their orange border accent, and added HFDL.md with step-by-step dumphfdl installation and configuration instructions.</li>
             <li>v2.94.11: Narrowed Channel Memory by 30% and added Filters and Decoders panels between Main Tuning and Zoom and Audio. Filters holds Squelch, Noise Blk., and Notch Filter. Decoders has separate CW and HFDL buttons.</li>
             <li>v2.94.10: Added an orange-bordered Decoder menu for CW and optional HFDL. The HFDL panel displays decoded text over Channel Memory and runs the external decoder only while HFDL is selected.</li>

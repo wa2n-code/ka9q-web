@@ -30,7 +30,7 @@ WEBSERVER_VERSION := $(shell sed -n 's/^const char \*webserver_version = "\([^"]
 
 all: ka9q-web html/version.json $(SERVICEFILES) nginx-ka9q-web.conf
 
-ka9q-web: ka9q-web.o hfdl.o ws.o $(KA9Q_RADIO_OBJS)
+ka9q-web: ka9q-web.o hfdl.o ftx.o ws.o $(KA9Q_RADIO_OBJS)
 	$(CC) -pthread -o $@ $^ -lbsd -lz -lm
 
 html/version.json: ka9q-web.c Makefile
@@ -44,13 +44,13 @@ config_paths.h: Makefile
 	@printf '#define _CONFIG_PATHS_H 1\n' >> $@
 	@printf '#define CONFDIR "%s"\n' '$(confdir)' >> $@
 	@printf '#define PKGDATADIR "%s"\n' '$(pkgdatadir)' >> $@
-	@printf '#define GIT_HASH "%s"\n' "$$(git rev-parse HEAD | $(esc))" >> $@
-	@printf '#define GIT_TIME "%s"\n' "$$(git show -s --format=%ci | $(esc))" >> $@
-	@printf '#define GIT_BRANCH "%s"\n' "$$(git log --pretty=format:%d -n 1 | $(esc))" >> $@
-	@printf '#define GIT_SUMMARY "%s"\n' "$$(git log -1 --format=%s | $(esc))" >> $@
-	@printf '#define GIT_VERSION "%s"\n' "$$(git describe --always --dirty --tags | $(esc))" >> $@
-	@printf '#define GIT_REMOTE_URL "%s"\n' "$$(git remote get-url origin  | $(esc))" >> $@
-	@printf '#define GIT_COMMIT_INDEX "%s"\n' "$$(git rev-list --count HEAD | $(esc))" >> $@
+	@printf '#define GIT_HASH "%s"\n' "$$(git rev-parse HEAD 2>/dev/null | $(esc))" >> $@
+	@printf '#define GIT_TIME "%s"\n' "$$(git show -s --format=%ci 2>/dev/null | $(esc))" >> $@
+	@printf '#define GIT_BRANCH "%s"\n' "$$(git log --pretty=format:%d -n 1 2>/dev/null | $(esc))" >> $@
+	@printf '#define GIT_SUMMARY "%s"\n' "$$(git log -1 --format=%s 2>/dev/null | $(esc))" >> $@
+	@printf '#define GIT_VERSION "%s"\n' "$$(git describe --always --dirty --tags 2>/dev/null | $(esc))" >> $@
+	@printf '#define GIT_REMOTE_URL "%s"\n' "$$(git remote get-url origin 2>/dev/null | $(esc))" >> $@
+	@printf '#define GIT_COMMIT_INDEX "%s"\n' '$(GIT_COMMIT_INDEX)' >> $@
 	@printf '#endif\n' >> $@
 
 %.o: %.c config_paths.h

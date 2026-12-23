@@ -302,7 +302,10 @@ input[type="checkbox"] { margin: 0; }
 .cw-decode-heading, .cw-decode-options, .cw-decode-status-row { justify-content: space-between; }
 .cw-decode-options label { display: inline-flex; align-items: center; gap: 4px; }
 #cw-target-pitch { width: 4.1rem; min-height: 24px; padding: 1px 4px; border-radius: 7px; }
-#cw-decode-status, #hfdl-decode-status { color: var(--muted-text); }
+#cw-decode-status, #hfdl-decode-status, #ftx-decode-status { color: var(--muted-text); }
+#ftx-decode-panel, #ftx-decode-title { font-size: .75rem; }
+#ftx-decode-mode { min-height: 24px; font-size: .8125rem; }
+#ftx-transcript { font-size: .6875rem; }
 .cw-tuning {
   display: grid;
   grid-template-columns: 3.25em minmax(0, 1fr) 3.25em;
@@ -352,6 +355,7 @@ input[type="checkbox"] { margin: 0; }
   background-color: var(--control-active);
 }
 .utility-panel .decoder-button:disabled { color: var(--disabled-text); }
+#ftx-decoder-button { padding-inline: 1px; white-space: nowrap; }
 .memory-fields { display: grid; gap: 4px; }
 .memory-buttons {
   display: grid;
@@ -460,7 +464,7 @@ input[type="checkbox"] { margin: 0; }
   justify-content: space-evenly;
   gap: calc(var(--stack-panel-padding) + 1px);
 }
-.utility-stack { grid-template-rows: minmax(min-content, 4fr) minmax(min-content, 3fr); container-type: inline-size; }
+.utility-stack { grid-template-rows: repeat(2, 1fr); container-type: inline-size; }
 .panel-stack > .utility-panel { justify-content: space-between; padding-inline: clamp(2px, 5cqi, 7px); }
 .utility-panel .panel-title { font-size: clamp(.625rem, 16cqi, .875rem); }
 .utility-panel button { min-height: 30px; padding: 1px 2px; font-size: clamp(.625rem, 18cqi, .75rem); line-height: 1.1; }
@@ -511,10 +515,9 @@ input[type="checkbox"] { margin: 0; }
 .audio-actions > .record-button { color: var(--record-red); }
 .pcm-control { display: flex; align-items: center; justify-content: center; gap: 4px; }
 #notch-settings-button { border-width: 2px; }
-#notch-settings-button[aria-expanded="true"] { background: var(--control-active); border-color: var(--blue); }
+#notch-settings-button[aria-expanded="true"] { border-color: var(--blue); }
 #notch-settings-button.is-active { background: #ffe8a3; border-color: #9b7010; color: #302200; }
 .dark-mode #notch-settings-button.is-active { background: #4b3a12; border-color: #ffd37a; color: #ffd37a; }
-#notch-settings-button.is-active[aria-expanded="true"] { border-color: var(--blue); }
 #rf-notch-settings {
   position: absolute;
   z-index: 2;
@@ -582,13 +585,30 @@ input[type="checkbox"] { margin: 0; }
 
 .meter-panel { justify-content: space-evenly; gap: 8px; text-align: center; }
 .meter-panel[inert] { visibility: hidden; }
+:is(#sq_button, #nb_button, #notch-settings-button) { position: relative; }
+.filter-button-state {
+  display: block;
+  font-size: .625rem;
+  line-height: 1.1;
+}
 #sq_button { --processing-color: #dca043; --processing-border: #885c20; }
 #sq_button.is-unmuted { --processing-color: #6caf77; --processing-border: #3e7548; }
 #nb_button { --processing-color: #a987d4; --processing-border: #755297; }
-:is(#sq_button, #nb_button):is(:active, [aria-expanded="true"], .is-processing) {
+:is(#sq_button, #nb_button)[aria-expanded="true"] { border-color: var(--blue); }
+:is(#sq_button, #nb_button).is-processing {
   background: var(--processing-color);
   border-color: var(--processing-border);
   color: #21182b;
+}
+:is(#sq_button.is-processing, #nb_button.is-processing, #notch-settings-button.is-active)::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-end: 3px;
+  inline-size: 4px;
+  block-size: 4px;
+  border-radius: 50%;
+  background: currentColor;
 }
 .squelch-popover {
   position: fixed;
@@ -610,6 +630,26 @@ input[type="checkbox"] { margin: 0; }
 .squelch-heading { position: sticky; top: -8px; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-block-end: 6px; padding-block: 2px; background: var(--panel-background); }
 .squelch-heading h2 { margin: 0; font-size: .9rem; }
 .squelch-heading button { min-height: 24px; }
+.filter-power-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.filter-power {
+  display: inline-flex;
+  width: max-content;
+  max-width: 100%;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  font-size: .75rem;
+  background: var(--control-background);
+}
+.squelch-popover > .filter-power { margin-block-end: 5px; }
+.filter-power label { position: relative; min-width: 2.2rem; text-align: center; }
+.filter-power label + label { border-inline-start: 1px solid var(--control-border); }
+.filter-power input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.filter-power span { display: block; padding: 3px 5px; font-weight: 700; }
+.filter-power label:first-child span { border-radius: 5px 0 0 5px; }
+.filter-power label:last-child span { border-radius: 0 5px 5px 0; }
+.filter-power input:checked + span { background: var(--control-active); box-shadow: inset 0 0 0 1px var(--control-blue); }
+.filter-power input:focus-visible + span { outline: 2px solid var(--control-blue); outline-offset: 2px; }
+.filter-power input:disabled + span { color: var(--muted-text); }
 .squelch-settings { display: grid; gap: 4px; }
 .squelch-settings label { display: grid; grid-template-columns: minmax(5rem, auto) minmax(0, 1fr); align-items: center; gap: 5px; }
 .squelch-settings .squelch-mode-row {
