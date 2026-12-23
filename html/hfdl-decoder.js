@@ -2,7 +2,7 @@
   'use strict';
 
   const byId = id => document.getElementById(id);
-  const chooser = byId('decoder-select');
+  const toggle = byId('hfdl-decoder-button');
   const panel = byId('hfdl-decode-panel');
   const memories = byId('memories_box');
   const close = byId('hfdl-decode-close');
@@ -33,6 +33,7 @@
   function show(open, restoreFocus = true) {
     if (panel.hidden === !open) return;
     panel.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
     memories.inert = open;
     panel.parentElement.classList.toggle('is-decoding', open);
 
@@ -44,8 +45,7 @@
     } else {
       sendHfdlCommand('STOP');
       setStatus('');
-      if (chooser.value === 'hfdl') chooser.value = '';
-      if (restoreFocus) chooser.focus({preventScroll: true});
+      if (restoreFocus) toggle.focus({preventScroll: true});
     }
   }
 
@@ -56,11 +56,9 @@
     save.disabled = clear.disabled = !transcript.value;
   }
 
-  chooser.addEventListener('change', () => {
-    const selected = chooser.value;
-    if (selected !== 'hfdl') show(false, false);
-    window.ka9qCwDecoder?.show(selected === 'cw', false);
-    if (selected === 'hfdl') show(true);
+  toggle.addEventListener('click', () => {
+    if (panel.hidden) window.ka9qCwDecoder?.show(false, false);
+    show(panel.hidden);
   });
   close.addEventListener('click', () => show(false));
   panel.addEventListener('keydown', event => {
@@ -84,7 +82,7 @@
   });
 
   window.ka9qHfdl = {
-    start,
+    start, show,
     disconnected() {
       if (!panel.hidden) setStatus('Receiver disconnected.');
     },

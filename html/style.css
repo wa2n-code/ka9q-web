@@ -232,11 +232,20 @@ input[type="checkbox"] { margin: 0; }
 }
 .control-deck {
   --stack-panel-padding: clamp(6px, .5vw, 9px);
+  --side-panel-width: calc((100% - 3 * var(--gap)) * .72 / 3.44);
+  --memory-width: calc(.7 * var(--side-panel-width));
+  --utility-width: calc(.3 * var(--side-panel-width) - var(--gap));
   display: grid;
-  grid-template-columns: minmax(170px, .72fr) repeat(2, minmax(0, 1fr)) minmax(170px, .72fr);
+  grid-template-columns: var(--memory-width) minmax(0, 1fr) max(3.625rem, var(--utility-width)) minmax(0, 1fr) var(--side-panel-width);
+  grid-template-areas: "memory tuning utility zoom-audio meter";
   grid-auto-rows: 1fr;
   gap: var(--gap);
 }
+.memory-panel-slot { grid-area: memory; }
+.tuning-stack { grid-area: tuning; }
+.utility-stack { grid-area: utility; }
+.zoom-audio-stack { grid-area: zoom-audio; }
+.meter-panel-slot { grid-area: meter; }
 .panel {
   min-width: 0;
   min-height: 250px;
@@ -270,6 +279,7 @@ input[type="checkbox"] { margin: 0; }
 
 .memories-panel { justify-content: space-between; }
 .memory-panel-slot, .meter-panel-slot { display: grid; position: relative; min-width: 0; }
+.memory-panel-slot { container: memory-panel / inline-size; }
 .memory-panel-slot.is-decoding > .memories-panel { visibility: hidden; }
 .decoder-panel {
   position: absolute;
@@ -324,20 +334,15 @@ input[type="checkbox"] { margin: 0; }
 }
 .cw-decode-actions button { flex: 1 0 auto; }
 .decoder-panel button { min-height: 26px; padding-inline: 5px; }
-#decoder-select {
-  --control-marker: #151515;
-  padding-inline: 8px;
+.utility-panel .decoder-button {
   color-scheme: light;
   color: #151515;
   background-color: #fff;
   border-color: #ce6500;
-  background-size: 3px 3px;
-  background-position: right 5px center, right 2px center;
-  font-weight: 600;
-  text-align: center;
-  text-align-last: center;
 }
-#decoder-select:hover { border-color: #a94d00; }
+.utility-panel .decoder-button:hover:not(:disabled) { border-color: #a94d00; }
+.utility-panel .decoder-button[aria-expanded="true"] { border-width: 2px; }
+.utility-panel .decoder-button:disabled { color: #656565; }
 .memory-fields { display: grid; gap: 4px; }
 .memory-buttons {
   display: grid;
@@ -345,6 +350,10 @@ input[type="checkbox"] { margin: 0; }
   gap: 5px;
 }
 .memory-buttons button { padding-inline: 3px; }
+@container memory-panel (max-width: 7.5rem) {
+  .memory-buttons button { padding-inline: 1px; font-size: .75rem; }
+  .memory-fields select { font-size: .8125rem; }
+}
 
 .tuning-panel { gap: 10px; }
 .frequency-row, .band-row, .step-row, .slider-row {
@@ -442,6 +451,10 @@ input[type="checkbox"] { margin: 0; }
   justify-content: space-evenly;
   gap: calc(var(--stack-panel-padding) + 1px);
 }
+.utility-stack { grid-template-rows: minmax(min-content, 4fr) minmax(min-content, 3fr); container-type: inline-size; }
+.panel-stack > .utility-panel { justify-content: space-between; padding-inline: clamp(2px, 5cqi, 7px); }
+.utility-panel .panel-title { font-size: clamp(.625rem, 16cqi, .875rem); }
+.utility-panel button { min-height: 30px; padding: 1px 2px; font-size: clamp(.625rem, 18cqi, .75rem); line-height: 1.1; }
 .zoom-audio-stack { display: flex; flex-direction: column; }
 /* Share extra height in proportion to the gaps between rows. */
 .zoom-audio-stack > .zoom-panel { flex: 3 0 auto; }
@@ -485,15 +498,6 @@ input[type="checkbox"] { margin: 0; }
   line-height: 1.1;
 }
 .audio-panel { container: audio-panel / inline-size; }
-.audio-format {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  align-self: center;
-  inline-size: 100%;
-  max-inline-size: 24rem;
-  gap: 6px;
-}
 .audio-actions > .audio-button { color: var(--audio-violet); }
 .audio-actions > .record-button { color: var(--record-red); }
 .pcm-control { display: flex; align-items: center; justify-content: center; gap: 4px; }
@@ -572,7 +576,7 @@ input[type="checkbox"] { margin: 0; }
 #sq_button { --processing-color: #dca043; --processing-border: #885c20; }
 #sq_button.is-unmuted { --processing-color: #6caf77; --processing-border: #3e7548; }
 #nb_button { --processing-color: #a987d4; --processing-border: #755297; }
-.audio-format :is(#sq_button, #nb_button):is(:active, [aria-expanded="true"], .is-processing) {
+:is(#sq_button, #nb_button):is(:active, [aria-expanded="true"], .is-processing) {
   background: var(--processing-color);
   border-color: var(--processing-border);
   color: #21182b;
@@ -945,8 +949,17 @@ input[type="checkbox"] { margin: 0; }
 .notes { display: block; margin-top: 12px; }
 .notes textarea { display: block; width: 100%; margin-top: 5px; }
 
+@media (max-width: 1000px), (orientation: landscape) and (max-height: 540px) and (max-width: 1100px) {
+  .control-deck {
+    --side-panel-width: calc((100% - var(--gap)) / 2);
+    grid-template-columns: repeat(2, var(--memory-width) var(--utility-width));
+    grid-template-areas:
+      "memory tuning tuning utility"
+      "zoom-audio zoom-audio meter meter";
+  }
+}
+
 @media (max-width: 1000px) {
-  .control-deck { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #freq { font-size: clamp(1.35rem, 3.6vw, 2rem); }
 }
 @container (max-width: 520px) {
@@ -965,10 +978,18 @@ input[type="checkbox"] { margin: 0; }
   }
 }
 @media (max-width: 570px) {
-  .control-deck { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; }
   .panel { min-height: 250px; }
   .footer-actions { font-size: .75rem; }
   .footer-actions > :is(button, .footer-display) { padding-inline: 3px; }
+}
+
+@media (max-width: 570px) and (min-height: 541px) {
+  .control-deck {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "memory" "tuning" "utility" "zoom-audio" "meter";
+    grid-auto-rows: auto;
+  }
+  .utility-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto; }
 }
 
 @media (max-width: 600px) and (orientation: portrait) {
@@ -1065,7 +1086,7 @@ input[type="checkbox"] { margin: 0; }
     padding-block-end: 0;
     zoom: var(--phone-fit, 1);
   }
-  .control-deck { --stack-panel-padding: 5px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; }
+  .control-deck { --stack-panel-padding: 5px; }
   .panel { padding: 6px; min-height: 0; border-radius: 12px; gap: 3px; }
   .memory-fields { gap: 2px; }
   .panel-stack { gap: 4px; }
@@ -1078,7 +1099,7 @@ input[type="checkbox"] { margin: 0; }
   }
   .panel button { min-height: 28px; padding-block: 1px; border-radius: 8px; }
   .panel select { padding-left: 5px; padding-right: 19px; background-position: right 9px center, right 4px center; }
-  .audio-actions, .audio-format { gap: 4px; }
+  .audio-actions { gap: 4px; }
   .audio-panel .audio-panel-button { padding-inline: 2px; font-size: .75rem; }
   .tuning-buttons, .zoom-buttons { gap: 3px; }
   .frequency-row { gap: 4px; }
@@ -1122,21 +1143,18 @@ input[type="checkbox"] { margin: 0; }
 }
 
 @container audio-panel (max-width: 22rem) {
-  .audio-format, .audio-actions {
+  .audio-actions {
     --audio-button-font: .75rem;
     --audio-button-height: calc(2.2em + 4px);
   }
 }
 
-@container audio-panel (max-width: 17.625rem) {
-  .audio-format {
-    grid-auto-flow: row;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @container (min-width: 715px) {
-  .control-deck { grid-template-columns: minmax(0, .73fr) repeat(2, minmax(0, 1fr)) minmax(0, .73fr); }
+  .control-deck {
+    --side-panel-width: calc((100% - 3 * var(--gap)) * .73 / 3.46);
+    grid-template-columns: var(--memory-width) minmax(0, 1fr) max(3.625rem, var(--utility-width)) minmax(0, 1fr) var(--side-panel-width);
+    grid-template-areas: "memory tuning utility zoom-audio meter";
+  }
   .control-deck .band-row { grid-template-columns: auto minmax(0, 1fr); gap: 4px; }
   .control-deck .frequency-row { grid-template-columns: minmax(0, 1fr) auto minmax(49px, .55fr); }
   .control-deck .tuning-buttons > button, .control-deck .zoom-buttons > button { padding-inline: 2px; }

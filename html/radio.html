@@ -9,18 +9,18 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.94.10">
-  <script src="colormap.js?v=2.94.10" defer></script>
-  <script src="spectrum.js?v=2.94.10" defer></script>
-  <script src="lr.js?v=2.94.10" defer></script>
-  <script src="cw-decoder.js?v=2.94.10" defer></script>
-  <script src="hfdl-decoder.js?v=2.94.10" defer></script>
-  <script src="rf-notch.js?v=2.94.10" defer></script>
-  <script src="pcm-player.js?v=2.94.10" defer></script>
-  <script src="opus-decoder.min.js?v=2.94.10" defer></script>
-  <script src="radio.js?v=2.94.10" defer></script>
-  <script src="smeter.js?v=2.94.10" defer></script>
-  <script src="receiver-ui.js?v=2.94.10" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.94.11">
+  <script src="colormap.js?v=2.94.11" defer></script>
+  <script src="spectrum.js?v=2.94.11" defer></script>
+  <script src="lr.js?v=2.94.11" defer></script>
+  <script src="cw-decoder.js?v=2.94.11" defer></script>
+  <script src="hfdl-decoder.js?v=2.94.11" defer></script>
+  <script src="rf-notch.js?v=2.94.11" defer></script>
+  <script src="pcm-player.js?v=2.94.11" defer></script>
+  <script src="opus-decoder.min.js?v=2.94.11" defer></script>
+  <script src="radio.js?v=2.94.11" defer></script>
+  <script src="smeter.js?v=2.94.11" defer></script>
+  <script src="receiver-ui.js?v=2.94.11" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -115,7 +115,7 @@
           </section>
         </div>
 
-        <div class="panel-stack">
+        <div class="panel-stack tuning-stack">
           <section class="panel tuning-panel" aria-labelledby="tuning-title">
             <h2 class="panel-title" id="tuning-title">Main Tuning</h2>
             <div class="frequency-row">
@@ -258,6 +258,21 @@
           </section>
         </div>
 
+        <div class="panel-stack utility-stack">
+          <section class="panel utility-panel" aria-labelledby="filters-title">
+            <h2 class="panel-title" id="filters-title">Filters</h2>
+            <button type="button" id="sq_button" popovertarget="sq_controls" aria-controls="sq_controls" aria-expanded="false" aria-label="Squelch settings" title="Squelch settings">Squelch</button>
+            <button type="button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-expanded="false" aria-label="Noise Blanker settings" title="Noise Blanker settings">Noise Blk.</button>
+            <button type="button" id="notch-settings-button" aria-expanded="false" aria-controls="rf-notch-settings" title="Open RF notch controls (SSB and CW)">Notch Filter</button>
+          </section>
+
+          <section class="panel utility-panel" aria-labelledby="decoders-title">
+            <h2 class="panel-title" id="decoders-title">Decoders</h2>
+            <button type="button" class="decoder-button" id="cw-decoder-button" aria-expanded="false" aria-controls="cw-decode-panel" title="Open the CW decoder (CWU and CWL)" disabled>CW</button>
+            <button type="button" class="decoder-button" id="hfdl-decoder-button" aria-expanded="false" aria-controls="hfdl-decode-panel" title="Open the HFDL decoder">HFDL</button>
+          </section>
+        </div>
+
         <div class="panel-stack zoom-audio-stack">
           <section class="panel zoom-panel" aria-labelledby="zoom-title">
             <h2 class="panel-title" id="zoom-title">Zoom</h2>
@@ -305,16 +320,6 @@
                 <option value=".75"></option>
                 <option value="1"></option>
               </datalist>
-            </div>
-            <div class="audio-format">
-              <button type="button" class="audio-panel-button" id="sq_button" popovertarget="sq_controls" aria-controls="sq_controls" aria-expanded="false" aria-label="Squelch settings" title="Squelch settings">Squelch</button>
-              <button type="button" class="audio-panel-button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-expanded="false" aria-label="Noise Blanker settings" title="Noise Blanker settings">Noise Blk.</button>
-              <select class="audio-panel-button" id="decoder-select" aria-label="Decoder" aria-controls="cw-decode-panel hfdl-decode-panel" title="Open a decoder over Channel Memory">
-                <option value="">Decoder</option>
-                <option id="cw-decoder-choice" value="cw" disabled>CW</option>
-                <option value="hfdl">HFDL</option>
-              </select>
-              <button type="button" class="audio-panel-button" id="notch-settings-button" aria-expanded="false" aria-controls="rf-notch-settings" title="Open RF notch controls (SSB and CW)">Notch</button>
             </div>
             <div class="audio-actions">
               <button class="audio-panel-button audio-button" id="audio_button" onclick="audio_start_stop()" value="START" title="Start or stop audio">Start Audio</button>
@@ -677,9 +682,9 @@
               <li>The 'Max hold decay' setting adjusts how slowly the max hold trace decays</li>
               <li>The Channel Memory box saves / restores up to 100 current frequencies and modes with descriptions</li>
               <li>Audio starts when connected unless "Start audio on launch" is unchecked in Advanced Controls. If the browser blocks autoplay, click or press a key to enable sound.</li>
-              <li>In CWU or CWL, start audio and choose CW from the Decoder menu. Set Pitch in Hz or leave it blank to follow the receiver’s CW pitch. The tuning meter shows the carrier’s offset from that pitch. Auto Pitch follows a nearby tone. Save Text downloads the transcript as a .txt file.</li>
-              <li>Tune to an HFDL channel and choose HFDL from the Decoder menu. The panel shows decoded text when HFDL is enabled on the server. Close it to stop decoding.</li>
-              <li>In USB, LSB, CWU, or CWL, open Notch in the Audio panel to view the RF Notch controls over the meter. Use Set Notch 1, Set Notch 2, or Set Notch 3, then click or tap the spectrum to place it. You can also enter an exact frequency and width. The Notch panel stays open while you adjust or retune until you press Close.</li>
+              <li>In CWU or CWL, start audio and press CW in the Decoders panel. Set Pitch in Hz or leave it blank to follow the receiver’s CW pitch. The tuning meter shows the carrier’s offset from that pitch. Auto Pitch follows a nearby tone. Save Text downloads the transcript as a .txt file.</li>
+              <li>Tune to an HFDL channel and press HFDL in the Decoders panel. The panel shows decoded text when HFDL is enabled on the server. Close it to stop decoding.</li>
+              <li>In USB, LSB, CWU, or CWL, press Notch Filter in the Filters panel to view the RF Notch controls over the meter. Use Set Notch 1, Set Notch 2, or Set Notch 3, then click or tap the spectrum to place it. You can also enter an exact frequency and width. The Notch panel stays open while you adjust or retune until you press Close.</li>
               <li>Space bar toggles audio (when not in full screen mode)</li>
               <li>Check Auto Zoom Center to scroll spectrum background and keep tuned frequency centered</li>
               <li>Use the Edge button in Passband to apply the low and high filter edges.</li>
@@ -721,6 +726,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.94.11: Narrowed Channel Memory by 30% and added Filters and Decoders panels between Main Tuning and Zoom and Audio. Filters holds Squelch, Noise Blk., and Notch Filter. Decoders has separate CW and HFDL buttons.</li>
             <li>v2.94.10: Added an orange-bordered Decoder menu for CW and optional HFDL. The HFDL panel displays decoded text over Channel Memory and runs the external decoder only while HFDL is selected.</li>
             <li>v2.94.9: Kept Squelch, Noise Blk., and Notch available alongside CW Decode, matched the widths of their buttons, and moved No Spectrum Fill onto the Autoscale row with consistent Receiver settings spacing.</li>
             <li>v2.94.8: Moved Audio rate into Receiver settings, added an option to pause recording when squelched, aligned panel headings, and matched Audio button sizes on desktop and phone.</li>

@@ -279,8 +279,7 @@
 
   const byId = id => document.getElementById(id);
   const panel = byId('cw-decode-panel');
-  const chooser = byId('decoder-select');
-  const cwOption = byId('cw-decoder-choice');
+  const toggle = byId('cw-decoder-button');
   const memories = byId('memories_box');
   const close = byId('cw-decode-close');
   const mode = byId('mode');
@@ -420,25 +419,27 @@
   function show(open, restoreFocus = true) {
     if (panel.hidden === !open) return;
     panel.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
     memories.inert = open;
     panel.parentElement.classList.toggle('is-decoding', open);
     resetStream();
     if (open) close.focus({preventScroll: true});
-    else {
-      if (chooser.value === 'cw') chooser.value = '';
-      if (restoreFocus) chooser.focus({preventScroll: true});
-    }
+    else if (restoreFocus) (toggle.disabled ? mode : toggle).focus({preventScroll: true});
   }
 
   function syncMode() {
-    cwOption.disabled = !supported();
-    if (cwOption.disabled && !panel.hidden) show(false);
+    toggle.disabled = !supported();
+    if (toggle.disabled && !panel.hidden) show(false, panel.contains(document.activeElement));
     if (prevMode !== mode.value) {
       prevMode = mode.value;
       resetStream();
     }
   }
 
+  toggle.addEventListener('click', () => {
+    if (panel.hidden) window.ka9qHfdl?.show(false, false);
+    show(panel.hidden);
+  });
   close.addEventListener('click', () => show(false));
   panel.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
