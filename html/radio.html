@@ -9,18 +9,19 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.94.13-r1">
-  <script src="colormap.js?v=2.94.13-r1" defer></script>
-  <script src="spectrum.js?v=2.94.13-r1" defer></script>
-  <script src="lr.js?v=2.94.13-r1" defer></script>
-  <script src="cw-decoder.js?v=2.94.13-r1" defer></script>
-  <script src="hfdl-decoder.js?v=2.94.13-r1" defer></script>
-  <script src="rf-notch.js?v=2.94.13-r1" defer></script>
-  <script src="pcm-player.js?v=2.94.13-r1" defer></script>
-  <script src="opus-decoder.min.js?v=2.94.13-r1" defer></script>
-  <script src="radio.js?v=2.94.13-r1" defer></script>
-  <script src="smeter.js?v=2.94.13-r1" defer></script>
-  <script src="receiver-ui.js?v=2.94.13-r1" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.94.14">
+  <script src="colormap.js?v=2.94.14" defer></script>
+  <script src="spectrum.js?v=2.94.14" defer></script>
+  <script src="lr.js?v=2.94.14" defer></script>
+  <script src="cw-decoder.js?v=2.94.14" defer></script>
+  <script src="hfdl-decoder.js?v=2.94.14" defer></script>
+  <script src="rf-notch.js?v=2.94.14" defer></script>
+  <script src="pcm-player.js?v=2.94.14" defer></script>
+  <script src="opus-decoder.min.js?v=2.94.14" defer></script>
+  <script src="audio-output.js?v=2.94.14" defer></script>
+  <script src="radio.js?v=2.94.14" defer></script>
+  <script src="smeter.js?v=2.94.14" defer></script>
+  <script src="receiver-ui.js?v=2.94.14" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -271,12 +272,8 @@
             <h2 class="panel-title" id="decoders-title">Decoders</h2>
             <button type="button" class="decoder-button" id="cw-decoder-button" aria-expanded="false" aria-controls="cw-decode-panel" title="Open the CW decoder (CWU and CWL)" disabled>CW</button>
             <button type="button" class="decoder-button" id="hfdl-decoder-button" aria-expanded="false" aria-controls="hfdl-decode-panel" title="Open the HFDL decoder">HFDL</button>
-            <button type="button" class="decoder-button" popovertarget="external-decoder-message" aria-haspopup="dialog">External</button>
+            <button type="button" class="decoder-button" popovertarget="external-decoder-audio" aria-haspopup="dialog">External</button>
           </section>
-          <div id="external-decoder-message" popover role="dialog" aria-label="External decoder" aria-describedby="external-decoder-status">
-            <p id="external-decoder-status">Not yet available.</p>
-            <button type="button" popovertarget="external-decoder-message" popovertargetaction="hide" autofocus>Close</button>
-          </div>
         </div>
 
         <div class="panel-stack zoom-audio-stack">
@@ -519,6 +516,23 @@
         <span class="footer-display footer-address" id="footer_rx_rate" title="Live WebSocket receive rate (wire kbps, plus uncompressed payload rate when deflate is active)">RX rate: — kbps</span>
       </nav>
     </div>
+    <div id="external-decoder-audio" popover role="dialog" aria-labelledby="external-audio-title">
+      <h2 class="panel-title" id="external-audio-title">External decoder audio</h2>
+      <div id="external-audio-controls" hidden>
+        <label for="external-audio-output">Playback device</label>
+        <select id="external-audio-output"></select>
+        <button type="button" id="external-audio-choose" hidden>Choose another device</button>
+      </div>
+      <p id="external-audio-status" role="status"></p>
+      <p><strong>KA9Q Virtual Audio Cable for Windows</strong> <span class="external-audio-unavailable">N/A, under development</span></p>
+      <div id="external-audio-windows" hidden>
+        <p>Start radio audio. In Volume mixer, route your browser to the cable’s playback device. Select its recording device in your decoder.</p>
+        <p>For VB-CABLE, use <strong>CABLE Input</strong> for playback and <strong>CABLE Output</strong> in the decoder.</p>
+        <a href="ms-settings:apps-volume">Open Windows Volume mixer</a>
+      </div>
+      <p id="external-audio-system">Use an existing virtual audio device for playback and select its paired recording device in your decoder.</p>
+      <button type="button" popovertarget="external-decoder-audio" popovertargetaction="hide">Close</button>
+    </div>
     <aside id="sq_controls" class="squelch-popover" popover="auto" aria-labelledby="squelch-title">
       <div class="squelch-heading">
         <h2 id="squelch-title">Squelch</h2>
@@ -709,6 +723,7 @@
               <li>In CWU or CWL, start audio and press CW in the Decoders panel. Set Pitch in Hz or leave it blank to follow the receiver’s CW pitch. The tuning meter shows the carrier’s offset from that pitch. Auto Pitch follows a nearby tone. Save Text downloads the transcript as a .txt file.</li>
               <li>Tune to an HFDL channel and press HFDL in the Decoders panel. The panel shows decoded text when HFDL is enabled on the server. It follows Main Tuning while open. Close the decoder panel to stop decoding.</li>
               <li>Tap or click the CW or HFDL text area to enlarge it. Close the larger window to return to the decoder panel.</li>
+              <li>Open External to route receiver audio to a playback device on your computer. Select the paired recording device in your external decoder.</li>
               <li>In USB, LSB, CWU, or CWL, press Notch Filter in the Filters panel to view the RF Notch controls over the meter. Use Set Notch 1, Set Notch 2, or Set Notch 3, then click or tap the spectrum to place it. You can also enter an exact frequency and width. The Notch panel stays open while you adjust or retune until you press Close.</li>
               <li>Squelch, Noise Blk., and any configured notches continue to operate when their settings panels are closed.</li>
               <li>Space bar toggles audio (when not in full screen mode)</li>
@@ -752,6 +767,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.94.14: Added External audio routing for desktop decoders and listed the KA9Q Virtual Audio Cable for Windows as N/A, under development.</li>
             <li>v2.94.13: Added larger CW and HFDL transcript windows and simplified the Filters buttons to show activity by color.</li>
             <li>v2.94.12: Made the Decoders CW and HFDL buttons respect Dark Mode while keeping their orange border accent, and added HFDL.md with step-by-step dumphfdl installation and configuration instructions.</li>
             <li>v2.94.11: Narrowed Channel Memory by 30% and added Filters and Decoders panels between Main Tuning and Zoom and Audio. Filters holds Squelch, Noise Blk., and Notch Filter. Decoders has separate CW and HFDL buttons.</li>

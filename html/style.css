@@ -368,16 +368,26 @@ input[type="checkbox"] { margin: 0; }
   background-color: var(--control-active);
 }
 .utility-panel .decoder-button:disabled { color: var(--disabled-text); }
-#external-decoder-message {
+#external-decoder-audio {
+  width: min(27rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
   padding: 12px;
   border: 1px solid var(--edge);
   border-radius: 12px;
   color: var(--text-color);
   background: var(--panel-background);
-  text-align: center;
+  overflow: auto;
+  font-size: .875rem;
+  line-height: 1.35;
 }
-#external-decoder-message p { margin: 0 0 8px; }
-#external-decoder-message button { width: 100%; }
+#external-decoder-audio:popover-open { display: grid; gap: 8px; }
+#external-decoder-audio p { margin: 0; }
+.external-audio-unavailable { display: block; color: var(--muted-text); }
+#external-audio-controls:not([hidden]) { display: grid; gap: 4px; }
+#external-audio-status { color: var(--muted-text); }
+#external-audio-status:empty { display: none; }
+#external-audio-windows:not([hidden]) { display: grid; gap: 6px; }
+#external-decoder-audio > button { justify-self: end; }
 .memory-fields { display: grid; gap: 4px; }
 .memory-buttons {
   display: grid;
