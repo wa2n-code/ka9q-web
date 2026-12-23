@@ -285,13 +285,13 @@ Blocked clients receive `403 Forbidden` directly from `nginx` before any static 
 
 The current version and build index appear in Detailed Parametrics and Help / About. If upgrading from an earlier version and your browser still shows cached styles, press `Ctrl+F5` (or `Ctrl+Shift+R`) once.
 
-In v2.94.8, the Channel Memory heading aligns with Main Tuning and Zoom. **CW Decode**, **Notch**, **Start Audio**, and **Record** use matching heights and font sizes in both desktop and landscape phone layouts.
+### Receiver layout in v2.94.11
 
-In v2.94.9, **Squelch**, **Noise Blk.**, **CW Decode**, and **Notch** share the same width. Squelch, Noise Blk., and Notch remain accessible when the CW Decoder is open. The four buttons use two rows on the smallest landscape phone screens. In **Advanced Controls → Receiver settings**, the top rows use uniform text and spacing, with **No Spectrum Fill** beside **Show Band Edges** on the **Autoscale** row.
+**Channel Memory** is 30% narrower. The new column between **Main Tuning** and the **Zoom** and **Audio** stack contains two panels. **Filters** holds **Squelch**, **Noise Blk.**, and **Notch Filter**. **Decoders** has individual **CW** and **HFDL** buttons. Either decoder opens over Channel Memory and leaves the filter controls available.
 
 ### Live CW decoding
 
-Select **CWU** or **CWL**, start audio, and choose **CW** from **Decoder** in the Audio panel. The decoder opens over Channel Memory and displays live Morse text, the detected tone, and an estimated sending speed in WPM. **Close** restores Channel Memory and keeps the transcript available for the current browser session.
+Select **CWU** or **CWL**, start audio, and press **CW** in the Decoders panel. The decoder opens over Channel Memory and displays live Morse text, the detected tone, and an estimated sending speed in WPM. **Close** restores Channel Memory and keeps the transcript available for the current browser session.
 
 - **Pitch** sets the desired decode tone in Hz. As of v2.92.18, the browser remembers that setting across reloads. Clear the field to return to the receiver's configured CW pitch.
 - **Auto Pitch** locks onto a nearby carrier within about 120 Hz of the target pitch and follows it through brief keying gaps. Turn it off to decode at the selected pitch.
@@ -302,7 +302,7 @@ The decoder processes one carrier at a time from the browser's received PCM or O
 
 ### Optional HFDL decoding
 
-Starting in v2.94.10, the orange-bordered **Decoder** menu in the Audio panel offers **CW** and **HFDL**. Tune to an HFDL frequency, then choose **HFDL**. Decoded messages appear over Channel Memory, and **Save Text** downloads the transcript. The HFDL panel uses the frequency selected when it opened. To decode at a different frequency, close the panel, retune, and select HFDL again.
+HFDL support was introduced in v2.94.10. Tune to an HFDL frequency, then press **HFDL** in the Decoders panel. Decoded messages appear over Channel Memory, and **Save Text** downloads the transcript. The HFDL panel uses the frequency selected when it opened. To decode at a different frequency, close the panel, retune, and press **HFDL** again.
 
 The server starts one `dumphfdl` process for the browser session only while **HFDL** is selected. It feeds the decoder from a private 12 kHz I/Q channel in `radiod`, so HFDL can run with receiver audio stopped. Closing the panel, switching decoders, or disconnecting stops the process and releases the private channel. Results go back to that browser session.
 
@@ -314,15 +314,15 @@ KA9Q_HFDL_DECODER=/usr/local/bin/dumphfdl
 
 ### RF-locked notches
 
-In USB, LSB, CWU, or CWL, open **Notch** in the Audio panel to show the RF Notch controls over the signal meter. Click **Set Notch 1**, **Set Notch 2**, or **Set Notch 3**, then click or tap the interfering signal on the spectrum. You can also enter the frequency directly to the nearest Hz. Zoom in for finer placement. The Notch panel stays open while you place notches, adjust widths (5 to 500 Hz, default 30 Hz), clear a notch, or retune, until you press **Close**. In other modes, **Notch** displays a warning.
+In USB, LSB, CWU, or CWL, press **Notch Filter** in the Filters panel to show the RF Notch controls over the signal meter. Click **Set Notch 1**, **Set Notch 2**, or **Set Notch 3**, then click or tap the interfering signal on the spectrum. You can also enter the frequency directly to the nearest Hz. Zoom in for finer placement. The Notch panel stays open while you place notches, adjust widths (5 to 500 Hz, default 30 Hz), clear a notch, or retune, until you press **Close**. In other modes, **Notch Filter** displays a warning.
 
 The marker stays at that RF frequency when you retune. Each notch returns to **Active** when its frequency is in the received passband and goes to **Standby** when it is outside. In USB and LSB, use the **Passband** controls to include the other side of the tuned frequency when needed. If both sides contain signals at the same offset from the tuned frequency, they share an audio frequency and the notch attenuates both. The browser applies the notches to received PCM or Opus audio before CW decoding and playback.
 
-In the Audio panel, the **PCM** checkbox sits between **Start Audio** and **Record**, with **Notch** above **Record**. The **Volume** slider shows 0–100. **Audio rate** is in **Advanced Controls → Receiver settings**.
+In the Audio panel, the **PCM** checkbox sits between **Start Audio** and **Record**. The **Volume** slider shows 0–100. **Audio rate** is in **Advanced Controls → Receiver settings**.
 
 ### Experimental squelch and noise blanker
 
-**Squelch** opens Voice Squelch in AM, SAM, USB, and LSB, and FM Squelch in FM mode. **Noise Blk.** opens a separate panel for the Noise Blanker. Both features are off by default and process the left and right playback channels together, preserving the L/R pan setting. The browser remembers your settings after a reload. **FM Monitor** starts off each time.
+In the Filters panel, **Squelch** opens Voice Squelch in AM, SAM, USB, and LSB, and FM Squelch in FM mode. **Noise Blk.** opens a separate panel for the Noise Blanker. Both features are off by default and process the left and right playback channels together, preserving the L/R pan setting. The browser remembers your settings after a reload. **FM Monitor** starts off each time.
 
 **Pause Record when Squelched** in **Advanced Controls → Receiver settings** skips muted periods in the recording and resumes in the same file when squelch opens. The browser remembers this setting, which is off by default.
 
