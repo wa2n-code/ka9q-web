@@ -6,7 +6,7 @@
   const maxWidthHz = 500;
 
   function audioCenter(notch, receiver, sampleRate = Infinity) {
-    if (notch.rfHz === null || !modes.has(receiver.mode) ||
+    if (notch.rfHz === null || !receiver || !modes.has(receiver.mode) ||
         ![receiver.frequencyHz, receiver.lowHz, receiver.highHz].every(Number.isFinite)) return null;
 
     const offset = notch.rfHz - receiver.frequencyHz;
@@ -118,6 +118,11 @@
   const receiverPanel = document.getElementById('receiver');
   const meterPanel = document.getElementById('signal-meter-panel');
   const settingsButton = document.getElementById('notch-settings-button');
+  const buttonState = document.getElementById('notch-button-state');
+  const power = document.getElementById('notch-power');
+  const powerOn = document.getElementById('notch-enabled');
+  const powerOff = power.querySelector('[value="off"]');
+  const powerStatus = document.getElementById('notch-power-status');
   const closeSettings = document.getElementById('close-notch-settings');
   const prompt = document.getElementById('notch-prompt');
   const warning = document.getElementById('notch-mode-warning');
@@ -142,6 +147,7 @@
   let receiver = {};
   let banks = new WeakMap();
   let sampleRate = Infinity;
+  let enabled = powerOn.checked;
 
   function isSupportedMode() {
     return modes.has(mode.value);
@@ -155,19 +161,29 @@
   }
 
   function updateSettings() {
+    const supported = isSupportedMode();
     let redraw = false;
     let anyActive = false;
+    let anyConfigured = false;
     for (const slot of slots) {
-      const active = audioCenter(slot, receiver, sampleRate) !== null;
+      const active = enabled && supported && audioCenter(slot, receiver, sampleRate) !== null;
+      const configured = slot.rfHz !== null;
       if (active !== slot.active) redraw = true;
       slot.active = active;
       if (active) anyActive = true;
-      slot.clear.disabled = slot.rfHz === null;
-      for (const stepper of slot.freqSteppers) stepper.disabled = slot.rfHz === null;
-      const status = slot.rfHz === null ? 'Unset' : active ? 'Active' : 'Standby';
+      if (configured) anyConfigured = true;
+      slot.clear.disabled = !configured;
+      for (const stepper of slot.freqSteppers) stepper.disabled = !configured;
+      const status = !configured ? 'Unset' : !enabled ? 'Off' : active ? 'Active' : 'Standby';
       if (slot.status.textContent !== status) slot.status.textContent = status;
     }
-    settingsButton.classList.toggle('is-active', isSupportedMode() && anyActive);
+    settingsButton.classList.toggle('is-active', anyActive);
+    const state = !enabled ? 'Off' : anyActive ? 'On' : anyConfigured ? 'Standby' : 'Unset';
+    if (buttonState.textContent !== state) buttonState.textContent = state;
+    const description = state === 'Unset' ? 'No notches set' : `Notch filter ${state.toLowerCase()}`;
+    if (settingsButton.getAttribute('aria-description') !== description) settingsButton.setAttribute('aria-description', description);
+    const guidance = supported && enabled && !anyConfigured ? 'Set a notch below.' : '';
+    if (powerStatus.textContent !== guidance) powerStatus.textContent = guidance;
     return redraw;
   }
 
@@ -197,6 +213,7 @@
     }
     warning.hidden = supported;
     slotList.hidden = !supported;
+    powerOn.disabled = powerOff.disabled = !supported;
     updateSettings();
     refreshSpectrum();
   }
@@ -381,6 +398,12 @@
     showSettings(false);
     settingsButton.focus({preventScroll: true});
   });
+  power.addEventListener('change', () => {
+    enabled = powerOn.checked;
+    if (!enabled) arm(null);
+    updateSettings();
+    refreshSpectrum();
+  });
   settings.addEventListener('keydown', event => {
     if (event.target.tagName !== 'INPUT' || event.key === 'Escape') return;
     event.stopPropagation();
@@ -416,8 +439,9 @@
     filter(samples, player, timestamp, sequence) {
       const rate = Number(player.option.sampleRate);
       const channels = Number(player.option.channels);
+      const source = enabled && isSupportedMode() ? receiver : null;
       let bank = banks.get(player);
-      if (!bank && slots.every(slot => slot.rfHz === null)) return;
+      if (!bank && (!source || slots.every(slot => slot.rfHz === null))) return;
       if (!Number.isFinite(rate) || rate <= 2 * maxWidthHz || !Number.isInteger(channels) || channels < 1) return;
       if (!bank) {
         bank = new NotchBank(rate, channels, slots.length);
@@ -427,7 +451,7 @@
         sampleRate = rate;
         if (updateSettings()) refreshSpectrum();
       }
-      bank.process(samples, slots, receiver, timestamp, sequence);
+      bank.process(samples, slots, source, timestamp, sequence);
     }
   };
   syncMode();

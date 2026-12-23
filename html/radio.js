@@ -2780,6 +2780,8 @@ function sendFilter2(idx) {
     // control commands back to the server. Skips overwriting #freq while the
     // user is actively typing in the box.
     function applyFrequencyFromServer(hz) {
+      window.ka9qCwDecoder?.updateFrequency?.(hz);
+      window.ka9qHfdl?.updateFrequency?.(hz);
       try {
         const freqEl = document.getElementById('freq');
         if (freqEl && !(document.activeElement === freqEl && userTypedFreq)) {
