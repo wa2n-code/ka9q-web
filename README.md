@@ -2,8 +2,6 @@
 
 A browser-based SDR front end for [`ka9q-radio`](https://github.com/ka9q/ka9q-radio), originally created by John Melton (G0ORX) and updated for single-session per-client isolation behind `nginx` and `systemd` socket activation.
 
-Version **2.94.13** adds [experimental FT4 and FT8 decoding](#experimental-ft4-and-ft8-decoding), visible filter states and On/Off controls, and equal-sized Filters and Decoders panels.
-
 ## How It Works (v2.91+)
 
 - **`nginx`** serves the static web application (`radio.html`, `radio.js`, CSS, `version.json`), handles optional IP blacklisting, and reverse-proxies WebSocket connections (`/ws`) to `127.0.0.1:8082`.
@@ -289,7 +287,7 @@ The current version and build index appear in Detailed Parametrics and Help / Ab
 
 ### Receiver layout
 
-The column between **Main Tuning** and the **Zoom** and **Audio** stack contains equal-sized **Filters** and **Decoders** panels. Filters holds **Squelch**, **Noise Blk.**, and **Notch Filter**. Decoders has **CW**, **HFDL**, and **FT4/FT8** buttons. Each decoder opens over Channel Memory and leaves the filter controls available.
+The column between **Main Tuning** and the **Zoom** and **Audio** stack contains equal-sized **Filters** and **Decoders** panels. Filters holds **Squelch**, **Noise Blk.**, and **Notch Filter**. Decoders has **CW** and **HFDL** buttons. Each decoder opens over Channel Memory and leaves the filter controls available.
 
 ### Live CW decoding
 
@@ -313,40 +311,6 @@ HFDL is disabled by default. To enable it, install a working `dumphfdl` binary o
 ```ini
 KA9Q_HFDL_DECODER=/usr/local/bin/dumphfdl
 ```
-
-### Experimental FT4 and FT8 decoding
-
-Set the receiver to a USB dial frequency such as **14074.000 kHz for FT8** or **14080.000 kHz for FT4**. Press **FT4/FT8** in Decoders and select the matching mode. The decoder displays messages after each 15-second FT8 or 7.5-second FT4 UTC slot. Allow up to two slots for the first complete capture after opening or retuning. Each line includes UTC, synchronization score, time offset, RF frequency in Hz, and the message. **Save Text** downloads the transcript. The open decoder follows Main Tuning and keeps the prior messages in the transcript.
-
-The KA9Q-Web worker creates a private 12 kHz mono USB channel with a 100–3,500 Hz passband. `pcmrecord` uses the `radiod` clock and RTP timestamp to write UTC-aligned files, and the improved KA9Q `decode_ft8` reads them. The worker sends results only to the requesting browser and removes the channel and temporary files when the panel closes or the browser disconnects. Playback may be stopped while decoding. The receiver host's clock should be synchronized to UTC.
-
-FT4 and FT8 decoding is disabled by default. Build the improved decoder on the KA9Q-Web host with these commands from the v2.94.13 source directory. The included [patch](ft8-lib-ka9q-web.patch) increases the FT8 decoder's iteration limit and widens the FT4 timing search. [KA9Q ft8_lib](https://github.com/ka9q/ft8_lib)
-
-```bash
-decoder_patch="$PWD/ft8-lib-ka9q-web.patch"
-decoder_build=$(mktemp -d /tmp/ka9q-ft8-build.XXXXXX)
-git clone https://github.com/ka9q/ft8_lib.git "$decoder_build/ft8_lib"
-git -C "$decoder_build/ft8_lib" switch --detach 0dfd14fd8cdd85dab9a9c7b96ccdd61866bdddec
-git -C "$decoder_build/ft8_lib" apply "$decoder_patch"
-make -C "$decoder_build/ft8_lib" -j2 decode_ft8
-sudo install -m 0755 "$decoder_build/ft8_lib/decode_ft8" /usr/local/bin/ka9q-web-decode-ft8
-```
-
-Use a `pcmrecord` build with `-4`, `-8`, and `--ssrc` support. Put the following in `/etc/radio/ka9q-web-status.conf`, keeping the existing `STATUS` setting. Set `KA9Q_FTX_PCMRECORD` to the actual recorder path if it differs. The decoder is enabled for new browser sessions when `KA9Q_FTX_DECODER` is set.
-
-```ini
-KA9Q_FTX_DECODER=/usr/local/bin/ka9q-web-decode-ft8
-KA9Q_FTX_PCMRECORD=/usr/local/bin/pcmrecord
-```
-
-For an existing source installation, build v2.94.13 with `make -j2`. Install its binary and web files into the paths used by your current installation. The following commands use the default paths and preserve the existing nginx and systemd configuration.
-
-```bash
-sudo install -m 0755 ka9q-web /usr/local/sbin/ka9q-web
-sudo install -m 0644 html/* -t /usr/local/share/ka9q-web/html/
-```
-
-Open a fresh receiver session and try **14074.000 kHz** with FT8. **Receiving USB audio** confirms that samples reached the recorder. A decoded message confirms that the decoder is working. On the Linux host, `sudo journalctl -f -u 'ka9q-web@*.service'` shows errors from the decoder and recorder.
 
 ### RF-locked notches
 

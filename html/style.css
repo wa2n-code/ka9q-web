@@ -302,10 +302,7 @@ input[type="checkbox"] { margin: 0; }
 .cw-decode-heading, .cw-decode-options, .cw-decode-status-row { justify-content: space-between; }
 .cw-decode-options label { display: inline-flex; align-items: center; gap: 4px; }
 #cw-target-pitch { width: 4.1rem; min-height: 24px; padding: 1px 4px; border-radius: 7px; }
-#cw-decode-status, #hfdl-decode-status, #ftx-decode-status { color: var(--muted-text); }
-#ftx-decode-panel, #ftx-decode-title { font-size: .75rem; }
-#ftx-decode-mode { min-height: 24px; font-size: .8125rem; }
-#ftx-transcript { font-size: .6875rem; }
+#cw-decode-status, #hfdl-decode-status { color: var(--muted-text); }
 .cw-tuning {
   display: grid;
   grid-template-columns: 3.25em minmax(0, 1fr) 3.25em;
@@ -355,7 +352,16 @@ input[type="checkbox"] { margin: 0; }
   background-color: var(--control-active);
 }
 .utility-panel .decoder-button:disabled { color: var(--disabled-text); }
-#ftx-decoder-button { padding-inline: 1px; white-space: nowrap; }
+#external-decoder-message {
+  padding: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  color: var(--text-color);
+  background: var(--panel-background);
+  text-align: center;
+}
+#external-decoder-message p { margin: 0 0 8px; }
+#external-decoder-message button { width: 100%; }
 .memory-fields { display: grid; gap: 4px; }
 .memory-buttons {
   display: grid;

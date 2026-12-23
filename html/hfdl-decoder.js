@@ -75,10 +75,7 @@
   }
 
   toggle.addEventListener('click', () => {
-    if (panel.hidden) {
-      window.ka9qCwDecoder?.show(false, false);
-      window.ka9qFtx?.show(false, false);
-    }
+    if (panel.hidden) window.ka9qCwDecoder?.show(false, false);
     show(panel.hidden);
   });
   close.addEventListener('click', () => show(false));
