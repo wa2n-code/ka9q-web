@@ -28,8 +28,6 @@
   --audio-violet: darkviolet;
   --record-red: #b71d25;
   --alt-color: #a2282d;
-  --decoder-border: #ce6500;
-  --decoder-border-hover: #a94d00;
   --gap: clamp(6px, .65vw, 12px);
 }
 
@@ -61,8 +59,6 @@
   --audio-violet: #dfaaff;
   --record-red: #ff9299;
   --alt-color: #ff9299;
-  --decoder-border: #e58a2e;
-  --decoder-border-hover: #f5a64c;
 }
 
 .dark-mode :is(.console-frame, .scrolling-dialog) a { color: var(--blue); }
@@ -397,20 +393,6 @@ input[type="checkbox"] { margin: 0; }
 }
 .cw-decode-actions button { flex: 1 0 auto; }
 .decoder-panel button { min-height: 26px; padding-inline: 5px; }
-.utility-panel .decoder-button {
-  color: var(--text-color);
-  background-color: var(--control-background);
-  border-color: var(--decoder-border);
-}
-.utility-panel .decoder-button:hover:not(:disabled) {
-  background-color: var(--control-hover);
-  border-color: var(--decoder-border-hover);
-}
-.utility-panel .decoder-button[aria-expanded="true"] {
-  border-width: 2px;
-  background-color: var(--control-active);
-}
-.utility-panel .decoder-button:disabled { color: var(--disabled-text); }
 #external-decoder-audio {
   width: min(27rem, calc(100vw - 24px));
   max-height: calc(100dvh - 24px);
@@ -542,7 +524,27 @@ input[type="checkbox"] { margin: 0; }
 .utility-stack { grid-template-rows: repeat(2, 1fr); container-type: inline-size; }
 .panel-stack > .utility-panel { justify-content: space-between; padding-inline: clamp(2px, 5cqi, 7px); }
 .utility-panel .panel-title { font-size: clamp(.625rem, 16cqi, .875rem); }
-.utility-panel button { min-height: 30px; padding: 1px 2px; font-size: clamp(.625rem, 18cqi, .75rem); line-height: 1.1; }
+.utility-panel button {
+  --utility-button-fill: var(--control-background);
+  --utility-outline-darkness: 42%;
+  min-height: 30px;
+  padding: 1px 2px;
+  font-size: clamp(.625rem, 18cqi, .75rem);
+  line-height: 1.1;
+  color: var(--text-color);
+}
+.utility-panel button,
+.utility-panel button:hover:not(:disabled) {
+  background-color: var(--utility-button-fill);
+  border-color: color-mix(in srgb, var(--utility-button-fill), black var(--utility-outline-darkness));
+}
+.utility-panel button:where(:hover:not(:disabled)) { --utility-button-fill: var(--control-hover); }
+.utility-panel button[aria-expanded="true"] { --utility-outline-darkness: 52%; }
+.utility-panel .decoder-button[aria-expanded="true"] {
+  --utility-button-fill: var(--control-active);
+  border-width: 2px;
+}
+.utility-panel button:disabled { color: var(--disabled-text); }
 .zoom-audio-stack { display: flex; flex-direction: column; }
 /* Share extra height in proportion to the gaps between rows. */
 .zoom-audio-stack > .zoom-panel { flex: 3 0 auto; }
@@ -589,12 +591,9 @@ input[type="checkbox"] { margin: 0; }
 .audio-actions > .audio-button { color: var(--audio-violet); }
 .audio-actions > .record-button { color: var(--record-red); }
 .pcm-control { display: flex; align-items: center; justify-content: center; gap: 4px; }
-:is(#sq_button, #nb_button, #notch-settings-button) { background: var(--control-background); color: var(--text-color); }
-:is(#sq_button, #nb_button, #notch-settings-button):hover:not(.is-processing):not(.is-active) { background: var(--control-hover); }
 #notch-settings-button { border-width: 2px; }
-#notch-settings-button[aria-expanded="true"] { border-color: var(--blue); }
-#notch-settings-button.is-active { background: #ffe8a3; border-color: #9b7010; color: #302200; }
-.dark-mode #notch-settings-button.is-active { background: #4b3a12; border-color: #ffd37a; color: #ffd37a; }
+#notch-settings-button.is-active { --utility-button-fill: #ffe8a3; color: #302200; }
+.dark-mode #notch-settings-button.is-active { --utility-button-fill: #4b3a12; color: #ffd37a; }
 #rf-notch-settings {
   position: fixed;
   z-index: 35;
@@ -668,15 +667,10 @@ input[type="checkbox"] { margin: 0; }
 
 .meter-panel { justify-content: space-evenly; gap: 8px; text-align: center; }
 .meter-panel[inert] { visibility: hidden; }
-#sq_button { --processing-color: #dca043; --processing-border: #885c20; }
-#sq_button.is-unmuted { --processing-color: #6caf77; --processing-border: #3e7548; }
-#nb_button { --processing-color: #a987d4; --processing-border: #755297; }
-:is(#sq_button, #nb_button)[aria-expanded="true"] { border-color: var(--blue); }
-:is(#sq_button, #nb_button).is-processing {
-  background: var(--processing-color);
-  border-color: var(--processing-border);
-  color: #21182b;
-}
+#sq_button.is-processing { --utility-button-fill: #dca043; }
+#sq_button.is-unmuted { --utility-button-fill: #6caf77; }
+#nb_button.is-processing { --utility-button-fill: #a987d4; }
+:is(#sq_button, #nb_button).is-processing { color: #21182b; }
 .squelch-popover {
   position: fixed;
   z-index: 36;
