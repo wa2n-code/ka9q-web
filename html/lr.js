@@ -2,8 +2,7 @@
 (()=>{
 if(window.ssbLR)return;
 const preferenceKey='ka9q-web.audioProcessing';
-const voiceModes=['HYBRID','VOICE','SNR'];
-const defaults={mode:'OFF',voiceMode:'HYBRID',threshold:58,hang:1200,depth:80,delay:150,tone:true,qrn:true,
+const defaults={mode:'OFF',threshold:58,hang:1200,depth:80,delay:150,tone:true,qrn:true,
  nbEnabled:false,nbSensitivity:50,fmEnabled:false,fmThreshold:8,pauseRecordWhenSquelched:false};
 const rangeLimits={threshold:[0,100,1],hang:[0,3000,50],depth:[0,80,1],delay:[0,250,10],
  nbSensitivity:[1,100,1],fmThreshold:[0,30,1]};
@@ -16,8 +15,7 @@ function loadPreferences() {
   for (const [key, fallback] of Object.entries(defaults)) {
    const value=saved?.[key];
    if (typeof value!==typeof fallback) continue;
-   if (key==='mode'&&value!=='OFF'&&!voiceModes.includes(value)) continue;
-   if (key==='voiceMode'&&!voiceModes.includes(value)) continue;
+   if (key==='mode'&&!['OFF','HYBRID','VOICE','SNR'].includes(value)) continue;
    if (rangeLimits[key]) {
     const [min,max,step]=rangeLimits[key];
     if (!(value>=min&&value<=max&&(value-min)%step===0)) continue;
@@ -36,7 +34,6 @@ function savePreferences() {
 }
 
 loadPreferences();
-if (cfg.mode!=='OFF') cfg.voiceMode=cfg.mode;
 
 let info='Waiting for Web Audio';
 let repairedImpulses=0;
@@ -378,38 +375,24 @@ function mount() {
  if (!sqButton || !nbButton || !sqPanel || !nbPanel || !meter) return;
 
  const audioButton = document.getElementById('audio_button');
- const sqPower = document.getElementById('sq-power');
- const sqEnabled = document.getElementById('sq-enabled');
- const sqOff = sqPower.querySelector('[value="off"]');
- const sqButtonState = document.getElementById('sq-button-state');
- const sqModeWarning = document.getElementById('sq-mode-warning');
  const settings = sqPanel.querySelector('.squelch-settings');
  const modeSelect = document.getElementById('squelch-mode');
  const status = document.getElementById('squelch-status');
  const voiceSection = document.getElementById('voice-squelch-section');
  const fmSection = document.getElementById('fm-squelch-section');
+ const fmEnabled = document.getElementById('fm-squelch-enabled');
  const fmMonitor = document.getElementById('fm-squelch-monitor');
  const fmThreshold = document.getElementById('fm-squelch-threshold');
  const fmThresholdValue = document.getElementById('fm-squelch-value');
  const fmStatus = document.getElementById('fm-squelch-status');
- const nbPower = document.getElementById('nb-power');
  const nbEnabled = document.getElementById('nb-enabled');
- const nbOff = nbPower.querySelector('[value="off"]');
- const nbButtonState = document.getElementById('nb-button-state');
  const nbSensitivity = document.getElementById('nb-sensitivity');
  const nbValue = document.getElementById('nb-sensitivity-value');
  const nbStatus = document.getElementById('nb-status');
 
  mountAudioPanels(meter, [
-  { panel: sqPanel, button: sqButton, focus: () => {
-   updateSqControls();
-   const target = sqEnabled.disabled ? document.getElementById('squelch-close') : sqPower.querySelector(':checked');
-   target.focus({ preventScroll: true });
-  } },
-  { panel: nbPanel, button: nbButton, focus: () => {
-   const target = nbEnabled.disabled ? document.getElementById('nb-close') : nbPower.querySelector(':checked');
-   target.focus({ preventScroll: true });
-  } }
+  { panel: sqPanel, button: sqButton, focus: () => (updateSqControls() ? fmEnabled : modeSelect).focus({ preventScroll: true }) },
+  { panel: nbPanel, button: nbButton, focus: () => nbEnabled.focus({ preventScroll: true }) }
  ]);
 
  function saveOnChange(control, event, update) {
@@ -419,97 +402,71 @@ function mount() {
   });
  }
 
- modeSelect.value = cfg.voiceMode;
+ modeSelect.value = cfg.mode;
  saveOnChange(modeSelect, 'change', () => {
-  cfg.voiceMode = modeSelect.value;
-  if (cfg.mode !== 'OFF') cfg.mode = cfg.voiceMode;
-  updateSqControls();
- });
-
- saveOnChange(sqPower, 'change', () => {
-  const mode = receiverMode();
-  if (mode === 'fm') {
-   cfg.fmEnabled = sqEnabled.checked;
-   if (!cfg.fmEnabled) cfg.fmMonitor = fmMonitor.checked = false;
-  } else if (supportsVoiceProcessing(mode)) {
-   cfg.mode = sqEnabled.checked ? cfg.voiceMode : 'OFF';
-  }
+  cfg.mode = modeSelect.value;
   updateSqControls();
  });
 
  function updateSqControls() {
   const mode = receiverMode();
   const fm = mode === 'fm';
-  const voice = supportsVoiceProcessing(mode);
   const now = performance.now();
   const fmState = fm ? fmSquelchState(now) : null;
-  const enabled = fm ? cfg.fmEnabled : voice && cfg.mode !== 'OFF';
-  const squelchEnabled = enabled && !(fm && cfg.fmMonitor);
+  const squelchEnabled = fm ? cfg.fmEnabled && !cfg.fmMonitor : supportsVoiceProcessing(mode) && cfg.mode !== 'OFF';
   const gateOpen = fm ? fmState === 'Open' : voiceGateOpen;
   const playing = audioButton?.value === 'STOP' && playbackPlayer?.audioCtx?.state === 'running';
-  const unmuted = squelchEnabled && gateOpen && playing;
   sqButton.classList.toggle('is-processing', squelchEnabled);
-  sqButton.classList.toggle('is-unmuted', unmuted);
-  let buttonState = enabled ? 'On' : 'Off';
-  if (fmState === 'Monitor') buttonState = 'Monitor';
-  else if (unmuted) buttonState = 'Open';
-  else if (squelchEnabled && playing && (!fm || fmState === 'Muted')) buttonState = 'Muted';
-  if (sqButtonState.textContent !== buttonState) sqButtonState.textContent = buttonState;
-  const description = `Squelch ${buttonState.toLowerCase()}`;
-  if (sqButton.getAttribute('aria-description') !== description) sqButton.setAttribute('aria-description', description);
-  sqEnabled.disabled = sqOff.disabled = !(fm || voice);
-  if (enabled) sqEnabled.checked = true;
-  else sqOff.checked = true;
-  sqModeWarning.hidden = fm || voice;
+  sqButton.classList.toggle('is-unmuted', squelchEnabled && gateOpen && playing);
   fmSection.hidden = !fm;
-  voiceSection.hidden = !voice;
-  fmThreshold.disabled = fmMonitor.disabled = !cfg.fmEnabled;
+  voiceSection.hidden = fm;
   if (!fm) {
    cfg.fmMonitor = fmMonitor.checked = false;
-   return;
+   return false;
   }
   const snr = fmSignal.snr === -Infinity ? '≤ 0 dB' : `${fmSignal.snr.toFixed(1)} dB`;
   const summary = fmSignalIsFresh(now) ? `${fmState} · SNR ${snr}` : fmState;
   if (fmStatus.textContent !== summary) fmStatus.textContent = summary;
+  return true;
  }
 
  function setFmControls() {
-  cfg.fmMonitor = cfg.fmEnabled && fmMonitor.checked;
+  cfg.fmEnabled = fmEnabled.checked;
+  if (!cfg.fmEnabled) fmMonitor.checked = false;
+  cfg.fmMonitor = fmMonitor.checked;
   cfg.fmThreshold = fmThreshold.valueAsNumber;
+  fmThreshold.disabled = fmMonitor.disabled = !cfg.fmEnabled;
   fmThresholdValue.value = `${cfg.fmThreshold} dB`;
   updateSqControls();
  }
 
+ fmEnabled.checked = cfg.fmEnabled;
  fmMonitor.checked = cfg.fmMonitor;
  fmThreshold.value = cfg.fmThreshold;
+ saveOnChange(fmEnabled, 'change', setFmControls);
  fmMonitor.addEventListener('change', setFmControls);
  saveOnChange(fmThreshold, 'input', setFmControls);
  setFmControls();
 
  function updateNbStatus() {
   const supported = supportsVoiceProcessing(receiverMode());
-  const active = cfg.nbEnabled && supported;
-  nbButton.classList.toggle('is-processing', active);
-  const buttonState = active ? 'On' : cfg.nbEnabled ? 'Standby' : 'Off';
-  if (nbButtonState.textContent !== buttonState) nbButtonState.textContent = buttonState;
-  nbEnabled.disabled = nbOff.disabled = !supported;
-  nbSensitivity.disabled = !active;
-  const description = active ? 'Noise blanker active' : cfg.nbEnabled ? 'Unavailable in this mode' : 'Noise blanker off';
-  if (nbButton.getAttribute('aria-description') !== description) nbButton.setAttribute('aria-description', description);
-  const message = !supported ? 'Available in AM, SAM, USB and LSB' : !active ? 'Off' : `${repairedImpulses} repaired`;
+  nbButton.classList.toggle('is-processing', cfg.nbEnabled && supported);
+  const message = !cfg.nbEnabled ? 'Off' : !supported ? 'Available in AM, SAM, USB and LSB' :
+   `${repairedImpulses} repaired`;
   if (nbStatus.textContent !== message) nbStatus.textContent = message;
  }
 
  function updateNbControls() {
   cfg.nbEnabled = nbEnabled.checked;
   cfg.nbSensitivity = nbSensitivity.valueAsNumber;
+  nbSensitivity.disabled = !cfg.nbEnabled;
   nbValue.value = nbSensitivity.value;
   updateNbStatus();
  }
 
  nbEnabled.checked = cfg.nbEnabled;
  nbSensitivity.value = cfg.nbSensitivity;
- saveOnChange(nbPower, 'change', updateNbControls);
+ saveOnChange(nbEnabled, 'change', updateNbControls);
  saveOnChange(nbSensitivity, 'input', updateNbControls);
  updateNbControls();
 

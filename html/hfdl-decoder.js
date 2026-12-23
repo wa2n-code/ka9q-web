@@ -14,7 +14,6 @@
   const transcriptLimit = 120000;
   let selectedHz = 0;
   let responseTimeout = 0;
-  let retuneTimer = 0;
 
   function setStatus(text) {
     clearTimeout(responseTimeout);
@@ -22,7 +21,6 @@
   }
 
   function start() {
-    clearTimeout(retuneTimer);
     if (panel.hidden) return;
     setStatus('Starting HFDL…');
     if (sendHfdlCommand(`START:${selectedHz}`)) {
@@ -30,22 +28,6 @@
     } else {
       setStatus('Waiting for the receiver connection.');
     }
-  }
-
-  function setFrequency(hz) {
-    selectedHz = Math.round(hz);
-    frequency.textContent = `${(selectedHz / 1000).toFixed(3)} kHz`;
-  }
-
-  function updateFrequency(hz) {
-    if (panel.hidden || Math.round(hz) === selectedHz) return;
-    setFrequency(hz);
-    setStatus('Retuning…');
-    clearTimeout(retuneTimer);
-    retuneTimer = setTimeout(() => {
-      sendHfdlCommand('STOP');
-      start();
-    }, 180);
   }
 
   function show(open, restoreFocus = true) {
@@ -56,11 +38,11 @@
     panel.parentElement.classList.toggle('is-decoding', open);
 
     if (open) {
-      setFrequency(frequencyHz);
+      selectedHz = Math.round(frequencyHz);
+      frequency.textContent = `${(selectedHz / 1000).toFixed(3)} kHz`;
       start();
       close.focus({preventScroll: true});
     } else {
-      clearTimeout(retuneTimer);
       sendHfdlCommand('STOP');
       setStatus('');
       if (restoreFocus) toggle.focus({preventScroll: true});
@@ -75,10 +57,7 @@
   }
 
   toggle.addEventListener('click', () => {
-    if (panel.hidden) {
-      window.ka9qCwDecoder?.show(false, false);
-      window.ka9qFtx?.show(false, false);
-    }
+    if (panel.hidden) window.ka9qCwDecoder?.show(false, false);
     show(panel.hidden);
   });
   close.addEventListener('click', () => show(false));
@@ -103,9 +82,8 @@
   });
 
   window.ka9qHfdl = {
-    start, show, updateFrequency,
+    start, show,
     disconnected() {
-      clearTimeout(retuneTimer);
       if (!panel.hidden) setStatus('Receiver disconnected.');
     },
     receive(message) {

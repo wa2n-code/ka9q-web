@@ -283,7 +283,7 @@
   const memories = byId('memories_box');
   const close = byId('cw-decode-close');
   const mode = byId('mode');
-  const frequency = byId('cw-decode-frequency');
+  const frequency = byId('freq');
   const audio = byId('audio_button');
   const autoPitch = byId('cw-auto-pitch');
   const pitchInput = byId('cw-target-pitch');
@@ -312,7 +312,7 @@
   let nextSequence = null;
   let quietTimer = 0;
   let prevMode = mode.value;
-  let tunedHz = null;
+  let prevFrequency = frequency.value;
   let newLine = false;
   let selectedPitch = null;
   try {
@@ -370,13 +370,6 @@
     renderStatus();
   }
 
-  function updateFrequency(hz) {
-    if (panel.hidden || hz === tunedHz) return;
-    tunedHz = hz;
-    frequency.textContent = `${(hz / 1000).toFixed(3)} kHz`;
-    resetStream();
-  }
-
   function setSelectedPitch(pitch) {
     if (selectedPitch === pitch) return;
     selectedPitch = pitch;
@@ -429,14 +422,9 @@
     toggle.setAttribute('aria-expanded', String(open));
     memories.inert = open;
     panel.parentElement.classList.toggle('is-decoding', open);
-    if (open) {
-      updateFrequency(frequencyHz);
-      close.focus({preventScroll: true});
-    } else {
-      tunedHz = null;
-      resetStream();
-      if (restoreFocus) (toggle.disabled ? mode : toggle).focus({preventScroll: true});
-    }
+    resetStream();
+    if (open) close.focus({preventScroll: true});
+    else if (restoreFocus) (toggle.disabled ? mode : toggle).focus({preventScroll: true});
   }
 
   function syncMode() {
@@ -449,10 +437,7 @@
   }
 
   toggle.addEventListener('click', () => {
-    if (panel.hidden) {
-      window.ka9qHfdl?.show(false, false);
-      window.ka9qFtx?.show(false, false);
-    }
+    if (panel.hidden) window.ka9qHfdl?.show(false, false);
     show(panel.hidden);
   });
   close.addEventListener('click', () => show(false));
@@ -485,6 +470,11 @@
     pitchInput.value = selectedPitch ?? '';
   });
   mode.addEventListener('change', syncMode);
+  frequency.addEventListener('frequencyreadoutchange', () => {
+    if (prevFrequency === frequency.value) return;
+    prevFrequency = frequency.value;
+    resetStream();
+  });
   clear.addEventListener('click', () => {
     output.value = '';
     resetStream();
@@ -513,7 +503,7 @@
   });
 
   window.ka9qCwDecoder = {
-    receiving, listen, syncMode, resetStream, show, updateFrequency,
+    receiving, listen, syncMode, resetStream, show,
     syncAudio() {
       syncMode();
       if (!receiving() && decoder) resetStream();

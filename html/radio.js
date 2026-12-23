@@ -824,12 +824,6 @@ function sendFilter2(idx) {
         return true;
       }
 
-      function sendFtxCommand(command) {
-        if (!ws || ws.readyState !== WebSocket.OPEN) return false;
-        ws.send(`J:${command}`);
-        return true;
-      }
-
       function on_ws_open(firstConnection) {
         // get the SSRC
         _lastWsMsgTs = Date.now();
@@ -838,7 +832,6 @@ function sendFilter2(idx) {
         backendShiftSeen = false;
         window.ka9qNotches?.resetReceiver();
         window.ka9qHfdl?.start();
-        window.ka9qFtx?.start();
         try { if (typeof resetControlState === 'function') resetControlState(); } catch (e) {}
         if (ws && ws.readyState === WebSocket.OPEN) {
           /* Always force a known spectrum state on connect.
@@ -1339,7 +1332,6 @@ function sendFilter2(idx) {
         ws_deflate_negotiated = null;
         window.ka9qNotches?.resetReceiver();
         window.ka9qHfdl?.disconnected();
-        window.ka9qFtx?.disconnected();
       }
 
       async function on_ws_message(evt) {
@@ -1350,10 +1342,6 @@ function sendFilter2(idx) {
           let temp=evt.data.toString();
           if (temp.startsWith('H:')) {
             window.ka9qHfdl?.receive(temp);
-            return;
-          }
-          if (temp.startsWith('J:')) {
-            window.ka9qFtx?.receive(temp);
             return;
           }
           try {
@@ -2792,9 +2780,6 @@ function sendFilter2(idx) {
     // control commands back to the server. Skips overwriting #freq while the
     // user is actively typing in the box.
     function applyFrequencyFromServer(hz) {
-      window.ka9qCwDecoder?.updateFrequency?.(hz);
-      window.ka9qHfdl?.updateFrequency?.(hz);
-      window.ka9qFtx?.updateFrequency?.(hz);
       try {
         const freqEl = document.getElementById('freq');
         if (freqEl && !(document.activeElement === freqEl && userTypedFreq)) {
@@ -5089,7 +5074,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.94.13')
+    fetch('optionsDialog.html?v=2.94.12')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();
