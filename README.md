@@ -2,7 +2,7 @@
 
 A browser-based SDR front end for [`ka9q-radio`](https://github.com/ka9q/ka9q-radio), originally created by John Melton (G0ORX) and updated for single-session per-client isolation behind `nginx` and `systemd` socket activation.
 
-Version **2.94.13** adds larger reading windows for CW and HFDL and simplifies the Filters buttons to show activity by color.
+Version **2.94.14** adds audio routing for desktop decoders through **Decoders → External**. The **KA9Q Virtual Audio Cable for Windows** is marked **N/A, under development**.
 
 ## How It Works (v2.91+)
 
@@ -55,7 +55,7 @@ What `make` and `sudo make install` do:
 - `make` compiles `ka9q-web` (linking `-lbsd -lz -lm -pthread`), generates `html/version.json` with the current version and git commit count, and renders `ka9q-web@.service` and `nginx-ka9q-web.conf` from their `.in` templates.
 - `sudo make install` installs:
   - Binary: `/usr/local/sbin/ka9q-web`
-  - Static web assets: `/usr/local/share/ka9q-web/html/` (including `radio.html`, `radio.js`, `receiver-ui.js`, `cw-decoder.js`, `rf-notch.js`, `style.css`, and `version.json`)
+  - Static web assets: `/usr/local/share/ka9q-web/html/` (including `radio.html`, `radio.js`, `audio-output.js`, `receiver-ui.js`, `cw-decoder.js`, `rf-notch.js`, `style.css`, and `version.json`)
   - `systemd` units: `/etc/systemd/system/ka9q-web.socket` and `/etc/systemd/system/ka9q-web@.service`
   - `nginx` site config: `/etc/nginx/sites-available/nginx-ka9q-web.conf` and symlink `/etc/nginx/sites-enabled/nginx-ka9q-web.conf`
   - Runs `systemctl daemon-reload`, verifies `nginx -t`, and reloads `nginx.service` if it is currently running.
@@ -289,9 +289,17 @@ The current version and build index appear in Detailed Parametrics and Help / Ab
 
 ### Receiver layout
 
-The column between **Main Tuning** and the **Zoom** and **Audio** stack contains equal-sized **Filters** and **Decoders** panels. Filters holds **Squelch**, **Noise Blk.**, and **Notch Filter**. Decoders has **CW** and **HFDL** buttons. Each decoder opens over Channel Memory and leaves the filter controls available. The **External** button displays “Not yet available.”
+The column between **Main Tuning** and the **Zoom** and **Audio** stack contains equal-sized **Filters** and **Decoders** panels. Filters holds **Squelch**, **Noise Blk.**, and **Notch Filter**. The **CW** and **HFDL** decoders open over Channel Memory and leave the filter controls available.
 
 Tap or click the CW or HFDL text area to open a larger reading window. The decoded text keeps updating, and you can save it from the larger window. **Close** returns the text to the decoder panel. With keyboard focus on the text area, press **Enter** to open the larger window or **Esc** to close it.
+
+### External decoder audio
+
+Click **External** in the Decoders panel to select an existing playback device when the browser exposes one. Start receiver audio, then select the corresponding recording device in your desktop decoder. This routes the receiver’s PCM or Opus audio for the current page session and requires no microphone permission.
+
+Direct selection requires HTTPS or a trusted local address and a browser that supports Web Audio output selection. If the page uses plain HTTP across the network or the browser only lists the default device, use your system’s audio routing. On Windows, leave the web selector on **System default**, start receiver audio, then open **Settings → System → Sound → Volume mixer** and set the browser’s output. For VB-CABLE, select **CABLE Input** for browser playback and **CABLE Output** as the decoder’s recording device. The cable driver provides both devices.
+
+The planned **KA9Q Virtual Audio Cable for Windows** is listed as **N/A, under development**. The External panel can use an existing cable such as VB-CABLE.
 
 ### Live CW decoding
 
