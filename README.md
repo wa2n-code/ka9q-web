@@ -24,17 +24,17 @@ For deeper internals (synchronization model, `COMMAND_TAG` barriers, threading),
 
 ### B. Install build tools, libraries, and `nginx`
 
-Only a C compiler, `libbsd`, `git`, and `nginx` are needed.
+A C compiler, `libbsd`, `zlib`, `git`, and `nginx` are needed.
 
 - **Debian, Ubuntu, and Linux Mint:**
   ```bash
   sudo apt update
-  sudo apt install build-essential libbsd-dev git nginx
+  sudo apt install build-essential libbsd-dev zlib1g-dev git nginx
   ```
 
 - **Fedora, RHEL, CentOS, and Rocky/AlmaLinux:**
   ```bash
-  sudo dnf install gcc make libbsd-devel git nginx
+  sudo dnf install gcc make libbsd-devel zlib-devel git nginx
   ```
 
 ---
@@ -50,7 +50,7 @@ sudo make install
 ```
 
 What `make` and `sudo make install` do:
-- `make` compiles `ka9q-web` (linking only `-lbsd -lm -pthread`), generates `html/version.json` with the current version and git commit count, and renders `ka9q-web@.service` and `nginx-ka9q-web.conf` from their `.in` templates.
+- `make` compiles `ka9q-web` (linking `-lbsd -lz -lm -pthread`), generates `html/version.json` with the current version and git commit count, and renders `ka9q-web@.service` and `nginx-ka9q-web.conf` from their `.in` templates.
 - `sudo make install` installs:
   - Binary: `/usr/local/sbin/ka9q-web`
   - Static web assets: `/usr/local/share/ka9q-web/html/` (including `radio.html`, `radio.js`, `receiver-ui.js`, `cw-decoder.js`, `rf-notch.js`, `style.css`, and `version.json`)
@@ -285,9 +285,9 @@ Blocked clients receive `403 Forbidden` directly from `nginx` before any static 
 
 The current version and build index appear in Detailed Parametrics and Help / About. If upgrading from an earlier version and your browser still shows cached styles, press `Ctrl+F5` (or `Ctrl+Shift+R`) once.
 
-### Receiver layout in v2.94.11
+### Receiver layout
 
-**Channel Memory** is 30% narrower. The new column between **Main Tuning** and the **Zoom** and **Audio** stack contains two panels. **Filters** holds **Squelch**, **Noise Blk.**, and **Notch Filter**. **Decoders** has individual **CW** and **HFDL** buttons. Either decoder opens over Channel Memory and leaves the filter controls available.
+The column between **Main Tuning** and the **Zoom** and **Audio** stack contains equal-sized **Filters** and **Decoders** panels. Filters holds **Squelch**, **Noise Blk.**, and **Notch Filter**. Decoders has **CW** and **HFDL** buttons. Each decoder opens over Channel Memory and leaves the filter controls available.
 
 ### Live CW decoding
 
@@ -302,7 +302,7 @@ The decoder processes one carrier at a time from the browser's received PCM or O
 
 ### Optional HFDL decoding
 
-HFDL support was introduced in v2.94.10. Tune to an HFDL frequency, then press **HFDL** in the Decoders panel. Decoded messages appear over Channel Memory, and **Save Text** downloads the transcript. The HFDL panel uses the frequency selected when it opened. To decode at a different frequency, close the panel, retune, and press **HFDL** again.
+HFDL support was introduced in v2.94.10. Tune to an HFDL frequency, then press **HFDL** in the Decoders panel. Decoded messages appear over Channel Memory, and **Save Text** downloads the transcript. While open, the decoder follows the receiver frequency and keeps the prior messages in the transcript.
 
 The server starts one `dumphfdl` process for the browser session only while **HFDL** is selected. It feeds the decoder from a private 12 kHz I/Q channel in `radiod`, so HFDL can run with receiver audio stopped. Closing the panel, switching decoders, or disconnecting stops the process and releases the private channel. Results go back to that browser session.
 
@@ -318,11 +318,15 @@ In USB, LSB, CWU, or CWL, press **Notch Filter** in the Filters panel to show th
 
 The marker stays at that RF frequency when you retune. Each notch returns to **Active** when its frequency is in the received passband and goes to **Standby** when it is outside. In USB and LSB, use the **Passband** controls to include the other side of the tuned frequency when needed. If both sides contain signals at the same offset from the tuned frequency, they share an audio frequency and the notch attenuates both. The browser applies the notches to received PCM or Opus audio before CW decoding and playback.
 
+Use **On** and **Off** at the top of the Notch Filter panel to enable or bypass your configured notches. Closing the panel keeps that setting. The button in Filters is amber and reads **On** when a notch is working. It reads **Standby** when notches are enabled and all configured notches are outside the passband or unavailable in the current mode. Use **Clear** to remove a notch.
+
 In the Audio panel, the **PCM** checkbox sits between **Start Audio** and **Record**. The **Volume** slider shows 0–100. **Audio rate** is in **Advanced Controls → Receiver settings**.
 
 ### Experimental squelch and noise blanker
 
 In the Filters panel, **Squelch** opens Voice Squelch in AM, SAM, USB, and LSB, and FM Squelch in FM mode. **Noise Blk.** opens a separate panel for the Noise Blanker. Both features are off by default and process the left and right playback channels together, preserving the L/R pan setting. The browser remembers your settings after a reload. **FM Monitor** starts off each time.
+
+Use **On** and **Off** at the top of either settings panel. Squelch displays amber while muted and green when audio opens. **Noise Blk.** displays purple when on. The colored buttons and their status labels remain visible when the settings panels are closed.
 
 **Pause Record when Squelched** in **Advanced Controls → Receiver settings** skips muted periods in the recording and resumes in the same file when squelch opens. The browser remembers this setting, which is off by default.
 
