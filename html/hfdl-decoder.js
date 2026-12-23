@@ -68,9 +68,15 @@
   }
 
   function append(text) {
-    const scrollAtEnd = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight <= 5;
-    transcript.value = (transcript.value + text).slice(-transcriptLimit);
-    if (scrollAtEnd) transcript.scrollTop = transcript.scrollHeight;
+    const {selectionStart, selectionEnd, selectionDirection, scrollTop} = transcript;
+    const scrollAtEnd = transcript.scrollHeight - scrollTop - transcript.clientHeight <= 5;
+    const selecting = document.activeElement === transcript && selectionStart !== selectionEnd;
+    const value = transcript.value + text;
+    const discarded = Math.max(0, value.length - transcriptLimit);
+    transcript.value = value.slice(discarded);
+    if (selecting) transcript.setSelectionRange(Math.max(0, selectionStart - discarded),
+      Math.max(0, selectionEnd - discarded), selectionDirection);
+    transcript.scrollTop = scrollAtEnd && !selecting ? transcript.scrollHeight : scrollTop;
     save.disabled = clear.disabled = !transcript.value;
   }
 

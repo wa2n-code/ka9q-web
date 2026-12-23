@@ -338,6 +338,51 @@
     });
   }
 
+  const transcriptDialog = document.getElementById('decoder-transcript-dialog');
+  const transcriptTitle = document.getElementById('decoder-transcript-title');
+  let expandedTranscript;
+  const decoderPanelObserver = new MutationObserver(() => {
+    if (expandedTranscript?.panel.hidden) transcriptDialog.close();
+  });
+
+  for (const transcript of document.querySelectorAll('.decoder-panel .decoder-transcript')) {
+    const panel = transcript.closest('.decoder-panel');
+    const actions = panel.querySelector('.cw-decode-actions');
+    const hint = transcript.title;
+    const description = transcript.getAttribute('aria-description');
+    const expand = () => {
+      if (expandedTranscript || panel.hidden) return;
+      const scrollTop = transcript.scrollTop;
+      const atEnd = transcript.scrollHeight - scrollTop <= transcript.clientHeight + 8;
+      expandedTranscript = {panel, transcript, actions, hint, description};
+      transcriptTitle.textContent = panel.querySelector('.panel-title').textContent;
+      transcript.removeAttribute('title');
+      transcript.removeAttribute('aria-description');
+      transcriptDialog.append(transcript, actions);
+      transcriptDialog.showModal();
+      transcript.scrollTop = atEnd ? transcript.scrollHeight : scrollTop;
+      decoderPanelObserver.observe(panel, {attributes: true, attributeFilter: ['hidden']});
+    };
+    transcript.addEventListener('click', expand);
+    transcript.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || expandedTranscript) return;
+      event.preventDefault();
+      event.stopPropagation();
+      expand();
+    });
+  }
+  transcriptDialog.addEventListener('keydown', event => event.stopPropagation());
+  transcriptDialog.addEventListener('close', () => {
+    const {panel, transcript, actions, hint, description} = expandedTranscript;
+    decoderPanelObserver.disconnect();
+    expandedTranscript = null;
+    transcript.title = hint;
+    transcript.setAttribute('aria-description', description);
+    panel.append(transcript, actions);
+    transcript.scrollTop = transcript.scrollHeight;
+    if (!panel.hidden) transcript.focus({preventScroll: true});
+  });
+
   canvas.addEventListener('keydown', (event) => spectrum?.onKeypress(event));
   new ResizeObserver(() => {
     if (!spectrum || !canvas.clientWidth || !canvas.clientHeight) return;

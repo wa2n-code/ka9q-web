@@ -33,7 +33,7 @@
   --gap: clamp(6px, .65vw, 12px);
 }
 
-.dark-mode :is(.console-frame, .scrolling-dialog),
+.dark-mode :is(.console-frame, .scrolling-dialog, .transcript-dialog),
 .dark-mode #receiver[data-fullscreen-view="panels"] {
   color-scheme: dark;
   color: var(--text-color);
@@ -336,6 +336,22 @@ input[type="checkbox"] { margin: 0; }
   resize: none;
   font-family: ui-monospace, monospace;
 }
+.decoder-panel .decoder-transcript { cursor: zoom-in; touch-action: manipulation; }
+.transcript-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(64rem, calc(100% - 24px));
+  height: min(40rem, calc(100dvh - 24px));
+  margin: auto;
+  padding: clamp(10px, 2vmin, 16px);
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  color: var(--text-color);
+  background: var(--panel-background);
+}
+.transcript-dialog[open] { display: flex; flex-direction: column; gap: 8px; }
+.transcript-dialog::backdrop { background: rgb(0 0 0 / .35); }
+.transcript-dialog .decoder-transcript { min-height: 0; font-size: clamp(1rem, 2vw, 1.125rem); line-height: 1.4; }
 .cw-decode-actions button { flex: 1 0 auto; }
 .decoder-panel button { min-height: 26px; padding-inline: 5px; }
 .utility-panel .decoder-button {
@@ -520,6 +536,7 @@ input[type="checkbox"] { margin: 0; }
 .audio-actions > .audio-button { color: var(--audio-violet); }
 .audio-actions > .record-button { color: var(--record-red); }
 .pcm-control { display: flex; align-items: center; justify-content: center; gap: 4px; }
+:is(#sq_button, #nb_button, #notch-settings-button) { background: #fff; color: #151515; }
 #notch-settings-button { border-width: 2px; }
 #notch-settings-button[aria-expanded="true"] { border-color: var(--blue); }
 #notch-settings-button.is-active { background: #ffe8a3; border-color: #9b7010; color: #302200; }
@@ -591,12 +608,6 @@ input[type="checkbox"] { margin: 0; }
 
 .meter-panel { justify-content: space-evenly; gap: 8px; text-align: center; }
 .meter-panel[inert] { visibility: hidden; }
-:is(#sq_button, #nb_button, #notch-settings-button) { position: relative; }
-.filter-button-state {
-  display: block;
-  font-size: .625rem;
-  line-height: 1.1;
-}
 #sq_button { --processing-color: #dca043; --processing-border: #885c20; }
 #sq_button.is-unmuted { --processing-color: #6caf77; --processing-border: #3e7548; }
 #nb_button { --processing-color: #a987d4; --processing-border: #755297; }
@@ -605,16 +616,6 @@ input[type="checkbox"] { margin: 0; }
   background: var(--processing-color);
   border-color: var(--processing-border);
   color: #21182b;
-}
-:is(#sq_button.is-processing, #nb_button.is-processing, #notch-settings-button.is-active)::after {
-  content: "";
-  position: absolute;
-  inset-block-start: 3px;
-  inset-inline-end: 3px;
-  inline-size: 4px;
-  block-size: 4px;
-  border-radius: 50%;
-  background: currentColor;
 }
 .squelch-popover {
   position: fixed;
