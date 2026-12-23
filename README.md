@@ -2,6 +2,8 @@
 
 A browser-based SDR front end for [`ka9q-radio`](https://github.com/ka9q/ka9q-radio), originally created by John Melton (G0ORX) and updated for single-session per-client isolation behind `nginx` and `systemd` socket activation.
 
+Version **2.94.13** adds larger reading windows for CW and HFDL and simplifies the Filters buttons to show activity by color.
+
 ## How It Works (v2.91+)
 
 - **`nginx`** serves the static web application (`radio.html`, `radio.js`, CSS, `version.json`), handles optional IP blacklisting, and reverse-proxies WebSocket connections (`/ws`) to `127.0.0.1:8082`.
@@ -287,7 +289,9 @@ The current version and build index appear in Detailed Parametrics and Help / Ab
 
 ### Receiver layout
 
-The column between **Main Tuning** and the **Zoom** and **Audio** stack contains equal-sized **Filters** and **Decoders** panels. Filters holds **Squelch**, **Noise Blk.**, and **Notch Filter**. Decoders has **CW** and **HFDL** buttons. Each decoder opens over Channel Memory and leaves the filter controls available.
+The column between **Main Tuning** and the **Zoom** and **Audio** stack contains equal-sized **Filters** and **Decoders** panels. Filters holds **Squelch**, **Noise Blk.**, and **Notch Filter**. Decoders has **CW** and **HFDL** buttons. Each decoder opens over Channel Memory and leaves the filter controls available. The **External** button displays “Not yet available.”
+
+Tap or click the CW or HFDL text area to open a larger reading window. The decoded text keeps updating, and you can save it from the larger window. **Close** returns the text to the decoder panel. With keyboard focus on the text area, press **Enter** to open the larger window or **Esc** to close it.
 
 ### Live CW decoding
 
@@ -318,7 +322,7 @@ In USB, LSB, CWU, or CWL, press **Notch Filter** in the Filters panel to show th
 
 The marker stays at that RF frequency when you retune. Each notch returns to **Active** when its frequency is in the received passband and goes to **Standby** when it is outside. In USB and LSB, use the **Passband** controls to include the other side of the tuned frequency when needed. If both sides contain signals at the same offset from the tuned frequency, they share an audio frequency and the notch attenuates both. The browser applies the notches to received PCM or Opus audio before CW decoding and playback.
 
-Use **On** and **Off** at the top of the Notch Filter panel to enable or bypass your configured notches. Closing the panel keeps that setting. The button in Filters is amber and reads **On** when a notch is working. It reads **Standby** when notches are enabled and all configured notches are outside the passband or unavailable in the current mode. Use **Clear** to remove a notch.
+Use **On** and **Off** at the top of the Notch Filter panel to enable or bypass your configured notches. Closing the panel keeps that setting. The button in Filters is amber when a notch is working and white when inactive. Use **Clear** to remove a notch.
 
 In the Audio panel, the **PCM** checkbox sits between **Start Audio** and **Record**. The **Volume** slider shows 0–100. **Audio rate** is in **Advanced Controls → Receiver settings**.
 
@@ -326,7 +330,7 @@ In the Audio panel, the **PCM** checkbox sits between **Start Audio** and **Reco
 
 In the Filters panel, **Squelch** opens Voice Squelch in AM, SAM, USB, and LSB, and FM Squelch in FM mode. **Noise Blk.** opens a separate panel for the Noise Blanker. Both features are off by default and process the left and right playback channels together, preserving the L/R pan setting. The browser remembers your settings after a reload. **FM Monitor** starts off each time.
 
-Use **On** and **Off** at the top of either settings panel. Squelch displays amber while muted and green when audio opens. **Noise Blk.** displays purple when on. The colored buttons and their status labels remain visible when the settings panels are closed.
+Use **On** and **Off** at the top of either settings panel. The Squelch button is amber while muted and green when audio opens. The **Noise Blk.** button is purple when active. The buttons are white when inactive, and their colors remain visible when the settings panels are closed.
 
 **Pause Record when Squelched** in **Advanced Controls → Receiver settings** skips muted periods in the recording and resumes in the same file when squelch opens. The browser remembers this setting, which is off by default.
 
