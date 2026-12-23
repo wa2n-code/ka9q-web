@@ -28,6 +28,8 @@
   --audio-violet: darkviolet;
   --record-red: #b71d25;
   --alt-color: #a2282d;
+  --decoder-border: #ce6500;
+  --decoder-border-hover: #a94d00;
   --gap: clamp(6px, .65vw, 12px);
 }
 
@@ -59,6 +61,8 @@
   --audio-violet: #dfaaff;
   --record-red: #ff9299;
   --alt-color: #ff9299;
+  --decoder-border: #e58a2e;
+  --decoder-border-hover: #f5a64c;
 }
 
 .dark-mode :is(.console-frame, .scrolling-dialog) a { color: var(--blue); }
@@ -335,14 +339,19 @@ input[type="checkbox"] { margin: 0; }
 .cw-decode-actions button { flex: 1 0 auto; }
 .decoder-panel button { min-height: 26px; padding-inline: 5px; }
 .utility-panel .decoder-button {
-  color-scheme: light;
-  color: #151515;
-  background-color: #fff;
-  border-color: #ce6500;
+  color: var(--text-color);
+  background-color: var(--control-background);
+  border-color: var(--decoder-border);
 }
-.utility-panel .decoder-button:hover:not(:disabled) { border-color: #a94d00; }
-.utility-panel .decoder-button[aria-expanded="true"] { border-width: 2px; }
-.utility-panel .decoder-button:disabled { color: #656565; }
+.utility-panel .decoder-button:hover:not(:disabled) {
+  background-color: var(--control-hover);
+  border-color: var(--decoder-border-hover);
+}
+.utility-panel .decoder-button[aria-expanded="true"] {
+  border-width: 2px;
+  background-color: var(--control-active);
+}
+.utility-panel .decoder-button:disabled { color: var(--disabled-text); }
 .memory-fields { display: grid; gap: 4px; }
 .memory-buttons {
   display: grid;

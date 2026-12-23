@@ -306,7 +306,7 @@ HFDL support was introduced in v2.94.10. Tune to an HFDL frequency, then press *
 
 The server starts one `dumphfdl` process for the browser session only while **HFDL** is selected. It feeds the decoder from a private 12 kHz I/Q channel in `radiod`, so HFDL can run with receiver audio stopped. Closing the panel, switching decoders, or disconnecting stops the process and releases the private channel. Results go back to that browser session.
 
-HFDL is disabled by default. To enable it, install a working `dumphfdl` binary on the Linux KA9Q-Web host. Existing desktop and phone browser clients receive the decoded text over their WebSocket. Set the absolute path in the worker's environment by adding the following to `/etc/radio/ka9q-web-status.conf`. It applies to new sessions. [dumphfdl installation](https://github.com/szpajder/dumphfdl#installation)
+HFDL is disabled by default. To enable it, install a working `dumphfdl` binary on the Linux KA9Q-Web host. Existing desktop and phone browser clients receive the decoded text over their WebSocket. Set the absolute path in the worker's environment by adding the following to `/etc/radio/ka9q-web-status.conf`. It applies to new sessions. See [HFDL.md](HFDL.md) for step-by-step build and configuration instructions, or the upstream [dumphfdl repository](https://github.com/szpajder/dumphfdl) for additional decoder details.
 
 ```ini
 KA9Q_HFDL_DECODER=/usr/local/bin/dumphfdl
