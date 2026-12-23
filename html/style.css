@@ -546,7 +546,8 @@ input[type="checkbox"] { margin: 0; }
 .audio-actions > .audio-button { color: var(--audio-violet); }
 .audio-actions > .record-button { color: var(--record-red); }
 .pcm-control { display: flex; align-items: center; justify-content: center; gap: 4px; }
-:is(#sq_button, #nb_button, #notch-settings-button) { background: #fff; color: #151515; }
+:is(#sq_button, #nb_button, #notch-settings-button) { background: var(--control-background); color: var(--text-color); }
+:is(#sq_button, #nb_button, #notch-settings-button):hover:not(.is-processing):not(.is-active) { background: var(--control-hover); }
 #notch-settings-button { border-width: 2px; }
 #notch-settings-button[aria-expanded="true"] { border-color: var(--blue); }
 #notch-settings-button.is-active { background: #ffe8a3; border-color: #9b7010; color: #302200; }
