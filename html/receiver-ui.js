@@ -450,6 +450,148 @@
     window.addEventListener('resize', clampTranscriptRect);
   }
 
+  let topFloatingZ = 40;
+  const bringToFront = el => {
+    if (!el) return;
+    topFloatingZ += 1;
+    el.style.zIndex = String(topFloatingZ);
+  };
+  if (transcriptDialog) {
+    transcriptDialog.addEventListener('pointerdown', () => bringToFront(transcriptDialog));
+  }
+
+  // Modeless, movable fixed-size floating panels (HFDL, RF Notch, Squelch, Noise Blanker).
+  function makeMovableFixedPanel(panel, handleSelector, anchorSelector, storageKey, isPopover) {
+    if (!panel) return;
+    const handle = panel.querySelector(handleSelector);
+    if (!handle) return;
+    const isVisible = () => isPopover
+      ? (typeof panel.showPopover === 'function' ? panel.matches(':popover-open') : !panel.hidden)
+      : !panel.hidden;
+
+    const getAnchorRect = () => {
+      const anchor = document.querySelector(anchorSelector);
+      const r = anchor ? anchor.getBoundingClientRect() : null;
+      return (r && r.width > 0 && r.height > 0) ? r : null;
+    };
+
+    const clampPos = (left, top, width) => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const minLeft = Math.min(8, -(width - 100));
+      const maxLeft = Math.max(8, vw - 100);
+      return {
+        left: Math.round(Math.min(Math.max(minLeft, left), maxLeft)),
+        top: Math.round(Math.min(Math.max(8, top), Math.max(8, vh - 48)))
+      };
+    };
+
+    const placePanel = () => {
+      const vw = document.documentElement.clientWidth || window.innerWidth;
+      const vh = window.innerHeight;
+      const anchorRect = getAnchorRect();
+      const width = anchorRect ? Math.min(Math.max(anchorRect.width, 190), vw - 16) : Math.min(280, vw - 16);
+      const height = anchorRect ? Math.min(Math.max(anchorRect.height, 180), vh - 16) : Math.min(320, vh - 16);
+      if (!isPopover) {
+        panel.style.width = `${Math.round(width)}px`;
+        panel.style.height = `${Math.round(height)}px`;
+      }
+      let saved = null;
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (raw) saved = JSON.parse(raw);
+      } catch {}
+      let pos;
+      if (saved && Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
+        pos = clampPos(saved.left, saved.top, width);
+        panel.dataset.moved = '1';
+      } else if (anchorRect) {
+        pos = clampPos(anchorRect.left, anchorRect.top, width);
+      } else {
+        pos = clampPos((vw - width) / 2, (vh - height) / 2, width);
+      }
+      panel.style.left = `${pos.left}px`;
+      panel.style.top = `${pos.top}px`;
+    };
+
+    let drag = null;
+    panel.addEventListener('pointerdown', () => bringToFront(panel));
+    handle.addEventListener('pointerdown', event => {
+      if (event.button !== 0 && event.pointerType === 'mouse') return;
+      if (event.target.closest('button, a, input, select, textarea')) return;
+      const rect = panel.getBoundingClientRect();
+      drag = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        origLeft: rect.left,
+        origTop: rect.top,
+        width: rect.width
+      };
+      bringToFront(panel);
+      try { handle.setPointerCapture(event.pointerId); } catch {}
+      event.preventDefault();
+    });
+    handle.addEventListener('pointermove', event => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      const pos = clampPos(
+        drag.origLeft + (event.clientX - drag.startX),
+        drag.origTop + (event.clientY - drag.startY),
+        drag.width
+      );
+      panel.style.left = `${pos.left}px`;
+      panel.style.top = `${pos.top}px`;
+      panel.dataset.moved = '1';
+    });
+    const endDrag = event => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      try { handle.releasePointerCapture(event.pointerId); } catch {}
+      const rect = panel.getBoundingClientRect();
+      drag = null;
+      try {
+        localStorage.setItem(storageKey, JSON.stringify({
+          left: Math.round(rect.left),
+          top: Math.round(rect.top)
+        }));
+      } catch {}
+    };
+    handle.addEventListener('pointerup', endDrag);
+    handle.addEventListener('pointercancel', endDrag);
+
+    if (isPopover && typeof panel.showPopover === 'function') {
+      panel.addEventListener('toggle', event => {
+        if (event.newState === 'open') {
+          placePanel();
+          bringToFront(panel);
+        }
+      });
+    } else {
+      new MutationObserver(() => {
+        if (!panel.hidden) {
+          placePanel();
+          bringToFront(panel);
+        }
+      }).observe(panel, {attributes: true, attributeFilter: ['hidden']});
+    }
+
+    window.addEventListener('resize', () => {
+      if (!isVisible()) return;
+      if (panel.dataset.moved === '1') {
+        const rect = panel.getBoundingClientRect();
+        const pos = clampPos(rect.left, rect.top, rect.width);
+        panel.style.left = `${pos.left}px`;
+        panel.style.top = `${pos.top}px`;
+      } else {
+        placePanel();
+      }
+    });
+  }
+
+  makeMovableFixedPanel(document.getElementById('hfdl-decode-panel'), '.cw-decode-heading', '.memory-panel-slot', 'hfdlPanelPos', false);
+  makeMovableFixedPanel(document.getElementById('rf-notch-settings'), '.rf-notch-heading', '.meter-panel-slot', 'notchPanelPos', false);
+  makeMovableFixedPanel(document.getElementById('sq_controls'), '.squelch-heading', '.meter-panel', 'sqPanelPos', true);
+  makeMovableFixedPanel(document.getElementById('nb_controls'), '.squelch-heading', '.meter-panel', 'nbPanelPos', true);
+
   for (const transcript of document.querySelectorAll('.decoder-panel .decoder-transcript')) {
     const panel = transcript.closest('.decoder-panel');
     const actions = panel.querySelector('.cw-decode-actions');

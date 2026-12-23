@@ -195,7 +195,6 @@
   function showSettings(show) {
     const changed = settings.hidden === show;
     settings.hidden = !show;
-    meterPanel.inert = show;
     settingsButton.setAttribute('aria-expanded', String(show));
     if (!show) arm(null);
     if (changed) refreshSpectrum();

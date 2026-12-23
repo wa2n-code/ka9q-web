@@ -306,17 +306,34 @@ function mountAudioPanels(meter, panels) {
   const viewportWidth = document.documentElement.clientWidth;
   const width = Math.min(Math.max(rect.width, 190), viewportWidth);
   const height = Math.min(rect.height, window.innerHeight);
+  let left = Math.max(0, Math.min(rect.right - width, viewportWidth - width));
+  let top = Math.max(0, Math.min(rect.top, window.innerHeight - height));
+  if (panel.dataset.moved === '1') {
+   const curLeft = parseFloat(panel.style.left);
+   const curTop = parseFloat(panel.style.top);
+   if (Number.isFinite(curLeft) && Number.isFinite(curTop)) {
+    left = Math.min(Math.max(8 - width + 100, curLeft), Math.max(8, viewportWidth - 100));
+    top = Math.min(Math.max(8, curTop), Math.max(8, window.innerHeight - 48));
+   }
+  }
   Object.assign(panel.style, {
-   left: Math.max(0, Math.min(rect.right - width, viewportWidth - width)) + 'px',
-   top: Math.max(0, Math.min(rect.top, window.innerHeight - height)) + 'px',
-   width: width + 'px',
-   height: height + 'px'
+   left: Math.round(left) + 'px',
+   top: Math.round(top) + 'px',
+   width: Math.round(width) + 'px',
+   height: Math.round(height) + 'px'
   });
   return true;
  }
 
  for (const popup of panels) {
   const { panel, button, focus } = popup;
+  panel.addEventListener('keydown', event => {
+   if (event.key !== 'Escape') return;
+   event.preventDefault();
+   event.stopPropagation();
+   close(popup);
+   button.focus({ preventScroll: true });
+  });
   if (nativePopover) {
    panel.addEventListener('beforetoggle', event => {
     if (event.newState === 'open' && !place(panel)) event.preventDefault();
@@ -331,9 +348,11 @@ function mountAudioPanels(meter, panels) {
 
   close(popup);
   button.addEventListener('click', () => {
-   const active = panels.find(isOpen);
-   if (active) close(active);
-   if (active === popup || !place(panel)) return;
+   if (isOpen(popup)) {
+    close(popup);
+    return;
+   }
+   if (!place(panel)) return;
    panel.hidden = false;
    button.setAttribute('aria-expanded', 'true');
    focus();
@@ -341,19 +360,6 @@ function mountAudioPanels(meter, panels) {
   panel.querySelector('button[popovertargetaction="hide"]').addEventListener('click', () => {
    close(popup);
    button.focus({ preventScroll: true });
-  });
- }
- if (!nativePopover) {
-  document.addEventListener('keydown', event => {
-   if (event.key !== 'Escape') return;
-   const active = panels.find(isOpen);
-   if (!active) return;
-   close(active);
-   active.button.focus({ preventScroll: true });
-  });
-  document.addEventListener('click', event => {
-   const active = panels.find(isOpen);
-   if (active && !active.panel.contains(event.target) && !active.button.contains(event.target)) close(active);
   });
  }
 

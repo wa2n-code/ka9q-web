@@ -52,8 +52,6 @@
     if (panel.hidden === !open) return;
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
-    memories.inert = open;
-    panel.parentElement.classList.toggle('is-decoding', open);
 
     if (open) {
       setFrequency(frequencyHz);
