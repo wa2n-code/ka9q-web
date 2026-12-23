@@ -331,27 +331,57 @@ input[type="checkbox"] { margin: 0; }
 .decoder-transcript {
   flex: 1 1 0;
   width: 100%;
+  min-width: 0;
   min-height: 3em;
   padding: 4px 6px;
   resize: none;
   font-family: ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .decoder-panel .decoder-transcript { cursor: zoom-in; touch-action: manipulation; }
 .transcript-dialog {
   position: fixed;
-  inset: 0;
-  width: min(64rem, calc(100% - 24px));
-  height: min(40rem, calc(100dvh - 24px));
-  margin: auto;
-  padding: clamp(10px, 2vmin, 16px);
+  z-index: 40;
+  top: 48px;
+  left: 48px;
+  right: auto;
+  bottom: auto;
+  width: min(52rem, calc(100vw - 24px));
+  height: min(30rem, calc(100dvh - 24px));
+  min-width: 15rem;
+  min-height: 10rem;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  margin: 0;
+  padding: clamp(10px, 1.5vmin, 14px);
   border: 1px solid var(--edge);
-  border-radius: 16px;
+  border-radius: 14px;
   color: var(--text-color);
   background: var(--panel-background);
+  box-shadow: 0 10px 30px rgb(0 0 0 / .45);
+  resize: both;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 .transcript-dialog[open] { display: flex; flex-direction: column; gap: 8px; }
-.transcript-dialog::backdrop { background: rgb(0 0 0 / .35); }
-.transcript-dialog .decoder-transcript { min-height: 0; font-size: clamp(1rem, 2vw, 1.125rem); line-height: 1.4; }
+.transcript-dialog .cw-decode-heading {
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--control-border);
+}
+.transcript-dialog .cw-decode-heading button { cursor: pointer; }
+.transcript-dialog .decoder-transcript {
+  min-width: 0;
+  min-height: 0;
+  font-size: clamp(.875rem, 1.5vw, 1.05rem);
+  line-height: 1.4;
+}
 .cw-decode-actions button { flex: 1 0 auto; }
 .decoder-panel button { min-height: 26px; padding-inline: 5px; }
 .utility-panel .decoder-button {

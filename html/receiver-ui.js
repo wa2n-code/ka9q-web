@@ -340,10 +340,115 @@
 
   const transcriptDialog = document.getElementById('decoder-transcript-dialog');
   const transcriptTitle = document.getElementById('decoder-transcript-title');
+  const transcriptHeader = transcriptDialog?.querySelector('.cw-decode-heading');
+  const TRANSCRIPT_RECT_KEY = 'decoderTranscriptRect';
   let expandedTranscript;
+  let transcriptDrag = null;
   const decoderPanelObserver = new MutationObserver(() => {
     if (expandedTranscript?.panel.hidden) transcriptDialog.close();
   });
+
+  const clampTranscriptRect = () => {
+    if (!transcriptDialog || !transcriptDialog.open) return;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const maxW = Math.max(240, vw - 16);
+    const maxH = Math.max(160, vh - 16);
+    const rect = transcriptDialog.getBoundingClientRect();
+    const w = Math.min(Math.max(240, rect.width), maxW);
+    const h = Math.min(Math.max(160, rect.height), maxH);
+    const left = Math.min(Math.max(8, rect.left), Math.max(8, vw - Math.min(w, 120) - 8));
+    const top = Math.min(Math.max(8, rect.top), Math.max(8, vh - 48));
+    transcriptDialog.style.width = `${Math.round(w)}px`;
+    transcriptDialog.style.height = `${Math.round(h)}px`;
+    transcriptDialog.style.left = `${Math.round(left)}px`;
+    transcriptDialog.style.top = `${Math.round(top)}px`;
+  };
+
+  const saveTranscriptRect = () => {
+    if (!transcriptDialog || !transcriptDialog.open) return;
+    const rect = transcriptDialog.getBoundingClientRect();
+    if (rect.width < 100 || rect.height < 100) return;
+    try {
+      localStorage.setItem(TRANSCRIPT_RECT_KEY, JSON.stringify({
+        left: Math.round(rect.left),
+        top: Math.round(rect.top),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height)
+      }));
+    } catch {}
+  };
+
+  const restoreOrCenterTranscriptRect = () => {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let saved = null;
+    try {
+      const raw = localStorage.getItem(TRANSCRIPT_RECT_KEY);
+      if (raw) saved = JSON.parse(raw);
+    } catch {}
+    if (saved && Number.isFinite(saved.width) && Number.isFinite(saved.height) &&
+        Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
+      transcriptDialog.style.width = `${Math.round(saved.width)}px`;
+      transcriptDialog.style.height = `${Math.round(saved.height)}px`;
+      transcriptDialog.style.left = `${Math.round(saved.left)}px`;
+      transcriptDialog.style.top = `${Math.round(saved.top)}px`;
+      clampTranscriptRect();
+      return;
+    }
+    const defW = Math.min(832, Math.max(260, vw - 32));
+    const defH = Math.min(480, Math.max(200, vh - 48));
+    transcriptDialog.style.width = `${Math.round(defW)}px`;
+    transcriptDialog.style.height = `${Math.round(defH)}px`;
+    transcriptDialog.style.left = `${Math.round((vw - defW) / 2)}px`;
+    transcriptDialog.style.top = `${Math.round(Math.max(16, (vh - defH) / 2))}px`;
+  };
+
+  if (transcriptHeader) {
+    transcriptHeader.addEventListener('pointerdown', event => {
+      if (event.button !== 0 && event.pointerType === 'mouse') return;
+      if (event.target.closest('button, a, input, select, textarea')) return;
+      const rect = transcriptDialog.getBoundingClientRect();
+      transcriptDrag = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        origLeft: rect.left,
+        origTop: rect.top,
+        width: rect.width
+      };
+      try { transcriptHeader.setPointerCapture(event.pointerId); } catch {}
+      event.preventDefault();
+    });
+    transcriptHeader.addEventListener('pointermove', event => {
+      if (!transcriptDrag || event.pointerId !== transcriptDrag.pointerId) return;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const dx = event.clientX - transcriptDrag.startX;
+      const dy = event.clientY - transcriptDrag.startY;
+      const minLeft = Math.min(8, -(transcriptDrag.width - 100));
+      const maxLeft = Math.max(8, vw - 100);
+      const nextLeft = Math.min(Math.max(minLeft, transcriptDrag.origLeft + dx), maxLeft);
+      const nextTop = Math.min(Math.max(8, transcriptDrag.origTop + dy), Math.max(8, vh - 48));
+      transcriptDialog.style.left = `${Math.round(nextLeft)}px`;
+      transcriptDialog.style.top = `${Math.round(nextTop)}px`;
+    });
+    const endDrag = event => {
+      if (!transcriptDrag || event.pointerId !== transcriptDrag.pointerId) return;
+      try { transcriptHeader.releasePointerCapture(event.pointerId); } catch {}
+      transcriptDrag = null;
+      saveTranscriptRect();
+    };
+    transcriptHeader.addEventListener('pointerup', endDrag);
+    transcriptHeader.addEventListener('pointercancel', endDrag);
+  }
+
+  if (transcriptDialog) {
+    new ResizeObserver(() => {
+      if (transcriptDialog.open && !transcriptDrag) saveTranscriptRect();
+    }).observe(transcriptDialog);
+    window.addEventListener('resize', clampTranscriptRect);
+  }
 
   for (const transcript of document.querySelectorAll('.decoder-panel .decoder-transcript')) {
     const panel = transcript.closest('.decoder-panel');
@@ -359,7 +464,8 @@
       transcript.removeAttribute('title');
       transcript.removeAttribute('aria-description');
       transcriptDialog.append(transcript, actions);
-      transcriptDialog.showModal();
+      transcriptDialog.show();
+      restoreOrCenterTranscriptRect();
       transcript.scrollTop = atEnd ? transcript.scrollHeight : scrollTop;
       decoderPanelObserver.observe(panel, {attributes: true, attributeFilter: ['hidden']});
     };
@@ -371,8 +477,16 @@
       expand();
     });
   }
-  transcriptDialog.addEventListener('keydown', event => event.stopPropagation());
+  transcriptDialog.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      transcriptDialog.close();
+    }
+    event.stopPropagation();
+  });
   transcriptDialog.addEventListener('close', () => {
+    if (!expandedTranscript) return;
+    saveTranscriptRect();
     const {panel, transcript, actions, hint, description} = expandedTranscript;
     decoderPanelObserver.disconnect();
     expandedTranscript = null;
