@@ -2,7 +2,7 @@
 
 A browser-based SDR front end for [`ka9q-radio`](https://github.com/ka9q/ka9q-radio), originally created by John Melton (G0ORX) and updated for single-session per-client isolation behind `nginx` and `systemd` socket activation.
 
-Version **2.94.14** adds audio routing for desktop decoders through **Decoders → External**. The **KA9Q Virtual Audio Cable for Windows** is marked **N/A, under development**.
+Version **2.94.17** makes the **HFDL**, **RF Notch**, **Squelch**, and **Noise Blanker** panels draggable. You can keep them open while using the receiver controls, and the browser remembers where you put each panel.
 
 ## How It Works (v2.91+)
 
@@ -289,9 +289,13 @@ The current version and build index appear in Detailed Parametrics and Help / Ab
 
 ### Receiver layout
 
-The column between **Main Tuning** and the **Zoom** and **Audio** stack contains equal-sized **Filters** and **Decoders** panels. Filters holds **Squelch**, **Noise Blk.**, and **Notch Filter**. The **CW** and **HFDL** decoders open over Channel Memory and leave the filter controls available.
+The column between **Main Tuning** and the **Zoom** and **Audio** stack contains equal-sized **Filters** and **Decoders** panels. Filters holds **Squelch**, **Noise Blk.**, and **Notch Filter**. Decoders holds **CW**, **HFDL**, and **External**.
 
-Tap or click the CW or HFDL text area to open a larger reading window. The decoded text keeps updating, and you can save it from the larger window. **Close** returns the text to the decoder panel. With keyboard focus on the text area, press **Enter** to open the larger window or **Esc** to close it.
+### Floating panels and transcripts
+
+Drag the title bar of the **HFDL**, **RF Notch**, **Squelch**, or **Noise Blanker** panel to move it. HFDL initially opens over Channel Memory. The three filter panels initially open near the signal meter. Move a panel aside to use the controls underneath while it stays open. The browser saves each position for the next time you open the panel.
+
+Tap or click the CW or HFDL text area to open the expanded transcript. Drag its title bar to move it and use the resize handle to change its size. Text wraps to fit the window. The browser remembers the window's size and position, and the transcript keeps updating while you use the receiver controls. Use **Save Text** to download it. Click **Close**, or press **Esc** while the window has focus, to return the text to the decoder panel. With keyboard focus on the text area, you can also press **Enter** to expand it.
 
 ### External decoder audio
 
@@ -314,7 +318,7 @@ The decoder processes one carrier at a time from the browser's received PCM or O
 
 ### Optional HFDL decoding
 
-HFDL support was introduced in v2.94.10. Tune to an HFDL frequency, then press **HFDL** in the Decoders panel. Decoded messages appear over Channel Memory, and **Save Text** downloads the transcript. While open, the decoder follows the receiver frequency and keeps the prior messages in the transcript.
+HFDL support was introduced in v2.94.10. Tune to an HFDL frequency, then press **HFDL** in the Decoders panel. Decoded messages appear in the floating HFDL panel, and **Save Text** downloads the transcript. While open, the decoder follows the receiver frequency and keeps the prior messages in the transcript.
 
 The server starts one `dumphfdl` process for the browser session only while **HFDL** is selected. It feeds the decoder from a private 12 kHz I/Q channel in `radiod`, so HFDL can run with receiver audio stopped. Closing the panel, switching decoders, or disconnecting stops the process and releases the private channel. Results go back to that browser session.
 
@@ -326,7 +330,7 @@ KA9Q_HFDL_DECODER=/usr/local/bin/dumphfdl
 
 ### RF-locked notches
 
-In USB, LSB, CWU, or CWL, press **Notch Filter** in the Filters panel to show the RF Notch controls over the signal meter. Click **Set Notch 1**, **Set Notch 2**, or **Set Notch 3**, then click or tap the interfering signal on the spectrum. You can also enter the frequency directly to the nearest Hz. Zoom in for finer placement. The Notch panel stays open while you place notches, adjust widths (5 to 500 Hz, default 30 Hz), clear a notch, or retune, until you press **Close**. In other modes, **Notch Filter** displays a warning.
+In USB, LSB, CWU, or CWL, press **Notch Filter** in the Filters panel to open the floating RF Notch controls. Click **Set Notch 1**, **Set Notch 2**, or **Set Notch 3**, then click or tap the interfering signal on the spectrum. You can also enter the frequency directly to the nearest Hz. Zoom in for finer placement. The Notch panel stays open while you place notches, adjust widths (5 to 500 Hz, default 30 Hz), clear a notch, or retune, until you press **Close**. In other modes, **Notch Filter** displays a warning.
 
 The marker stays at that RF frequency when you retune. Each notch returns to **Active** when its frequency is in the received passband and goes to **Standby** when it is outside. In USB and LSB, use the **Passband** controls to include the other side of the tuned frequency when needed. If both sides contain signals at the same offset from the tuned frequency, they share an audio frequency and the notch attenuates both. The browser applies the notches to received PCM or Opus audio before CW decoding and playback.
 
