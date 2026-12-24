@@ -1,7 +1,7 @@
 Source: ka9q-web
 Section: hamradio
 Priority: optional
-Maintainer: Wayne Roth <>
+Maintainer: Wayne Roth <wa2n@arrl.net>
 Rules-Requires-Root: no
 Build-Depends: git, make, gcc, debhelper-compat (= 13),
  libonion-dev, libbsd-dev, libiniparser-dev, libopus-dev,
