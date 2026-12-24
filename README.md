@@ -39,6 +39,8 @@ A C compiler, `libbsd`, `zlib`, `git`, and `nginx` are needed.
   sudo dnf install gcc make libbsd-devel zlib-devel git nginx
   ```
 
+> **Upgrading from before v2.94.1?** `ka9q-web` now uses `zlib` for WebSocket `permessage-deflate` compression. If `make` reports `zlib.h: No such file or directory`, install `zlib1g-dev` (Debian/Ubuntu/Mint) or `zlib-devel` (Fedora/RHEL) on the build machine.
+
 ---
 
 ## 2. Build and Install `ka9q-web`
@@ -334,7 +336,7 @@ In USB, LSB, CWU, or CWL, press **Notch Filter** in the Filters panel to open th
 
 The marker stays at that RF frequency when you retune. Each notch returns to **Active** when its frequency is in the received passband and goes to **Standby** when it is outside. In USB and LSB, use the **Passband** controls to include the other side of the tuned frequency when needed. If both sides contain signals at the same offset from the tuned frequency, they share an audio frequency and the notch attenuates both. The browser applies the notches to received PCM or Opus audio before CW decoding and playback.
 
-Use **On** and **Off** at the top of the Notch Filter panel to enable or bypass your configured notches. Closing the panel keeps that setting. The button in Filters is amber when a notch is working and white when inactive. Use **Clear** to remove a notch.
+Use **On** and **Off** at the top of the Notch Filter panel to enable or bypass your configured notches. Closing the panel keeps that setting. The button in Filters is blue when a notch is active and returns to its normal color when inactive. Use **Clear** to remove a notch.
 
 In the Audio panel, the **PCM** checkbox sits between **Start Audio** and **Record**. The **Volume** slider shows 0–100. **Audio rate** is in **Advanced Controls → Receiver settings**.
 
@@ -347,6 +349,10 @@ Use **On** and **Off** at the top of either settings panel. The Squelch button i
 **Pause Record when Squelched** in **Advanced Controls → Receiver settings** skips muted periods in the recording and resumes in the same file when squelch opens. The browser remembers this setting, which is off by default.
 
 Each listener controls these features in their own browser, so one listener's settings do not affect other `radiod` connections. See [SQ and NB operation](SQ_NB.md) for the controls, signal flow, and the trade-offs of browser-side processing.
+
+### Network bandwidth controls
+
+Open **Advanced Controls → Network Bandwidth (Live)** to adjust WebSocket deflate compression, spectrum bin count, poll interval, and Opus framing/bitrate on the fly, or pick one of the preset buttons (**Original**, **Optimized**, **Low BW (~50k)**, **Ultra-Low (~30k)**). See [BANDWIDTH.md](BANDWIDTH.md) for details on each control, preset, `RX rate` readout, and `zlib` build requirement.
 
 ### View live worker logs, client IPs, and active sessions
 
@@ -460,6 +466,7 @@ Notes:
 - [ka9q-radio by Phil Karn, KA9Q](https://github.com/ka9q/ka9q-radio)
 - [Original ka9q-web by John Melton, G0ORX](https://github.com/g0orx/ka9q-radio)
 - [ARCHITECTURE.md](ARCHITECTURE.md)
+- [BANDWIDTH.md](BANDWIDTH.md)
 
 ## Copyright
 

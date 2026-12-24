@@ -1,6 +1,20 @@
 # ka9q-web Network Bandwidth Analysis & Live Controls
 
-This document summarizes the low-bandwidth proposal from Rob Robinett (AI6VN, WSPRdaemon), the engineering analysis against `ka9q-web` (v2.91+) and `ka9q-radio` (`radiod`), the implemented changes (`v2.94.1`–`v2.94.6`), and how to use the **Network Bandwidth (Live)** controls in **Advanced Controls** to compare the original behavior against each optimization in real time.
+This document summarizes the low-bandwidth proposal from Rob Robinett (AI6VN, WSPRdaemon), the engineering analysis against `ka9q-web` (v2.91+) and `ka9q-radio` (`radiod`), the implemented changes (`v2.94.1`–`v2.94.6`), and how to use the **Network Bandwidth (Live)** controls and preset buttons in **Advanced Controls** to adjust bandwidth in real time.
+
+## Build Prerequisite (`zlib`)
+
+Starting with `v2.94.1`, `ka9q-web` requires the `zlib` development library to compile WebSocket `permessage-deflate` (**WS Deflate**). If `make` fails on a new or upgraded host with `zlib.h: No such file or directory`, install the package on the build machine:
+
+- **Debian, Ubuntu, or Linux Mint:**
+  ```bash
+  sudo apt update
+  sudo apt install zlib1g-dev
+  ```
+- **Fedora, RHEL, CentOS, or Rocky/AlmaLinux:**
+  ```bash
+  sudo dnf install zlib-devel
+  ```
 
 ---
 
@@ -107,7 +121,7 @@ Open **Advanced Controls** from the bottom footer and scroll to the framed **`Ne
 
 ### Bottom One-Click Preset Buttons
 
-The four preset buttons along the bottom row of the box set all five parameters together in one click:
+The four preset buttons along the bottom row of the **Network Bandwidth (Live)** box apply all five parameters together in one click — useful both for quick switching on slow links and for A/B comparisons:
 
 | Button | WS Deflate | Bins | Poll | Opus Frame | Opus Bitrate | Typical WS `RX rate` | Est. Total IPv4 Wire* | Purpose |
 |---|---:|---:|---:|---:|---:|---:|---:|---|

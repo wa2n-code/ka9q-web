@@ -60,6 +60,18 @@
         return new DataView(buf).getFloat64(0, false);
       }
 
+      // Decode a ka9q-radio status.c big-endian leading-zero-suppressed IEEE-754 float TLV.
+      function decodeTlvFloat(view, offset, len) {
+        if (len === 0) return 0.0;
+        const buf = new ArrayBuffer(4);
+        const u8 = new Uint8Array(buf);
+        const pad = Math.max(0, 4 - len);
+        for (let k = 0; k < len && (pad + k) < 4; k++) {
+          u8[pad + k] = view.getUint8(offset + k);
+        }
+        return new DataView(buf).getFloat32(0, false);
+      }
+
       function createCWDebugOverlay() {
         try {
           if (!CW_DEBUG_OVERLAY) return; // suppressed by in-file flag
@@ -1608,52 +1620,18 @@ function sendFilter2(idx) {
                   break;
                 case 39: // LOW_EDGE
                     statusHasFilterEdges = true;
-                    dataBuffer = evt.data.slice(i,i+l);
-                    try {
-                      // Defensive: ensure we have at least 4 bytes for a float32
-                      if (dataBuffer && dataBuffer.byteLength >= 4) {
-                        const dvLow = new DataView(dataBuffer);
-                        // Server sends float32 in network (big-endian) order — read explicitly
-                        const val = dvLow.getFloat32(0, false);
-                        if (Number.isFinite(val)) filter_low = statusLow = val;
-                        else throw new Error('Float32 result not finite');
-                      } else {
-                        throw new Error('LOW_EDGE payload too short');
-                      }
-                    } catch (e) {
-                      // fallback: try typed array or default
-                      try {
-                        const arr = new Float32Array(dataBuffer);
-                        const v = Number(arr[0]);
-                        filter_low = Number.isFinite(v) ? v : 0;
-                      } catch (e2) {
-                        filter_low = 0;
-                      }
+                    {
+                      const val = decodeTlvFloat(view, i, l);
+                      if (Number.isFinite(val)) filter_low = statusLow = val;
                     }
                     try { cwDebug.lastAck = { low: filter_low, high: filter_high, time: Date.now() }; updateCWDebugOverlay(); } catch (e) {}
                     i=i+l;
                     break;
                   case 40: // HIGH_EDGE
                     statusHasFilterEdges = true;
-                    dataBuffer = evt.data.slice(i,i+l);
-                    try {
-                      // Defensive: ensure we have at least 4 bytes for a float32
-                      if (dataBuffer && dataBuffer.byteLength >= 4) {
-                        const dvHigh = new DataView(dataBuffer);
-                        const val = dvHigh.getFloat32(0, false);
-                        if (Number.isFinite(val)) filter_high = statusHigh = val;
-                        else throw new Error('Float32 result not finite');
-                      } else {
-                        throw new Error('HIGH_EDGE payload too short');
-                      }
-                    } catch (e) {
-                      try {
-                        const arr_high = new Float32Array(dataBuffer);
-                        const v = Number(arr_high[0]);
-                        filter_high = Number.isFinite(v) ? v : 0;
-                      } catch (e2) {
-                        filter_high = 0;
-                      }
+                    {
+                      const val = decodeTlvFloat(view, i, l);
+                      if (Number.isFinite(val)) filter_high = statusHigh = val;
                     }
                     try { cwDebug.lastAck = { low: filter_low, high: filter_high, time: Date.now() }; updateCWDebugOverlay(); } catch (e) {}
                     i=i+l;
@@ -2339,8 +2317,87 @@ function sendFilter2(idx) {
       saveSettings();
     }
 
+    const STEP_BY_MODE_STORAGE_KEY = 'stepByModeGroup';
+    let stepByModeGroup = {};
+
+    function getStepModeGroup(mode) {
+      const m = (mode || '').toLowerCase();
+      if (m === 'cwu' || m === 'cwl') return 'cw';
+      if (m === 'usb' || m === 'lsb' || m === 'wusb' || m === 'wlsb') return 'ssb';
+      if (m === 'am' || m === 'isb' || m === 'sam') return 'am';
+      if (m === 'fm') return 'fm';
+      if (m === 'iq') return 'iq';
+      return m || 'am';
+    }
+
+    function getDefaultStepForModeGroup(group) {
+      switch (group) {
+        case 'cw': return 50;
+        case 'ssb': return 100;
+        case 'am': return 1000;
+        case 'fm': return 5000;
+        case 'iq': return 1000;
+        default: return 1000;
+      }
+    }
+
+    function isValidStepValue(step) {
+      const n = Number(step);
+      if (!Number.isFinite(n) || n <= 0) return false;
+      const stepEl = document.getElementById('step');
+      if (!stepEl || !stepEl.options || stepEl.options.length === 0) return true;
+      const s = String(n);
+      for (let i = 0; i < stepEl.options.length; i++) {
+        if (stepEl.options[i].value === s) return true;
+      }
+      return false;
+    }
+
+    function loadStepByModeGroup() {
+      stepByModeGroup = {};
+      try {
+        if (typeof localStorage === 'undefined') return;
+        const raw = localStorage.getItem(STEP_BY_MODE_STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+        for (const [group, val] of Object.entries(parsed)) {
+          const n = parseInt(val, 10);
+          if (isValidStepValue(n)) stepByModeGroup[group] = n;
+        }
+      } catch (e) {}
+    }
+
+    function saveStepByModeGroup() {
+      try {
+        if (typeof localStorage === 'undefined') return;
+        localStorage.setItem(STEP_BY_MODE_STORAGE_KEY, JSON.stringify(stepByModeGroup));
+      } catch (e) {}
+    }
+
+    function applyStepForMode(mode, fallbackStep) {
+      const group = getStepModeGroup(mode);
+      let nextStep = stepByModeGroup[group];
+      if (!isValidStepValue(nextStep)) {
+        nextStep = isValidStepValue(fallbackStep) ? Number(fallbackStep) : getDefaultStepForModeGroup(group);
+      }
+      if (!isValidStepValue(nextStep)) nextStep = 1000;
+      increment = nextStep;
+      try {
+        const stepEl = document.getElementById('step');
+        if (stepEl) stepEl.value = String(nextStep);
+      } catch (e) {}
+    }
+
     function step_changed(value) {
-        increment = parseInt(value);
+        const parsed = parseInt(value, 10);
+        if (isValidStepValue(parsed)) {
+          increment = parsed;
+          const modeEl = document.getElementById('mode');
+          const curMode = (modeEl && modeEl.value) ? modeEl.value : target_preset;
+          stepByModeGroup[getStepModeGroup(curMode)] = parsed;
+          saveStepByModeGroup();
+        }
         saveSettings();
     }
 
@@ -2812,6 +2869,7 @@ function sendFilter2(idx) {
         quickBWPrevEdges = null;
       }
       if (modeEl) modeEl.value = selected_mode;
+      applyStepForMode(selected_mode);
       window.ka9qCwDecoder?.syncMode();
       window.ka9qNotches?.syncMode();
       try { ensurePcmPlayer(); } catch (e) {}
@@ -3876,6 +3934,7 @@ function saveSettings() {
   localStorage.setItem("cursor_active", spectrum.cursor_active.toString());
   localStorage.setItem("preset", document.getElementById("mode").value);
   localStorage.setItem("step", document.getElementById("step").value.toString());
+  saveStepByModeGroup();
   localStorage.setItem("colorIndex", document.getElementById("colormap").value.toString());
   localStorage.setItem("cursor_freq", spectrum.cursor_freq.toString());
   localStorage.setItem("check_max", document.getElementById("check_max").checked.toString());
@@ -3986,7 +4045,8 @@ function setDefaultSettings(writeToStorage = true) {
   window.ka9qNotches?.syncMode();
   // Keep target_preset in sync with the UI default mode
   target_preset = document.getElementById("mode").value;
-  increment = 1000;
+  stepByModeGroup = {};
+  applyStepForMode(target_preset);
   document.getElementById("colormap").value = 9;
   spectrum.colorIndex = 9;
   document.getElementById("zoom_level").value =6;
@@ -4047,6 +4107,7 @@ function setDefaultSettings(writeToStorage = true) {
     try { localStorage.setItem("cursor_active", spectrum.cursor_active.toString()); } catch (e) {}
     try { localStorage.setItem("preset", document.getElementById("mode").value); } catch (e) {}
     try { localStorage.setItem("step", document.getElementById("step").value.toString()); } catch (e) {}
+    saveStepByModeGroup();
     try { localStorage.setItem("colorIndex", document.getElementById("colormap").value.toString()); } catch (e) {}
     try { localStorage.setItem("cursor_freq", spectrum.cursor_freq.toString()); } catch (e) {}
     try { localStorage.setItem("check_max", (document.getElementById("check_max") && document.getElementById("check_max").checked) ? "true" : "false"); } catch (e) {}
@@ -4132,7 +4193,14 @@ function loadSettings() {
     try { const si = document.getElementById('shiftInput'); if (si) si.value = savedCWShift.toFixed(0); } catch (e) {}
   }
 
-  increment = getLS("step", v => parseFloat(v), increment);
+  loadStepByModeGroup();
+  const legacyStep = getLS("step", v => parseInt(v, 10), null);
+  const initialMode = (preset !== null) ? preset : ((document.getElementById("mode") && document.getElementById("mode").value) || target_preset);
+  const initialGroup = getStepModeGroup(initialMode);
+  if (stepByModeGroup[initialGroup] === undefined && isValidStepValue(legacyStep)) {
+    stepByModeGroup[initialGroup] = legacyStep;
+  }
+  applyStepForMode(initialMode, legacyStep);
 
   const colorIndex = getLS("colorIndex", v => parseInt(v, 10), spectrum.colorIndex);
   try { document.getElementById("colormap").value = colorIndex; } catch (e) {}
@@ -5077,7 +5145,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.94.17')
+    fetch('optionsDialog.html?v=2.94.18')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();

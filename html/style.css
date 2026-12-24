@@ -592,8 +592,7 @@ input[type="checkbox"] { margin: 0; }
 .audio-actions > .record-button { color: var(--record-red); }
 .pcm-control { display: flex; align-items: center; justify-content: center; gap: 4px; }
 #notch-settings-button { border-width: 2px; }
-#notch-settings-button.is-active { --utility-button-fill: #ffe8a3; color: #302200; }
-.dark-mode #notch-settings-button.is-active { --utility-button-fill: #4b3a12; color: #ffd37a; }
+#notch-settings-button.is-active { --utility-button-fill: #5ea0e0; color: #21182b; }
 #rf-notch-settings {
   position: fixed;
   z-index: 35;

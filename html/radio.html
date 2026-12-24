@@ -9,19 +9,19 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.94.17">
-  <script src="colormap.js?v=2.94.17" defer></script>
-  <script src="spectrum.js?v=2.94.17" defer></script>
-  <script src="lr.js?v=2.94.17" defer></script>
-  <script src="cw-decoder.js?v=2.94.17" defer></script>
-  <script src="hfdl-decoder.js?v=2.94.17" defer></script>
-  <script src="rf-notch.js?v=2.94.17" defer></script>
-  <script src="pcm-player.js?v=2.94.17" defer></script>
-  <script src="opus-decoder.min.js?v=2.94.17" defer></script>
-  <script src="audio-output.js?v=2.94.17" defer></script>
-  <script src="radio.js?v=2.94.17" defer></script>
-  <script src="smeter.js?v=2.94.17" defer></script>
-  <script src="receiver-ui.js?v=2.94.17" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.94.18">
+  <script src="colormap.js?v=2.94.18" defer></script>
+  <script src="spectrum.js?v=2.94.18" defer></script>
+  <script src="lr.js?v=2.94.18" defer></script>
+  <script src="cw-decoder.js?v=2.94.18" defer></script>
+  <script src="hfdl-decoder.js?v=2.94.18" defer></script>
+  <script src="rf-notch.js?v=2.94.18" defer></script>
+  <script src="pcm-player.js?v=2.94.18" defer></script>
+  <script src="opus-decoder.min.js?v=2.94.18" defer></script>
+  <script src="audio-output.js?v=2.94.18" defer></script>
+  <script src="radio.js?v=2.94.18" defer></script>
+  <script src="smeter.js?v=2.94.18" defer></script>
+  <script src="receiver-ui.js?v=2.94.18" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -175,6 +175,8 @@
                 <select name="step" id="step" onchange="step_changed(this.value)" title="Frequency change step size">
                   <option value="1">1Hz</option>
                   <option value="10">10Hz</option>
+                  <option value="20">20Hz</option>
+                  <option value="50">50Hz</option>
                   <option value="100">100Hz</option>
                   <option value="250">250Hz</option>
                   <option value="500">500Hz</option>
@@ -767,6 +769,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.94.18: Added 20 Hz and 50 Hz tuning steps with per-mode-group step persistence (CW, SSB, AM/ISB/SAM, FM, IQ), changed active Notch Filter button illumination to medium blue in light and dark mode (plus 0 Hz filter-edge TLV decoding fix), and documented zlib prerequisites and Network Bandwidth controls in README.md and BANDWIDTH.md.</li>
             <li>v2.94.17: Made the HFDL, RF Notch, Squelch, and Noise Blanker panels modeless and draggable (keeping Channel Memory and S-meter interactive underneath, and remembering dragged positions).</li>
             <li>v2.94.16: Made the expanded CW and HFDL transcript window modeless, draggable by its title bar, and freely resizable (enlarge or shrink) with automatic line wrapping and remembered size/position.</li>
             <li>v2.94.15: Fixed Dark Mode styling on inactive Filters buttons (Squelch, Noise Blk., Notch Filter) to use theme colors instead of hardcoded white.</li>
