@@ -952,6 +952,41 @@ input[type="checkbox"] { margin: 0; }
   overscroll-behavior: contain;
   padding: 3px 8px 3px 3px;
 }
+.modeless-dialog {
+  z-index: 40;
+  right: auto;
+  bottom: auto;
+  min-width: 18rem;
+  min-height: 11rem;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  box-shadow: 0 10px 30px rgb(0 0 0 / .45);
+  resize: both;
+  overflow: hidden;
+}
+.modeless-dialog[open] { gap: 8px; }
+.modeless-dialog .dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: move;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--control-border);
+}
+.modeless-dialog .dialog-header .panel-title {
+  text-align: left;
+  font-size: 1rem;
+}
+.modeless-dialog .dialog-close {
+  position: static;
+  flex: none;
+}
+.modeless-dialog .dialog-close button { cursor: pointer; }
+.modeless-dialog .dialog-scroll { margin-inline-end: 0; }
 .reference-body { line-height: 1.45; }
 .receiver-credits { margin-top: 12px; }
 .version-history { margin-top: 14px; padding-top: 10px; border-top: 1px solid #c6c6c6; font-size: .875rem; }
@@ -963,7 +998,10 @@ input[type="checkbox"] { margin: 0; }
 .help-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .help-columns h3 { margin: 0; }
 .display-controls { display: grid; gap: 6px; }
-.dark-mode-control { display: flex; align-items: center; gap: 5px; justify-self: start; margin-block-start: 6px; }
+.display-toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-block-start: 6px; }
+.dark-mode-control, .screensaver-control { display: inline-flex; align-items: center; gap: 5px; }
+.screensaver-status { font-size: .75rem; color: var(--muted-text); }
+.screensaver-status:empty { display: none; }
 .nudge-row { display: grid; grid-template-columns: 1fr 36px 36px 5.75rem; align-items: center; gap: 6px; }
 .nudge-row input[type="number"] { padding-inline: 6px 4px; font-variant-numeric: tabular-nums; }
 .display-controls .slider-row { grid-template-columns: 4.5rem minmax(0, 1fr) 3.75rem; }

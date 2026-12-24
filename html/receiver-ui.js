@@ -15,12 +15,177 @@
   const portraitPhone = matchMedia('(max-width: 600px) and (orientation: portrait)');
   const phoneLandscape = matchMedia('(orientation: landscape) and (max-height: 540px) and (max-width: 1100px)');
   const darkMode = document.getElementById('dark-mode');
+  const disableScreensaver = document.getElementById('disable-screensaver');
+  const screensaverStatus = document.getElementById('screensaver-status');
 
   darkMode.checked = document.documentElement.classList.contains('dark-mode');
   darkMode.addEventListener('change', () => {
     document.documentElement.classList.toggle('dark-mode', darkMode.checked);
     try { localStorage.setItem('darkMode', String(darkMode.checked)); } catch {}
   });
+
+  if (disableScreensaver) {
+    const SCREENSAVER_KEY = 'disableScreensaver';
+    // Minimal 16x16 Constrained Baseline H.264 2-second silent MP4 for browsers/HTTP without Screen Wake Lock API.
+    const WAKE_VIDEO_SRC =
+      'data:video/mp4;base64,' +
+      'AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAAabWRhdAAAAAVliISTgAAAAAVliISTgAAAAnJtb292AAAAcm12aGQAAAAAAAA' +
+      'AAAAAAAAAAAPoAAAH0AABAAAAAAEAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAA' +
+      'AAAAAAAAAAAAAAAAAAAAAAAAACAAAB+HRyYWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAEAAAAAAAAH0AAAAAAAAAAAAAAAAAAAAAAAAQAAA' +
+      'AAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAEAAAABAAAAAAAZRtZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAAAPoAAAH0FXEAAAA' +
+      'AAAtaGRscgAAAAAAAAAAdmlkZQAAAAAAAAAAAAAAAFZpZGVvSGFuZGxlcgAAAAE/bWluZgAAABR2bWhkAAAAAQAAAAAAAAAAAAAAJGRpbmY' +
+      'AAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAAA/3N0YmwAAACDc3RzZAAAAAAAAAABAAAAc2F2YzEAAAAAAAAAAQAAAAAAAAAAAAAAAA' +
+      'AAAAAAEAAQAEgAAABIAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY//8AAAAdYXZjQwFCwAr/4QAGZ0LACt3EA' +
+      'QAEaM44gAAAABhzdHRzAAAAAAAAAAEAAAACAAAD6AAAABhzdHNzAAAAAAAAAAIAAAABAAAAAgAAABxzdHNjAAAAAAAAAAEAAAABAAAAAgAAA' +
+      'AEAAAAUc3RzegAAAAAAAAAJAAAAAgAAABRzdGNvAAAAAAAAAAEAAAAo';
+
+    let wakeLockSentinel = null;
+    let wakeVideo = null;
+    let wakeLockGen = 0;
+    let gestureRetryAttached = false;
+
+    const setScreensaverStatus = text => {
+      if (screensaverStatus) screensaverStatus.textContent = text;
+    };
+
+    const detachGestureRetry = () => {
+      if (!gestureRetryAttached) return;
+      gestureRetryAttached = false;
+      document.removeEventListener('pointerdown', onUserGestureRetry, true);
+      document.removeEventListener('keydown', onUserGestureRetry, true);
+    };
+
+    const attachGestureRetry = () => {
+      if (gestureRetryAttached) return;
+      gestureRetryAttached = true;
+      document.addEventListener('pointerdown', onUserGestureRetry, { capture: true, passive: true });
+      document.addEventListener('keydown', onUserGestureRetry, { capture: true, passive: true });
+    };
+
+    const stopFallbackVideo = () => {
+      if (wakeVideo && !wakeVideo.paused) {
+        try { wakeVideo.pause(); } catch {}
+      }
+    };
+
+    const ensureWakeVideo = () => {
+      if (wakeVideo) return wakeVideo;
+      const video = document.createElement('video');
+      video.muted = true;
+      video.defaultMuted = true;
+      video.loop = true;
+      video.playsInline = true;
+      video.setAttribute('playsinline', '');
+      video.setAttribute('muted', '');
+      video.setAttribute('aria-hidden', 'true');
+      video.tabIndex = -1;
+      if ('disableRemotePlayback' in video) video.disableRemotePlayback = true;
+      video.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0.001;pointer-events:none;z-index:-1;';
+      video.src = WAKE_VIDEO_SRC;
+      document.body.appendChild(video);
+      wakeVideo = video;
+      return video;
+    };
+
+    const releaseWakeLock = async () => {
+      wakeLockGen += 1;
+      detachGestureRetry();
+      stopFallbackVideo();
+      const sentinel = wakeLockSentinel;
+      wakeLockSentinel = null;
+      if (sentinel) {
+        try { await sentinel.release(); } catch {}
+      }
+      setScreensaverStatus('');
+    };
+
+    const acquireWakeLock = async () => {
+      const gen = ++wakeLockGen;
+      detachGestureRetry();
+      if (!disableScreensaver.checked) {
+        setScreensaverStatus('');
+        return;
+      }
+      if (document.visibilityState === 'hidden') {
+        stopFallbackVideo();
+        return;
+      }
+
+      // 1. Prefer standard Screen Wake Lock API (desktop & mobile in secure contexts).
+      if ('wakeLock' in navigator && typeof navigator.wakeLock?.request === 'function') {
+        if (wakeLockSentinel && !wakeLockSentinel.released) {
+          setScreensaverStatus('Active (Wake Lock)');
+          return;
+        }
+        try {
+          const sentinel = await navigator.wakeLock.request('screen');
+          if (gen !== wakeLockGen || !disableScreensaver.checked) {
+            try { await sentinel.release(); } catch {}
+            return;
+          }
+          stopFallbackVideo();
+          wakeLockSentinel = sentinel;
+          setScreensaverStatus('Active (Wake Lock)');
+          sentinel.addEventListener('release', () => {
+            if (wakeLockSentinel === sentinel) wakeLockSentinel = null;
+            if (!disableScreensaver.checked) {
+              setScreensaverStatus('');
+            } else if (document.visibilityState === 'hidden') {
+              setScreensaverStatus('Paused in background');
+            }
+          });
+          return;
+        } catch {
+          if (gen !== wakeLockGen || !disableScreensaver.checked) return;
+        }
+      }
+
+      // 2. Fallback to silent looping video (works over plain HTTP LAN and older browsers).
+      try {
+        const video = ensureWakeVideo();
+        if (video.paused) await video.play();
+        if (gen !== wakeLockGen || !disableScreensaver.checked) {
+          stopFallbackVideo();
+          return;
+        }
+        setScreensaverStatus('Active (media fallback)');
+      } catch {
+        if (gen !== wakeLockGen || !disableScreensaver.checked) return;
+        setScreensaverStatus('Click or tap page to activate');
+        attachGestureRetry();
+      }
+    };
+
+    function onUserGestureRetry() {
+      detachGestureRetry();
+      if (disableScreensaver.checked && document.visibilityState === 'visible') {
+        acquireWakeLock();
+      }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (!disableScreensaver.checked) return;
+      if (document.visibilityState === 'visible') {
+        acquireWakeLock();
+      } else {
+        stopFallbackVideo();
+        setScreensaverStatus('Paused in background');
+      }
+    });
+
+    disableScreensaver.addEventListener('change', () => {
+      try { localStorage.setItem(SCREENSAVER_KEY, String(disableScreensaver.checked)); } catch {}
+      if (disableScreensaver.checked) acquireWakeLock();
+      else releaseWakeLock();
+    });
+
+    try {
+      if (localStorage.getItem(SCREENSAVER_KEY) === 'true') {
+        disableScreensaver.checked = true;
+        acquireWakeLock();
+      }
+    } catch {}
+  }
 
   const touchDragButtons = document.querySelectorAll('#touch-drag-mode button');
   for (const button of touchDragButtons) {
@@ -248,7 +413,7 @@
     if (document.fullscreenElement !== receiver) setFullscreenView(null);
   });
   document.addEventListener('keydown', (event) => {
-    if (document.querySelector('dialog[open]')) return;
+    if (document.querySelector('dialog[open]:not(.modeless-dialog):not(.transcript-dialog)')) return;
     if (event.key === 'Escape' && fullscreenView && !document.fullscreenElement) {
       event.preventDefault();
       exitReceiverFullscreen();
@@ -313,8 +478,220 @@
   }
 
   function placeOpenDialogs() {
-    document.querySelectorAll('.scrolling-dialog[open]').forEach(placeDeckDialog);
+    document.querySelectorAll('.scrolling-dialog[open]:not(.modeless-dialog)').forEach(placeDeckDialog);
   }
+
+  let topFloatingZ = 40;
+  const bringToFront = el => {
+    if (!el) return;
+    topFloatingZ += 1;
+    el.style.zIndex = String(topFloatingZ);
+  };
+
+  const movableDialogs = new Map();
+
+  function makeMovableDialog(dialog, { storageKey, defaultWidth, defaultHeight }) {
+    if (!dialog) return;
+    const header = dialog.querySelector('.dialog-header');
+    let drag = null;
+    let lastApplied = { w: 0, h: 0 };
+
+    const getViewport = () => {
+      const vw = document.documentElement.clientWidth || window.innerWidth;
+      const viewport = window.visualViewport;
+      const vh = viewport?.scale === 1 ? Math.min(window.innerHeight, viewport.height) : window.innerHeight;
+      return { vw, vh };
+    };
+
+    const applyRect = (left, top, width, height) => {
+      const w = Math.round(width);
+      const h = Math.round(height);
+      dialog.style.left = `${Math.round(left)}px`;
+      dialog.style.top = `${Math.round(top)}px`;
+      dialog.style.width = `${w}px`;
+      dialog.style.height = `${h}px`;
+      lastApplied = { w, h };
+    };
+
+    const clampRect = (left, top, width, height) => {
+      const { vw, vh } = getViewport();
+      const maxW = Math.max(240, vw - 16);
+      const maxH = Math.max(176, vh - 16);
+      const minW = Math.min(288, maxW);
+      const minH = Math.min(176, maxH);
+      const w = Math.min(Math.max(minW, width), maxW);
+      const h = Math.min(Math.max(minH, height), maxH);
+      const minLeft = Math.min(8, -(w - 100));
+      const maxLeft = Math.max(8, vw - Math.min(w, 120) - 8);
+      return {
+        left: Math.min(Math.max(minLeft, left), maxLeft),
+        top: Math.min(Math.max(8, top), Math.max(8, vh - 48)),
+        width: w,
+        height: h
+      };
+    };
+
+    const saveRect = () => {
+      if (!dialog.open) return;
+      const rect = dialog.getBoundingClientRect();
+      if (rect.width < 100 || rect.height < 100) return;
+      try {
+        localStorage.setItem(storageKey, JSON.stringify({
+          left: Math.round(rect.left),
+          top: Math.round(rect.top),
+          width: Math.round(rect.width),
+          height: Math.round(rect.height)
+        }));
+      } catch {}
+    };
+
+    const placeDefault = () => {
+      const { vw, vh } = getViewport();
+      const consoleBounds = receiverConsole.getBoundingClientRect();
+      const deckTop = controlDeck.getBoundingClientRect().top;
+      const maxW = Math.max(240, vw - 16);
+      const maxH = Math.max(176, vh - 16);
+      const deckW = consoleBounds.width > 0 ? consoleBounds.width : maxW;
+      const deckH = consoleBounds.bottom - deckTop;
+      const w = Math.min(defaultWidth, deckW, maxW);
+      const h = Math.min(Math.max(defaultHeight, deckH > 176 ? deckH : 0), maxH);
+      const rawLeft = consoleBounds.width > 0
+        ? consoleBounds.left + (consoleBounds.width - w) / 2
+        : (vw - w) / 2;
+      const left = Math.min(Math.max(8, rawLeft), Math.max(8, vw - w - 8));
+      const rawTop = deckTop > 8 ? deckTop : (vh - h) / 2;
+      const top = Math.min(Math.max(8, rawTop), Math.max(8, vh - h - 8));
+      applyRect(left, top, w, h);
+    };
+
+    const clampOpen = () => {
+      if (!dialog.open) return;
+      const rect = dialog.getBoundingClientRect();
+      const next = clampRect(rect.left, rect.top, rect.width, rect.height);
+      applyRect(next.left, next.top, next.width, next.height);
+    };
+
+    const placeOnOpen = () => {
+      let saved = null;
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (raw) saved = JSON.parse(raw);
+      } catch {}
+      if (saved && Number.isFinite(saved.width) && Number.isFinite(saved.height) &&
+          Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
+        const next = clampRect(saved.left, saved.top, saved.width, saved.height);
+        dialog.dataset.userPlaced = '1';
+        applyRect(next.left, next.top, next.width, next.height);
+        return;
+      }
+      delete dialog.dataset.userPlaced;
+      placeDefault();
+    };
+
+    dialog.addEventListener('pointerdown', () => bringToFront(dialog));
+
+    if (header) {
+      header.addEventListener('pointerdown', event => {
+        if (event.button !== 0 && event.pointerType === 'mouse') return;
+        if (event.target.closest('button, a, input, select, textarea')) return;
+        const rect = dialog.getBoundingClientRect();
+        drag = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          origLeft: rect.left,
+          origTop: rect.top,
+          width: rect.width
+        };
+        bringToFront(dialog);
+        try { header.setPointerCapture(event.pointerId); } catch {}
+        event.preventDefault();
+      });
+      header.addEventListener('pointermove', event => {
+        if (!drag || event.pointerId !== drag.pointerId) return;
+        const { vw, vh } = getViewport();
+        const dx = event.clientX - drag.startX;
+        const dy = event.clientY - drag.startY;
+        const minLeft = Math.min(8, -(drag.width - 100));
+        const maxLeft = Math.max(8, vw - 100);
+        const nextLeft = Math.min(Math.max(minLeft, drag.origLeft + dx), maxLeft);
+        const nextTop = Math.min(Math.max(8, drag.origTop + dy), Math.max(8, vh - 48));
+        dialog.style.left = `${Math.round(nextLeft)}px`;
+        dialog.style.top = `${Math.round(nextTop)}px`;
+        dialog.dataset.userPlaced = '1';
+      });
+      const endDrag = event => {
+        if (!drag || event.pointerId !== drag.pointerId) return;
+        try { header.releasePointerCapture(event.pointerId); } catch {}
+        drag = null;
+        saveRect();
+      };
+      header.addEventListener('pointerup', endDrag);
+      header.addEventListener('pointercancel', endDrag);
+    }
+
+    new ResizeObserver(() => {
+      if (!dialog.open || drag) return;
+      const rect = dialog.getBoundingClientRect();
+      const rw = Math.round(rect.width);
+      const rh = Math.round(rect.height);
+      if (rw < 100 || rh < 100) return;
+      if (rw !== lastApplied.w || rh !== lastApplied.h) {
+        lastApplied = { w: rw, h: rh };
+        dialog.dataset.userPlaced = '1';
+        saveRect();
+      }
+    }).observe(dialog);
+
+    dialog.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        dialog.close();
+      }
+      event.stopPropagation();
+    });
+
+    const handleViewportResize = () => {
+      if (!dialog.open) return;
+      if (dialog.dataset.userPlaced === '1') clampOpen();
+      else placeDefault();
+    };
+    window.addEventListener('resize', handleViewportResize, { passive: true });
+    window.visualViewport?.addEventListener('resize', () => {
+      if (window.visualViewport.scale === 1 && !document.activeElement?.matches('input, textarea')) {
+        handleViewportResize();
+      }
+    }, { passive: true });
+
+    movableDialogs.set(dialog.id, {
+      open: () => {
+        const wasOpen = dialog.open;
+        if (!wasOpen) {
+          dialog.show();
+          placeOnOpen();
+          const scroller = dialog.querySelector('.dialog-scroll');
+          if (scroller) {
+            scroller.scrollTop = 0;
+            scroller.focus({ preventScroll: true });
+          }
+        } else {
+          clampOpen();
+        }
+        bringToFront(dialog);
+      }
+    });
+  }
+
+  makeMovableDialog(document.getElementById('parametrics'), {
+    storageKey: 'parametricsDialogRect',
+    defaultWidth: 920,
+    defaultHeight: 460
+  });
+  makeMovableDialog(document.getElementById('optionsDialog'), {
+    storageKey: 'optionsDialogRect',
+    defaultWidth: 1040,
+    defaultHeight: 520
+  });
 
 
   frequencyInput.addEventListener('frequencyreadoutchange', positionFrequencyGuides);
@@ -331,8 +708,13 @@
 
   for (const button of document.querySelectorAll('[data-dialog]')) {
     button.addEventListener('click', () => {
+      const movable = movableDialogs.get(button.dataset.dialog);
+      if (movable) {
+        movable.open();
+        return;
+      }
       const dialog = document.getElementById(button.dataset.dialog);
-      dialog.showModal();
+      if (!dialog.open) dialog.showModal();
       placeDeckDialog(dialog);
       dialog.querySelector('.dialog-scroll').scrollTop = 0;
     });
@@ -450,12 +832,6 @@
     window.addEventListener('resize', clampTranscriptRect);
   }
 
-  let topFloatingZ = 40;
-  const bringToFront = el => {
-    if (!el) return;
-    topFloatingZ += 1;
-    el.style.zIndex = String(topFloatingZ);
-  };
   if (transcriptDialog) {
     transcriptDialog.addEventListener('pointerdown', () => bringToFront(transcriptDialog));
   }
@@ -608,6 +984,7 @@
       transcriptDialog.append(transcript, actions);
       transcriptDialog.show();
       restoreOrCenterTranscriptRect();
+      bringToFront(transcriptDialog);
       transcript.scrollTop = atEnd ? transcript.scrollHeight : scrollTop;
       decoderPanelObserver.observe(panel, {attributes: true, attributeFilter: ['hidden']});
     };
