@@ -60,7 +60,7 @@
  *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
  * ============================================================================ */
 
-const char *webserver_version = "2.94.18";
+const char *webserver_version = "2.95.0";
 
 /* Synthetic WebSocket RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range) */
 #define WS_RTP_TYPE_STATUS            0x46 /* 70: authoritative channel status TLVs */
