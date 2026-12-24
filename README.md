@@ -2,8 +2,6 @@
 
 A browser-based SDR front end for [`ka9q-radio`](https://github.com/ka9q/ka9q-radio), originally created by John Melton (G0ORX) and updated for single-session per-client isolation behind `nginx` and `systemd` socket activation.
 
-Version **2.94.17** makes the **HFDL**, **RF Notch**, **Squelch**, and **Noise Blanker** panels draggable. You can keep them open while using the receiver controls, and the browser remembers where you put each panel.
-
 ## How It Works (v2.91+)
 
 - **`nginx`** serves the static web application (`radio.html`, `radio.js`, CSS, `version.json`), handles optional IP blacklisting, and reverse-proxies WebSocket connections (`/ws`) to `127.0.0.1:8082`.
