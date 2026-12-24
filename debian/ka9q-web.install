@@ -1,6 +1,6 @@
 usr/sbin/*
 usr/share/ka9q-web/html/*
-usr/lib/systemd/system/*.service
-usr/lib/systemd/system/*.socket
+lib/systemd/system/*.service
+lib/systemd/system/*.socket
 etc/nginx/sites-available/nginx-ka9q-web.conf
 etc/nginx/sites-enabled/nginx-ka9q-web.conf

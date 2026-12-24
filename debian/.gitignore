@@ -1,6 +1,6 @@
-/*.substvars
-/.debhelper/
-/debhelper-build-stamp
-/files
-/tmp/
+*.substvars
+*.debhelper
+debhelper-build-stamp
+files
+tmp/
 *.debhelper.log
