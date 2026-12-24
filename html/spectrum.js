@@ -50,6 +50,7 @@ function Spectrum(id, options) {
 
     // Setup state
     this.paused = false;
+    this.autoPausedByVisibility = false;
     this.fullscreen = false;
     // newell 12/1/2024, 10:16:50
     // set default spectrum ranges to match the scaled bin amplitudes
@@ -1511,7 +1512,7 @@ Spectrum.prototype.updateAxes = function() {
  * - Calls `drawSpectrumWaterfall()` to update the spectrum and waterfall displays, optionally triggering autoscale.
  */
 Spectrum.prototype.addData = function(data) {
-    if (!this.paused) {
+    if (!this.isStreamingPaused()) {
         if ((data.length) != this.wf_size) {
             // Preserve existing waterfall history when switching bin counts (1620 <-> 810 <-> 405)
             let prevCanvas = null;
@@ -2046,15 +2047,32 @@ Spectrum.prototype.decrementAveraging = function() {
     }
 }
 
-Spectrum.prototype.togglePaused = function() {
-    this.paused = !this.paused;
-    document.getElementById("pause").textContent = (this.paused ? "Spectrum Run" : "Spectrum Pause");
-    this.saveSettings();
+Spectrum.prototype.isStreamingPaused = function() {
+    return Boolean(this.paused || this.autoPausedByVisibility);
+}
 
-    // Notify server to stop/resume spectrum data so backend stops sending unnecessary packets.
+Spectrum.prototype.updatePauseButtons = function() {
+    const paused = Boolean(this.paused);
+    const advBtn = document.getElementById("pause");
+    if (advBtn) {
+        advBtn.textContent = (paused ? "Spectrum Run" : "Spectrum Pause");
+        advBtn.setAttribute("aria-pressed", String(paused));
+    }
+    const zoomBtn = document.getElementById("zoom_pause");
+    if (zoomBtn) {
+        zoomBtn.textContent = "Pause";
+        zoomBtn.setAttribute("aria-pressed", String(paused));
+        zoomBtn.classList.toggle("is-paused", paused);
+        zoomBtn.title = paused
+            ? "Spectrum and waterfall are paused (click to resume)"
+            : "Pause or resume spectrum and waterfall streaming";
+    }
+}
+
+Spectrum.prototype.sendStreamState = function() {
     try {
         if (typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN) {
-            if (this.paused) {
+            if (this.isStreamingPaused()) {
                 // Pause: request backend stop spectrum stream for this client
                 if (typeof sendControl === 'function') sendControl('spectrum', 'S:STOP');
                 else ws.send('S:STOP');
@@ -2065,8 +2083,26 @@ Spectrum.prototype.togglePaused = function() {
             }
         }
     } catch (e) {
-        console.warn('togglePaused: failed to send spectrum control', e);
+        console.warn('sendStreamState: failed to send spectrum control', e);
     }
+}
+
+Spectrum.prototype.setAutoPausedByVisibility = function(hiddenPause) {
+    const next = Boolean(hiddenPause);
+    if (this.autoPausedByVisibility === next) return;
+    const wasStopped = this.isStreamingPaused();
+    this.autoPausedByVisibility = next;
+    if (this.isStreamingPaused() !== wasStopped) {
+        this.sendStreamState();
+    }
+}
+
+Spectrum.prototype.togglePaused = function() {
+    this.paused = !this.paused;
+    if (!this.paused) this.autoPausedByVisibility = false;
+    this.updatePauseButtons();
+    this.saveSettings();
+    this.sendStreamState();
 }
 
 Spectrum.prototype.setMaxHold = function(maxhold) {

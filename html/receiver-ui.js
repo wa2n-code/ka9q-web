@@ -187,6 +187,25 @@
     } catch {}
   }
 
+  const pauseSpectrumHidden = document.getElementById('pause-spectrum-hidden');
+  if (pauseSpectrumHidden) {
+    const PAUSE_HIDDEN_KEY = 'pauseSpectrumWhenHidden';
+    const syncVisibilityPause = () => {
+      if (typeof spectrum !== 'undefined' && spectrum?.setAutoPausedByVisibility) {
+        spectrum.setAutoPausedByVisibility(pauseSpectrumHidden.checked && document.visibilityState === 'hidden');
+      }
+    };
+    try {
+      pauseSpectrumHidden.checked = localStorage.getItem(PAUSE_HIDDEN_KEY) === 'true';
+    } catch {}
+    pauseSpectrumHidden.addEventListener('change', () => {
+      try { localStorage.setItem(PAUSE_HIDDEN_KEY, String(pauseSpectrumHidden.checked)); } catch {}
+      syncVisibilityPause();
+    });
+    document.addEventListener('visibilitychange', syncVisibilityPause);
+    syncVisibilityPause();
+  }
+
   const touchDragButtons = document.querySelectorAll('#touch-drag-mode button');
   for (const button of touchDragButtons) {
     button.addEventListener('click', () => {

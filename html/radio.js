@@ -849,10 +849,14 @@ function sendFilter2(idx) {
         if (ws && ws.readyState === WebSocket.OPEN) {
           /* Always force a known spectrum state on connect.
              1) Stop first to clear any stale server-side spectrum flags.
-             2) Start only when UI state is run (not paused). */
+             2) Start only when UI state is run (not manually or visibility paused). */
           try { ws.send("S:STOP"); } catch (e) { console.warn('Failed to send S:STOP:', e); }
-          if (!spectrum.paused) {
-            try { setTimeout(() => { if (ws && ws.readyState === WebSocket.OPEN) ws.send("S:"); }, 80); } catch (e) { console.warn('Failed to send S:', e); }
+          try {
+            const ph = document.getElementById('pause-spectrum-hidden');
+            if (ph) spectrum.autoPausedByVisibility = Boolean(ph.checked && document.visibilityState === 'hidden');
+          } catch (e) {}
+          if (!spectrum.isStreamingPaused()) {
+            try { setTimeout(() => { if (ws && ws.readyState === WebSocket.OPEN && !spectrum.isStreamingPaused()) ws.send("S:"); }, 80); } catch (e) { console.warn('Failed to send S:', e); }
           }
         }
         // Capture current UI / saved state and send immediately; sendControl()
@@ -2173,7 +2177,11 @@ function sendFilter2(idx) {
             try { document.getElementById('colormap').value = spectrum.colorIndex; } catch (e) {}
             try { document.getElementById('decay_list').value = spectrum.decay.toString(); } catch (e) {}
             try { document.getElementById('cursor').checked = spectrum.cursor_active; } catch (e) {}
-            try { document.getElementById('pause').textContent = (spectrum.paused ? "Spectrum Run" : "Spectrum Pause"); } catch (e) {}
+            try { spectrum.updatePauseButtons(); } catch (e) {}
+            try {
+              const ph = document.getElementById('pause-spectrum-hidden');
+              if (ph && ph.checked && document.visibilityState === 'hidden') spectrum.setAutoPausedByVisibility(true);
+            } catch (e) {}
             try { document.getElementById('max_hold').textContent = (spectrum.maxHold ? "Turn hold off" : "Turn hold on"); } catch (e) {}
             try { const sb = document.getElementById('sendShiftButton'); if (sb) sb.addEventListener('click', () => sendShift(), false); } catch (e) {}
             try { const si = document.getElementById('shiftInput'); if (si) si.addEventListener('keypress', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); sendShift(); } }); } catch (e) {}
@@ -4038,6 +4046,7 @@ function setDefaultSettings(writeToStorage = true) {
   spectrum.maxHold = true;
   document.getElementById("max_hold").checked = spectrum.maxHold;
   spectrum.paused = false;
+  try { spectrum.updatePauseButtons(); } catch (e) {}
   spectrum.decay = 1;
   spectrum.cursor_active = false;
   document.getElementById("mode").value = "am";
@@ -4175,8 +4184,8 @@ function loadSettings() {
   try { document.getElementById("max_hold").checked = spectrum.maxHold; } catch (e) {}
 
   spectrum.paused = getLS("paused", v => (v === "true"), spectrum.paused);
-  // Sync button label to reflect loaded pause state
-  try { const _pb = document.getElementById("pause"); if (_pb) _pb.textContent = spectrum.paused ? "Spectrum Run" : "Spectrum Pause"; } catch (e) {}
+  // Sync both pause buttons to reflect loaded pause state
+  try { spectrum.updatePauseButtons(); } catch (e) {}
   spectrum.decay = getLS("decay", v => parseFloat(v), spectrum.decay);
   spectrum.cursor_active = getLS("cursor_active", v => (v === "true"), spectrum.cursor_active);
 
@@ -5145,7 +5154,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.95.1')
+    fetch('optionsDialog.html?v=2.95.2')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();
