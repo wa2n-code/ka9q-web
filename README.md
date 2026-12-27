@@ -293,6 +293,8 @@ Version 2.95.6 connects the Receiver AGC panel to its private radiod channel. Th
 
 The column between **Main Tuning** and the **Zoom** and **Audio** stack contains two panels. The taller top panel holds **Squelch**, **Noise Blk.**, **Notch**, and **AGC**. The **Decoders** panel holds **CW** and **HFDL**. The **L/R Pan** track in Audio brightens toward the selected side and is evenly lit at center.
 
+In v2.95.10, select **SNR** in the meter menu for two touching analog dBm scales. The red outer scale shows estimated signal power with noise subtracted, and the blue inner scale shows noise power. Both cover −150 to −10 dBm in the current passband, and the center readout shows the SNR in dB.
+
 ### Floating panels and transcripts
 
 Drag the title bar of the **RF Notch**, **Squelch**, or **Noise Blanker** panel to move it. These panels initially open near the signal meter. Move a panel aside to use the controls underneath while it stays open. The browser saves each position for the next time you open the panel.
@@ -344,7 +346,7 @@ In the Audio panel, the **PCM** checkbox sits between **Start Audio** and **Reco
 
 ### Receiver AGC
 
-Open **AGC** for the [Receive Console](https://github.com/wa2zkd/ka9q-receiver-console) settings in AM, SAM, USB, LSB, CWU, and CWL. The presets enable AGC and set the hang time and recovery rate while preserving headroom and threshold. Version 2.95.7 makes negative values available on phone keyboards and labels the manual submit button **Apply Manual Settings**.
+Open **AGC** for the [Receive Console](https://github.com/wa2zkd/ka9q-receiver-console) settings in AM, SAM, USB, LSB, CWU, and CWL. The presets enable AGC and set the hang time and recovery rate while preserving headroom and threshold. Manual fields accept negative values on phone keyboards. Hover over the controls to see what each one does.
 
 | Preset | Hang time | Recovery rate |
 | --- | ---: | ---: |
@@ -352,7 +354,7 @@ Open **AGC** for the [Receive Console](https://github.com/wa2zkd/ka9q-receiver-c
 | Medium | 1.1 s | 20 dB/s |
 | Fast | 0.2 s | 50 dB/s |
 
-In **Manual**, set headroom, threshold, hang time, and recovery rate as needed. To use fixed gain, switch AGC to **Off** and enter a gain in dB. Type a value or use the up and down carets, then click **Apply Manual Settings**. In v2.95.8, the carets adjust gain, headroom, and threshold by 1 dB, hang time by 0.1 s, and recovery by 1 dB/s. Blank optional fields show and retain the current values reported by radiod. Those values use the same text color as typed entries.
+In **Manual**, set headroom, threshold, hang time, and recovery rate as needed. To use fixed gain, switch AGC to **Off** and enter a gain in dB. Type a value or use the up and down carets, then click **Apply Settings**. In v2.95.8, the carets adjust gain, headroom, and threshold by 1 dB, hang time by 0.1 s, and recovery by 1 dB/s. Blank optional fields show and retain the current values reported by radiod. Those values use the same text color as typed entries.
 
 These settings apply to the browser session's private `radiod` demodulator channel. The RX888 front-end RF AGC and other browser sessions are independent. The panel confirms changes from `radiod` status, and the browser remembers confirmed settings for the next connection. In Manual, switching AGC from **Off** to **On** immediately applies the last confirmed threshold, hang time, and recovery rate. Deploy the updated worker and web files together.
 
