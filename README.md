@@ -350,7 +350,7 @@ Open **AGC** for the [Receive Console](https://github.com/wa2zkd/ka9q-receiver-c
 | Medium | 1.1 s | 20 dB/s |
 | Fast | 0.2 s | 50 dB/s |
 
-In **Manual**, set headroom, threshold, hang time, and recovery rate as needed. To use fixed gain, switch AGC to **Off** and enter a gain in dB. Use a minus sign for negative values, then click **Apply Manual Settings**. Blank optional fields keep their current settings, shown as placeholders when radiod reports them.
+In **Manual**, set headroom, threshold, hang time, and recovery rate as needed. To use fixed gain, switch AGC to **Off** and enter a gain in dB. Type a value or use the up and down carets, then click **Apply Manual Settings**. In v2.95.8, the carets adjust gain, headroom, and threshold by 1 dB, hang time by 0.1 s, and recovery by 1 dB/s. Blank optional fields show and retain the current values reported by radiod. Those values use the same text color as typed entries.
 
 These settings apply to the browser session's private `radiod` demodulator channel. The RX888 front-end RF AGC and other browser sessions are independent. The panel confirms changes from `radiod` status, and the browser remembers confirmed settings for the next connection. Deploy the updated worker and web files together.
 
