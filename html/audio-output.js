@@ -115,6 +115,9 @@
   panel.addEventListener('toggle', event => {
     if (event.newState === 'open') void refreshDevices();
   });
+  document.getElementById('optionsDialog').addEventListener('close', () => {
+    if (panel.matches(':popover-open')) panel.hidePopover();
+  });
   mediaDevices?.addEventListener('devicechange', refreshDevices);
   updateControls();
 })();

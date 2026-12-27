@@ -513,13 +513,24 @@ input[type="checkbox"] { margin: 0; }
   justify-content: space-evenly;
   gap: calc(var(--stack-panel-padding) + 1px);
 }
-.utility-stack { grid-template-rows: repeat(2, 1fr); container-type: inline-size; }
-.panel-stack > .utility-panel { justify-content: space-between; padding-inline: clamp(2px, 5cqi, 7px); }
+.utility-stack { grid-template-rows: 3fr 2fr; container-type: inline-size; }
+.panel-stack > .utility-panel { --utility-button-height: 30px; padding-inline: clamp(2px, 5cqi, 7px); }
 .utility-panel .panel-title { font-size: clamp(.625rem, 16cqi, .875rem); }
+.utility-buttons {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: 2px;
+}
+.utility-panel .utility-buttons > button {
+  flex: none;
+  height: max(var(--utility-button-height), 2.6em);
+  min-height: 0;
+}
 .utility-panel button {
   --utility-button-fill: var(--control-background);
   --utility-outline-darkness: 42%;
-  min-height: 30px;
   padding: 1px 2px;
   font-size: clamp(.625rem, 18cqi, .75rem);
   line-height: 1.1;
@@ -546,6 +557,35 @@ input[type="checkbox"] { margin: 0; }
 .audio-panel .slider-row { grid-template-columns: 4rem minmax(0, 1fr); }
 .pan-slider { display: grid; justify-items: center; gap: 1px; }
 .pan-slider::after { content: ""; width: 1px; height: 4px; background: var(--meter-mark); pointer-events: none; }
+.pan-slider input {
+  --pan-color: 132 186 255;
+  --pan-fill: linear-gradient(to right, rgb(var(--pan-color) / var(--pan-left, 1)),
+    rgb(var(--pan-color) / var(--pan-right, 1))), #3a4a46;
+  appearance: none;
+  height: 1rem;
+  background: transparent;
+  cursor: pointer;
+}
+.pan-slider input::-webkit-slider-runnable-track { height: .44rem; border-radius: 1rem; background: var(--pan-fill); }
+.pan-slider input::-moz-range-track { height: .44rem; border-radius: 1rem; background: var(--pan-fill); }
+.pan-slider input::-webkit-slider-thumb {
+  appearance: none;
+  box-sizing: border-box;
+  width: .9rem;
+  height: .9rem;
+  margin-top: -.23rem;
+  border: 1px solid #c1dcff;
+  border-radius: 50%;
+  background: rgb(var(--pan-color));
+}
+.pan-slider input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: .9rem;
+  height: .9rem;
+  border: 1px solid #c1dcff;
+  border-radius: 50%;
+  background: rgb(var(--pan-color));
+}
 .volume-slider { display: grid; transform: translateY(-3px); }
 .volume-scale {
   display: grid;
@@ -723,6 +763,29 @@ input[type="checkbox"] { margin: 0; }
 }
 .squelch-heading h2 { margin: 0; font-size: .9rem; }
 .squelch-heading button { min-height: 24px; cursor: pointer; }
+#agc-controls {
+  inset: 0;
+  margin: auto;
+  width: min(23rem, calc(100vw - 24px));
+  height: max-content;
+  max-height: calc(100dvh - 24px);
+}
+#agc-controls .squelch-heading { cursor: default; }
+#agc-controls fieldset {
+  margin: 0 0 6px;
+  padding: 4px 6px 6px;
+  min-width: 0;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+}
+#agc-controls button, #agc-controls select, #agc-controls input { min-height: 24px; }
+.agc-preset-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.agc-preset-buttons button[aria-pressed="true"] { background: var(--control-active); }
+.agc-mode { display: flex; align-items: center; gap: 6px; margin-block-end: 4px; }
+.agc-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; margin-block-end: 6px; }
+.agc-values label:not([hidden]) { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) 4rem; gap: 3px; }
+.agc-values input { width: 100%; min-width: 0; padding-inline: 3px; }
+#agc-status { margin: 4px 0 0; }
 .filter-power-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .filter-power {
   display: inline-flex;
@@ -1278,6 +1341,7 @@ input[type="checkbox"] { margin: 0; }
     border-radius: 8px;
   }
   .panel button { min-height: 28px; padding-block: 1px; border-radius: 8px; }
+  .panel-stack > .utility-panel { --utility-button-height: 24px; }
   .panel select { padding-left: 5px; padding-right: 19px; background-position: right 9px center, right 4px center; }
   .audio-actions { gap: 4px; }
   .audio-panel .audio-panel-button { padding-inline: 2px; font-size: .75rem; }

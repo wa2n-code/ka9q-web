@@ -847,6 +847,7 @@ function sendFilter2(idx) {
         window.ka9qHfdl?.start();
         try { if (typeof resetControlState === 'function') resetControlState(); } catch (e) {}
         if (ws && ws.readyState === WebSocket.OPEN) {
+          window.ka9qAgc?.connect(ws);
           /* Always force a known spectrum state on connect.
              1) Stop first to clear any stale server-side spectrum flags.
              2) Start only when UI state is run (not manually or visibility paused). */
@@ -1349,6 +1350,7 @@ function sendFilter2(idx) {
         ws_deflate_negotiated = null;
         window.ka9qNotches?.resetReceiver();
         window.ka9qHfdl?.disconnected();
+        window.ka9qAgc?.disconnect();
       }
 
       async function on_ws_message(evt) {
@@ -1359,6 +1361,10 @@ function sendFilter2(idx) {
           let temp=evt.data.toString();
           if (temp.startsWith('H:')) {
             window.ka9qHfdl?.receive(temp);
+            return;
+          }
+          if (temp.startsWith('AGC:')) {
+            window.ka9qAgc?.receiveError(temp);
             return;
           }
           try {
@@ -1577,6 +1583,7 @@ function sendFilter2(idx) {
             break;
             case WS_RTP_TYPE_STATUS: // 0x46 (70) - Channel Data
               let statusPreset = null;
+              const agcStatus = {};
               let statusFreqHz = null;
               let statusShiftHz = null;
               let statusHasFilterEdges = false;
@@ -1586,6 +1593,13 @@ function sendFilter2(idx) {
                 var l = view.getUint8(i++);
                 if (i + l > data.byteLength) break;
                 switch(v) {
+                case 1: // COMMAND_TAG of the last settled mode command
+                  if (l <= 4) {
+                    agcStatus.modeTag = 0;
+                    for (let k = 0; k < l; k++) agcStatus.modeTag = agcStatus.modeTag * 256 + view.getUint8(i + k);
+                  }
+                  i += l;
+                  break;
                 case 4: // DESCRIPTION
                   dataBuffer = evt.data.slice(i,i+l);
                   let d = new Uint8Array(dataBuffer);
@@ -1620,6 +1634,18 @@ function sendFilter2(idx) {
                   if (l > 0) {
                     statusPreset = new TextDecoder("utf-8").decode(new Uint8Array(evt.data.slice(i, i + l))).toLowerCase();
                   }
+                  i += l;
+                  break;
+                case 62: // AGC_ENABLE (linear demodulator)
+                  if (l <= 1) agcStatus.enabled = l === 1 && view.getUint8(i) !== 0;
+                  i += l;
+                  break;
+                case 63: // HEADROOM
+                case 64: // AGC_HANGTIME
+                case 65: // AGC_RECOVERY_RATE
+                case 67: // AGC_THRESHOLD
+                case 68: // GAIN
+                  if (l <= 4) agcStatus[v] = decodeTlvFloat(view, i, l);
                   i += l;
                   break;
                 case 39: // LOW_EDGE
@@ -1727,6 +1753,7 @@ function sendFilter2(idx) {
                     break;
                 }
               }
+              window.ka9qAgc?.updateStatus(statusPreset, agcStatus);
               // Apply authoritative mode -> shift -> frequency in order so
               // updateCWMarker() sees a consistent triple from the same packet.
               if (statusPreset !== null) {
@@ -3971,6 +3998,15 @@ function saveSettings() {
 function setPanner(value) {
   try {
     const v = Number(value);
+    const fader = document.getElementById('panner_control');
+    if (fader && Number.isFinite(v)) {
+      // Same equal-power scale as the Receiver Console's mono pan fader.
+      const angle = (Math.max(-1, Math.min(1, v)) + 1) * Math.PI / 4;
+      const left = Math.cos(angle), right = Math.sin(angle);
+      const peak = Math.max(left, right);
+      fader.style.setProperty('--pan-left', (left / peak).toFixed(3));
+      fader.style.setProperty('--pan-right', (right / peak).toFixed(3));
+    }
     if (typeof player !== 'undefined' && player) {
       // Prefer a built-in pan API if present
       try { if (typeof player.pan === 'function') { player.pan(v); } } catch (e) {}
@@ -5154,7 +5190,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.95.3')
+    fetch('optionsDialog.html?v=2.95.4')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();

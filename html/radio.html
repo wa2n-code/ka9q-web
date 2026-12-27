@@ -9,19 +9,20 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.95.3">
-  <script src="colormap.js?v=2.95.3" defer></script>
-  <script src="spectrum.js?v=2.95.3" defer></script>
-  <script src="lr.js?v=2.95.3" defer></script>
-  <script src="cw-decoder.js?v=2.95.3" defer></script>
-  <script src="hfdl-decoder.js?v=2.95.3" defer></script>
-  <script src="rf-notch.js?v=2.95.3" defer></script>
-  <script src="pcm-player.js?v=2.95.3" defer></script>
-  <script src="opus-decoder.min.js?v=2.95.3" defer></script>
-  <script src="audio-output.js?v=2.95.3" defer></script>
-  <script src="radio.js?v=2.95.3" defer></script>
-  <script src="smeter.js?v=2.95.3" defer></script>
-  <script src="receiver-ui.js?v=2.95.3" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.95.4">
+  <script src="colormap.js?v=2.95.4" defer></script>
+  <script src="spectrum.js?v=2.95.4" defer></script>
+  <script src="lr.js?v=2.95.4" defer></script>
+  <script src="cw-decoder.js?v=2.95.4" defer></script>
+  <script src="hfdl-decoder.js?v=2.95.4" defer></script>
+  <script src="rf-notch.js?v=2.95.4" defer></script>
+  <script src="pcm-player.js?v=2.95.4" defer></script>
+  <script src="opus-decoder.min.js?v=2.95.4" defer></script>
+  <script src="audio-output.js?v=2.95.4" defer></script>
+  <script src="agc.js?v=2.95.4" defer></script>
+  <script src="radio.js?v=2.95.4" defer></script>
+  <script src="smeter.js?v=2.95.4" defer></script>
+  <script src="receiver-ui.js?v=2.95.4" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -280,18 +281,21 @@
         </div>
 
         <div class="panel-stack utility-stack">
-          <section class="panel utility-panel" aria-labelledby="filters-title">
-            <h2 class="panel-title" id="filters-title">Filters</h2>
-            <button type="button" id="sq_button" popovertarget="sq_controls" aria-controls="sq_controls" aria-expanded="false" aria-label="Squelch settings" title="Squelch settings">Squelch</button>
-            <button type="button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-expanded="false" aria-label="Noise Blanker settings" title="Noise Blanker settings">Noise Blk.</button>
-            <button type="button" id="notch-settings-button" aria-expanded="false" aria-controls="rf-notch-settings" aria-label="Notch Filter settings" title="Open RF notch controls (SSB and CW)">Notch Filter</button>
+          <section class="panel utility-panel" aria-label="Squelch, noise blanker, notch and AGC">
+            <div class="utility-buttons">
+              <button type="button" id="sq_button" popovertarget="sq_controls" aria-controls="sq_controls" aria-expanded="false" aria-label="Squelch settings" title="Squelch settings">Squelch</button>
+              <button type="button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-expanded="false" aria-label="Noise Blanker settings" title="Noise Blanker settings">Noise Blk.</button>
+              <button type="button" id="notch-settings-button" aria-expanded="false" aria-controls="rf-notch-settings" aria-label="Notch settings" title="Open RF notch controls (SSB and CW)">Notch</button>
+              <button type="button" popovertarget="agc-controls" aria-haspopup="dialog">AGC</button>
+            </div>
           </section>
 
           <section class="panel utility-panel" aria-labelledby="decoders-title">
             <h2 class="panel-title" id="decoders-title">Decoders</h2>
-            <button type="button" class="decoder-button" id="cw-decoder-button" aria-expanded="false" aria-controls="cw-decode-panel" title="Open the CW decoder (CWU and CWL)" disabled>CW</button>
-            <button type="button" class="decoder-button" id="hfdl-decoder-button" aria-expanded="false" aria-controls="hfdl-decode-panel" title="Open the HFDL decoder">HFDL</button>
-            <button type="button" class="decoder-button" popovertarget="external-decoder-audio" aria-haspopup="dialog">External</button>
+            <div class="utility-buttons">
+              <button type="button" class="decoder-button" id="cw-decoder-button" aria-expanded="false" aria-controls="cw-decode-panel" title="Open the CW decoder (CWU and CWL)" disabled>CW</button>
+              <button type="button" class="decoder-button" id="hfdl-decoder-button" aria-expanded="false" aria-controls="hfdl-decode-panel" title="Open the HFDL decoder">HFDL</button>
+            </div>
           </section>
         </div>
 
@@ -427,7 +431,7 @@
               <button type="button" id="close-notch-settings">Close</button>
             </div>
             <div class="filter-power-row">
-              <div class="filter-power" id="notch-power" role="group" aria-label="Notch Filter power">
+              <div class="filter-power" id="notch-power" role="group" aria-label="Notch power">
                 <label><input type="radio" name="notch-power" value="off"> <span>Off</span></label>
                 <label><input type="radio" name="notch-power" value="on" id="notch-enabled" checked> <span>On</span></label>
               </div>
@@ -553,6 +557,35 @@
       <p id="external-audio-system">Use an existing virtual audio device for playback and select its paired recording device in your decoder.</p>
       <button type="button" popovertarget="external-decoder-audio" popovertargetaction="hide">Close</button>
     </div>
+    <aside id="agc-controls" class="squelch-popover" popover role="dialog" aria-labelledby="agc-title">
+      <div class="squelch-heading">
+        <h2 id="agc-title">Receiver AGC</h2>
+        <button type="button" popovertarget="agc-controls" popovertargetaction="hide">Close</button>
+      </div>
+      <fieldset id="agc-presets" disabled>
+        <legend>Presets</legend>
+        <div class="agc-preset-buttons">
+          <button type="button" data-agc-preset="slow" title="1.5 s hang, 6 dB/s recovery">Slow</button>
+          <button type="button" data-agc-preset="medium" title="1.1 s hang, 20 dB/s recovery">Medium</button>
+          <button type="button" data-agc-preset="fast" title="0.2 s hang, 50 dB/s recovery">Fast</button>
+        </div>
+      </fieldset>
+      <form id="agc-manual">
+        <fieldset id="agc-manual-fields" disabled>
+          <legend>Manual</legend>
+          <label class="agc-mode">AGC <select name="enabled"><option value="1">On</option><option value="0">Off</option></select></label>
+          <div class="agc-values">
+            <label>Headroom (dBFS) <input type="number" name="headroom" step="any" min="-120" max="0"></label>
+            <label hidden>Gain (dB) <input type="number" name="gain" step="any" min="-120" max="120" disabled></label>
+            <label>Threshold (dB) <input type="number" name="threshold" step="any" min="-120" max="0"></label>
+            <label>Hang (s) <input type="number" name="hang" step="any" min="0" max="60"></label>
+            <label>Recovery (dB/s) <input type="number" name="recovery" step="any" min="0" max="120"></label>
+          </div>
+          <button type="submit">Apply</button>
+        </fieldset>
+      </form>
+      <p id="agc-status" role="status">Waiting for receiver status…</p>
+    </aside>
     <aside id="sq_controls" class="squelch-popover" popover="manual" aria-labelledby="squelch-title">
       <div class="squelch-heading">
         <h2 id="squelch-title">Squelch</h2>
@@ -749,8 +782,9 @@
               <li>In CWU or CWL, start audio and press CW in the Decoders panel. Set Pitch in Hz or leave it blank to follow the receiver’s CW pitch. The tuning meter shows the carrier’s offset from that pitch. Auto Pitch follows a nearby tone. Save Text downloads the transcript as a .txt file.</li>
               <li>Tune to an HFDL channel and press HFDL in the Decoders panel. The panel shows decoded text when HFDL is enabled on the server. It follows Main Tuning while open. Close the decoder panel to stop decoding.</li>
               <li>Drag the CW or HFDL Decoder by its title bar to move it, drag its corner to resize it, or click the arrow button next to Close to expand it to a large centered window (up arrow) or dock it back over Channel Memory (down arrow).</li>
-              <li>Open External to route receiver audio to a playback device on your computer. Select the paired recording device in your external decoder.</li>
-              <li>In USB, LSB, CWU, or CWL, press Notch Filter in the Filters panel to view the RF Notch controls over the meter. Use Set Notch 1, Set Notch 2, or Set Notch 3, then click or tap the spectrum to place it. You can also enter an exact frequency and width. The Notch panel stays open while you adjust or retune until you press Close.</li>
+              <li>Open External decoder audio in Advanced Controls to route receiver audio to a playback device on your computer. Select the paired recording device in your external decoder.</li>
+              <li>In USB, LSB, CWU, or CWL, press Notch to view the RF Notch controls over the meter. Use Set Notch 1, Set Notch 2, or Set Notch 3, then click or tap the spectrum to place it. You can also enter an exact frequency and width. The Notch panel stays open while you adjust or retune until you press Close.</li>
+              <li>Open AGC to adjust receive-channel gain in AM, SAM, USB, LSB, CWU, or CWL. Choose Slow, Medium, or Fast to apply a preset immediately, or use Manual and press Apply.</li>
               <li>Squelch, Noise Blk., and any configured notches continue to operate when their settings panels are closed.</li>
               <li>Space bar toggles audio (when not in full screen mode)</li>
               <li>Check Auto Zoom Center to scroll spectrum background and keep tuned frequency centered</li>
@@ -793,6 +827,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.95.4: Added per-channel Receiver AGC with Slow, Medium, Fast, and Manual controls, moved External decoder audio to Advanced Controls, added a balance-sensitive blue L/R Pan track, and gave Squelch, Noise Blk., Notch, and AGC a taller panel above Decoders.</li>
             <li>v2.95.3: Made the CW and HFDL Decoder panels modeless, draggable by their title bars, and directly resizable, starting docked over Channel Memory with a dual-function arrow button next to Close to expand/center (~80% view) or redock onto Channel Memory (removing the separate enlarged transcript popup).</li>
             <li>v2.95.2: Added a Pause spectrum when hidden option in Advanced Controls to automatically stop spectrum/waterfall streaming while minimized or backgrounded, and added a synchronized Pause button with active highlight in the Zoom panel.</li>
             <li>v2.95.1: Made the Detailed Parametrics and Advanced Controls dialogs modeless, draggable by their title bars, and resizable with remembered size and position; added a Disable screensaver option in Advanced Controls (Screen Wake Lock API with muted video fallback for HTTP/legacy browsers across desktop and mobile).</li>
