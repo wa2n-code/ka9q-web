@@ -280,7 +280,6 @@
   const byId = id => document.getElementById(id);
   const panel = byId('cw-decode-panel');
   const toggle = byId('cw-decoder-button');
-  const memories = byId('memories_box');
   const close = byId('cw-decode-close');
   const mode = byId('mode');
   const frequency = byId('cw-decode-frequency');
@@ -427,8 +426,6 @@
     if (panel.hidden === !open) return;
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
-    memories.inert = open;
-    panel.parentElement.classList.toggle('is-decoding', open);
     if (open) {
       updateFrequency(frequencyHz);
       close.focus({preventScroll: true});

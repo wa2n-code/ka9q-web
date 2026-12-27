@@ -4,12 +4,12 @@
   const byId = id => document.getElementById(id);
   const toggle = byId('hfdl-decoder-button');
   const panel = byId('hfdl-decode-panel');
-  const memories = byId('memories_box');
   const close = byId('hfdl-decode-close');
   const status = byId('hfdl-decode-status');
   const frequency = byId('hfdl-decode-frequency');
   const transcript = byId('hfdl-transcript');
   const save = byId('hfdl-save-text');
+  const copy = byId('hfdl-copy-text');
   const clear = byId('hfdl-clear-text');
   const transcriptLimit = 120000;
   let selectedHz = 0;
@@ -75,7 +75,9 @@
     if (selecting) transcript.setSelectionRange(Math.max(0, selectionStart - discarded),
       Math.max(0, selectionEnd - discarded), selectionDirection);
     transcript.scrollTop = scrollAtEnd && !selecting ? transcript.scrollHeight : scrollTop;
-    save.disabled = clear.disabled = !transcript.value;
+    const empty = !transcript.value;
+    save.disabled = clear.disabled = empty;
+    if (copy) copy.disabled = empty;
   }
 
   toggle.addEventListener('click', () => {
@@ -90,7 +92,19 @@
   clear.addEventListener('click', () => {
     transcript.value = '';
     save.disabled = clear.disabled = true;
+    if (copy) copy.disabled = true;
+    transcript.focus({preventScroll: true});
   });
+  if (copy) {
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(transcript.value);
+      } catch {
+        transcript.select();
+        document.execCommand('copy');
+      }
+    });
+  }
   save.addEventListener('click', () => {
     const url = URL.createObjectURL(new Blob([transcript.value], {type: 'text/plain;charset=utf-8'}));
     const link = document.createElement('a');

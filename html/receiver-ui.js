@@ -432,7 +432,7 @@
     if (document.fullscreenElement !== receiver) setFullscreenView(null);
   });
   document.addEventListener('keydown', (event) => {
-    if (document.querySelector('dialog[open]:not(.modeless-dialog):not(.transcript-dialog)')) return;
+    if (document.querySelector('dialog[open]:not(.modeless-dialog)')) return;
     if (event.key === 'Escape' && fullscreenView && !document.fullscreenElement) {
       event.preventDefault();
       exitReceiverFullscreen();
@@ -739,130 +739,36 @@
     });
   }
 
-  const transcriptDialog = document.getElementById('decoder-transcript-dialog');
-  const transcriptTitle = document.getElementById('decoder-transcript-title');
-  const transcriptHeader = transcriptDialog?.querySelector('.cw-decode-heading');
-  const TRANSCRIPT_RECT_KEY = 'decoderTranscriptRect';
-  let expandedTranscript;
-  let transcriptDrag = null;
-  const decoderPanelObserver = new MutationObserver(() => {
-    if (expandedTranscript?.panel.hidden) transcriptDialog.close();
-  });
+  try { localStorage.removeItem('decoderTranscriptRect'); } catch {}
 
-  const clampTranscriptRect = () => {
-    if (!transcriptDialog || !transcriptDialog.open) return;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const maxW = Math.max(240, vw - 16);
-    const maxH = Math.max(160, vh - 16);
-    const rect = transcriptDialog.getBoundingClientRect();
-    const w = Math.min(Math.max(240, rect.width), maxW);
-    const h = Math.min(Math.max(160, rect.height), maxH);
-    const left = Math.min(Math.max(8, rect.left), Math.max(8, vw - Math.min(w, 120) - 8));
-    const top = Math.min(Math.max(8, rect.top), Math.max(8, vh - 48));
-    transcriptDialog.style.width = `${Math.round(w)}px`;
-    transcriptDialog.style.height = `${Math.round(h)}px`;
-    transcriptDialog.style.left = `${Math.round(left)}px`;
-    transcriptDialog.style.top = `${Math.round(top)}px`;
-  };
-
-  const saveTranscriptRect = () => {
-    if (!transcriptDialog || !transcriptDialog.open) return;
-    const rect = transcriptDialog.getBoundingClientRect();
-    if (rect.width < 100 || rect.height < 100) return;
-    try {
-      localStorage.setItem(TRANSCRIPT_RECT_KEY, JSON.stringify({
-        left: Math.round(rect.left),
-        top: Math.round(rect.top),
-        width: Math.round(rect.width),
-        height: Math.round(rect.height)
-      }));
-    } catch {}
-  };
-
-  const restoreOrCenterTranscriptRect = () => {
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    let saved = null;
-    try {
-      const raw = localStorage.getItem(TRANSCRIPT_RECT_KEY);
-      if (raw) saved = JSON.parse(raw);
-    } catch {}
-    if (saved && Number.isFinite(saved.width) && Number.isFinite(saved.height) &&
-        Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
-      transcriptDialog.style.width = `${Math.round(saved.width)}px`;
-      transcriptDialog.style.height = `${Math.round(saved.height)}px`;
-      transcriptDialog.style.left = `${Math.round(saved.left)}px`;
-      transcriptDialog.style.top = `${Math.round(saved.top)}px`;
-      clampTranscriptRect();
-      return;
-    }
-    const defW = Math.min(832, Math.max(260, vw - 32));
-    const defH = Math.min(480, Math.max(200, vh - 48));
-    transcriptDialog.style.width = `${Math.round(defW)}px`;
-    transcriptDialog.style.height = `${Math.round(defH)}px`;
-    transcriptDialog.style.left = `${Math.round((vw - defW) / 2)}px`;
-    transcriptDialog.style.top = `${Math.round(Math.max(16, (vh - defH) / 2))}px`;
-  };
-
-  if (transcriptHeader) {
-    transcriptHeader.addEventListener('pointerdown', event => {
-      if (event.button !== 0 && event.pointerType === 'mouse') return;
-      if (event.target.closest('button, a, input, select, textarea')) return;
-      const rect = transcriptDialog.getBoundingClientRect();
-      transcriptDrag = {
-        pointerId: event.pointerId,
-        startX: event.clientX,
-        startY: event.clientY,
-        origLeft: rect.left,
-        origTop: rect.top,
-        width: rect.width
-      };
-      try { transcriptHeader.setPointerCapture(event.pointerId); } catch {}
-      event.preventDefault();
-    });
-    transcriptHeader.addEventListener('pointermove', event => {
-      if (!transcriptDrag || event.pointerId !== transcriptDrag.pointerId) return;
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      const dx = event.clientX - transcriptDrag.startX;
-      const dy = event.clientY - transcriptDrag.startY;
-      const minLeft = Math.min(8, -(transcriptDrag.width - 100));
-      const maxLeft = Math.max(8, vw - 100);
-      const nextLeft = Math.min(Math.max(minLeft, transcriptDrag.origLeft + dx), maxLeft);
-      const nextTop = Math.min(Math.max(8, transcriptDrag.origTop + dy), Math.max(8, vh - 48));
-      transcriptDialog.style.left = `${Math.round(nextLeft)}px`;
-      transcriptDialog.style.top = `${Math.round(nextTop)}px`;
-    });
-    const endDrag = event => {
-      if (!transcriptDrag || event.pointerId !== transcriptDrag.pointerId) return;
-      try { transcriptHeader.releasePointerCapture(event.pointerId); } catch {}
-      transcriptDrag = null;
-      saveTranscriptRect();
-    };
-    transcriptHeader.addEventListener('pointerup', endDrag);
-    transcriptHeader.addEventListener('pointercancel', endDrag);
-  }
-
-  if (transcriptDialog) {
-    new ResizeObserver(() => {
-      if (transcriptDialog.open && !transcriptDrag) saveTranscriptRect();
-    }).observe(transcriptDialog);
-    window.addEventListener('resize', clampTranscriptRect);
-  }
-
-  if (transcriptDialog) {
-    transcriptDialog.addEventListener('pointerdown', () => bringToFront(transcriptDialog));
-  }
-
-  // Modeless, movable fixed-size floating panels (HFDL, RF Notch, Squelch, Noise Blanker).
-  function makeMovableFixedPanel(panel, handleSelector, anchorSelector, storageKey, isPopover) {
+  // Modeless, movable floating panels (CW & HFDL Decoders [resizable + dockable], RF Notch, Squelch, Noise Blanker).
+  function makeMovableFixedPanel(panel, handleSelector, anchorSelector, storageKey, isPopover, options = {}) {
     if (!panel) return;
     const handle = panel.querySelector(handleSelector);
     if (!handle) return;
+    const resizable = Boolean(options.resizable);
+    const sessionOnly = Boolean(options.sessionOnly);
+    const dockButton = options.dockButtonSelector ? panel.querySelector(options.dockButtonSelector) : null;
+    const panelLabel = options.panelLabel || panel.querySelector('.panel-title')?.textContent || 'Panel';
+    const minWidth = options.minWidth ?? 176;
+    const minHeight = options.minHeight ?? 192;
+    let lastApplied = { w: 0, h: 0 };
+    let sessionSaved = null;
+
+    if (sessionOnly && storageKey) {
+      try { localStorage.removeItem(storageKey); } catch {}
+    }
+
     const isVisible = () => isPopover
       ? (typeof panel.showPopover === 'function' ? panel.matches(':popover-open') : !panel.hidden)
       : !panel.hidden;
+
+    const getViewport = () => {
+      const vw = document.documentElement.clientWidth || window.innerWidth;
+      const viewport = window.visualViewport;
+      const vh = viewport?.scale === 1 ? Math.min(window.innerHeight, viewport.height) : window.innerHeight;
+      return { vw, vh };
+    };
 
     const getAnchorRect = () => {
       const anchor = document.querySelector(anchorSelector);
@@ -871,8 +777,7 @@
     };
 
     const clampPos = (left, top, width) => {
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
+      const { vw, vh } = getViewport();
       const minLeft = Math.min(8, -(width - 100));
       const maxLeft = Math.max(8, vw - 100);
       return {
@@ -881,33 +786,169 @@
       };
     };
 
-    const placePanel = () => {
-      const vw = document.documentElement.clientWidth || window.innerWidth;
-      const vh = window.innerHeight;
+    const clampSize = (width, height) => {
+      const { vw, vh } = getViewport();
+      const maxW = Math.max(160, vw - 16);
+      const maxH = Math.max(176, vh - 16);
+      const minW = Math.min(minWidth, maxW);
+      const minH = Math.min(minHeight, maxH);
+      return {
+        width: Math.round(Math.min(Math.max(minW, width), maxW)),
+        height: Math.round(Math.min(Math.max(minH, height), maxH))
+      };
+    };
+
+    const readSavedState = () => {
+      if (sessionOnly) return sessionSaved;
+      if (!storageKey) return null;
+      try {
+        const raw = localStorage.getItem(storageKey);
+        return raw ? JSON.parse(raw) : null;
+      } catch {
+        return null;
+      }
+    };
+
+    const clearSavedState = () => {
+      sessionSaved = null;
+      if (!sessionOnly && storageKey) {
+        try { localStorage.removeItem(storageKey); } catch {}
+      }
+    };
+
+    const savePanelState = () => {
+      if (!isVisible()) return;
+      const rect = panel.getBoundingClientRect();
+      if (rect.width < 100 || rect.height < 100) return;
+      const data = { left: Math.round(rect.left), top: Math.round(rect.top) };
+      if (resizable) {
+        data.width = Math.round(rect.width);
+        data.height = Math.round(rect.height);
+      }
+      if (sessionOnly) {
+        sessionSaved = data;
+        return;
+      }
+      if (!storageKey) return;
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(data));
+      } catch {}
+    };
+
+    const updateDockButton = () => {
+      if (!dockButton) return;
+      const undocked = panel.dataset.moved === '1';
+      dockButton.title = undocked
+        ? `Dock ${panelLabel} back over Channel Memory`
+        : `Undock and expand ${panelLabel} to large centered view`;
+      dockButton.setAttribute('aria-label', undocked
+        ? `Dock ${panelLabel} over Channel Memory`
+        : `Undock and expand ${panelLabel}`);
+    };
+
+    const setMoved = moved => {
+      if (moved) panel.dataset.moved = '1';
+      else delete panel.dataset.moved;
+      updateDockButton();
+    };
+
+    const placeDocked = () => {
+      const { vw, vh } = getViewport();
       const anchorRect = getAnchorRect();
+      const scroller = panel.querySelector('.decoder-transcript');
+      const atBottom = scroller && (scroller.scrollHeight - scroller.scrollTop <= scroller.clientHeight + 8);
+      setMoved(false);
+      if (dockButton && anchorRect && !isPopover) {
+        const w = Math.round(anchorRect.width);
+        const h = Math.round(anchorRect.height);
+        panel.style.width = `${w}px`;
+        panel.style.height = `${h}px`;
+        panel.style.left = `${Math.round(anchorRect.left)}px`;
+        panel.style.top = `${Math.round(anchorRect.top)}px`;
+        lastApplied = { w, h };
+        if (atBottom) scroller.scrollTop = scroller.scrollHeight;
+        return;
+      }
       const width = anchorRect ? Math.min(Math.max(anchorRect.width, 190), vw - 16) : Math.min(280, vw - 16);
       const height = anchorRect ? Math.min(Math.max(anchorRect.height, 180), vh - 16) : Math.min(320, vh - 16);
       if (!isPopover) {
-        panel.style.width = `${Math.round(width)}px`;
-        panel.style.height = `${Math.round(height)}px`;
+        const w = Math.round(width);
+        const h = Math.round(height);
+        panel.style.width = `${w}px`;
+        panel.style.height = `${h}px`;
+        lastApplied = { w, h };
       }
-      let saved = null;
-      try {
-        const raw = localStorage.getItem(storageKey);
-        if (raw) saved = JSON.parse(raw);
-      } catch {}
-      let pos;
-      if (saved && Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
-        pos = clampPos(saved.left, saved.top, width);
-        panel.dataset.moved = '1';
-      } else if (anchorRect) {
-        pos = clampPos(anchorRect.left, anchorRect.top, width);
-      } else {
-        pos = clampPos((vw - width) / 2, (vh - height) / 2, width);
+      const pos = anchorRect
+        ? clampPos(anchorRect.left, anchorRect.top, width)
+        : clampPos((vw - width) / 2, (vh - height) / 2, width);
+      panel.style.left = `${pos.left}px`;
+      panel.style.top = `${pos.top}px`;
+      if (atBottom) scroller.scrollTop = scroller.scrollHeight;
+    };
+
+    const expandCentered = () => {
+      const { vw, vh } = getViewport();
+      const scroller = panel.querySelector('.decoder-transcript');
+      const atBottom = scroller && (scroller.scrollHeight - scroller.scrollTop <= scroller.clientHeight + 8);
+      const consoleBounds = receiverConsole.getBoundingClientRect();
+      const baseW = consoleBounds.width > 0 ? Math.min(vw, consoleBounds.width) : vw;
+      const clamped = clampSize(baseW * 0.8, vh * 0.8);
+      const left = Math.max(8, Math.round((vw - clamped.width) / 2));
+      const top = Math.max(8, Math.round((vh - clamped.height) / 2));
+      setMoved(true);
+      panel.style.width = `${clamped.width}px`;
+      panel.style.height = `${clamped.height}px`;
+      panel.style.left = `${left}px`;
+      panel.style.top = `${top}px`;
+      lastApplied = { w: clamped.width, h: clamped.height };
+      if (atBottom) scroller.scrollTop = scroller.scrollHeight;
+      savePanelState();
+    };
+
+    const placePanel = () => {
+      const saved = readSavedState();
+      if (!saved || !Number.isFinite(saved.left) || !Number.isFinite(saved.top)) {
+        placeDocked();
+        return;
       }
+      const { vw, vh } = getViewport();
+      const anchorRect = getAnchorRect();
+      let width = anchorRect
+        ? Math.min(Math.max(anchorRect.width, resizable ? minWidth : 190), vw - 16)
+        : Math.min(280, vw - 16);
+      let height = anchorRect
+        ? Math.min(Math.max(anchorRect.height, resizable ? minHeight : 180), vh - 16)
+        : Math.min(320, vh - 16);
+      if (resizable && Number.isFinite(saved.width) && Number.isFinite(saved.height)) {
+        const clamped = clampSize(saved.width, saved.height);
+        width = clamped.width;
+        height = clamped.height;
+      }
+      setMoved(true);
+      if (!isPopover) {
+        const w = Math.round(width);
+        const h = Math.round(height);
+        panel.style.width = `${w}px`;
+        panel.style.height = `${h}px`;
+        lastApplied = { w, h };
+      }
+      const pos = clampPos(saved.left, saved.top, width);
       panel.style.left = `${pos.left}px`;
       panel.style.top = `${pos.top}px`;
     };
+
+    if (dockButton) {
+      updateDockButton();
+      dockButton.addEventListener('click', () => {
+        if (panel.dataset.moved === '1') {
+          clearSavedState();
+          placeDocked();
+        } else {
+          expandCentered();
+        }
+        bringToFront(panel);
+      });
+    }
 
     let drag = null;
     panel.addEventListener('pointerdown', () => bringToFront(panel));
@@ -936,22 +977,31 @@
       );
       panel.style.left = `${pos.left}px`;
       panel.style.top = `${pos.top}px`;
-      panel.dataset.moved = '1';
+      setMoved(true);
     });
     const endDrag = event => {
       if (!drag || event.pointerId !== drag.pointerId) return;
       try { handle.releasePointerCapture(event.pointerId); } catch {}
-      const rect = panel.getBoundingClientRect();
       drag = null;
-      try {
-        localStorage.setItem(storageKey, JSON.stringify({
-          left: Math.round(rect.left),
-          top: Math.round(rect.top)
-        }));
-      } catch {}
+      savePanelState();
     };
     handle.addEventListener('pointerup', endDrag);
     handle.addEventListener('pointercancel', endDrag);
+
+    if (resizable) {
+      new ResizeObserver(() => {
+        if (!isVisible() || drag) return;
+        const rect = panel.getBoundingClientRect();
+        const rw = Math.round(rect.width);
+        const rh = Math.round(rect.height);
+        if (rw < 100 || rh < 100) return;
+        if (rw !== lastApplied.w || rh !== lastApplied.h) {
+          lastApplied = { w: rw, h: rh };
+          setMoved(true);
+          savePanelState();
+        }
+      }).observe(panel);
+    }
 
     if (isPopover && typeof panel.showPopover === 'function') {
       panel.addEventListener('toggle', event => {
@@ -969,71 +1019,52 @@
       }).observe(panel, {attributes: true, attributeFilter: ['hidden']});
     }
 
+    const syncDockedOnScroll = () => {
+      if (isVisible() && panel.dataset.moved !== '1') placeDocked();
+    };
+    window.addEventListener('scroll', syncDockedOnScroll, { passive: true });
+    consoleFrame.addEventListener('scroll', syncDockedOnScroll, { passive: true });
+
     window.addEventListener('resize', () => {
       if (!isVisible()) return;
       if (panel.dataset.moved === '1') {
         const rect = panel.getBoundingClientRect();
-        const pos = clampPos(rect.left, rect.top, rect.width);
+        let w = rect.width;
+        if (resizable) {
+          const clamped = clampSize(rect.width, rect.height);
+          w = clamped.width;
+          panel.style.width = `${clamped.width}px`;
+          panel.style.height = `${clamped.height}px`;
+          lastApplied = { w: clamped.width, h: clamped.height };
+        }
+        const pos = clampPos(rect.left, rect.top, w);
         panel.style.left = `${pos.left}px`;
         panel.style.top = `${pos.top}px`;
       } else {
-        placePanel();
+        placeDocked();
       }
     });
   }
 
-  makeMovableFixedPanel(document.getElementById('hfdl-decode-panel'), '.cw-decode-heading', '.memory-panel-slot', 'hfdlPanelPos', false);
+  makeMovableFixedPanel(document.getElementById('cw-decode-panel'), '.cw-decode-heading', '.memory-panel-slot', 'cwPanelRect', false, {
+    resizable: true,
+    sessionOnly: true,
+    dockButtonSelector: '#cw-decode-dock',
+    panelLabel: 'CW Decoder',
+    minWidth: 176,
+    minHeight: 192
+  });
+  makeMovableFixedPanel(document.getElementById('hfdl-decode-panel'), '.cw-decode-heading', '.memory-panel-slot', 'hfdlPanelPos', false, {
+    resizable: true,
+    sessionOnly: true,
+    dockButtonSelector: '#hfdl-decode-dock',
+    panelLabel: 'HFDL Decoder',
+    minWidth: 176,
+    minHeight: 192
+  });
   makeMovableFixedPanel(document.getElementById('rf-notch-settings'), '.rf-notch-heading', '.meter-panel-slot', 'notchPanelPos', false);
   makeMovableFixedPanel(document.getElementById('sq_controls'), '.squelch-heading', '.meter-panel', 'sqPanelPos', true);
   makeMovableFixedPanel(document.getElementById('nb_controls'), '.squelch-heading', '.meter-panel', 'nbPanelPos', true);
-
-  for (const transcript of document.querySelectorAll('.decoder-panel .decoder-transcript')) {
-    const panel = transcript.closest('.decoder-panel');
-    const actions = panel.querySelector('.cw-decode-actions');
-    const hint = transcript.title;
-    const description = transcript.getAttribute('aria-description');
-    const expand = () => {
-      if (expandedTranscript || panel.hidden) return;
-      const scrollTop = transcript.scrollTop;
-      const atEnd = transcript.scrollHeight - scrollTop <= transcript.clientHeight + 8;
-      expandedTranscript = {panel, transcript, actions, hint, description};
-      transcriptTitle.textContent = panel.querySelector('.panel-title').textContent;
-      transcript.removeAttribute('title');
-      transcript.removeAttribute('aria-description');
-      transcriptDialog.append(transcript, actions);
-      transcriptDialog.show();
-      restoreOrCenterTranscriptRect();
-      bringToFront(transcriptDialog);
-      transcript.scrollTop = atEnd ? transcript.scrollHeight : scrollTop;
-      decoderPanelObserver.observe(panel, {attributes: true, attributeFilter: ['hidden']});
-    };
-    transcript.addEventListener('click', expand);
-    transcript.addEventListener('keydown', event => {
-      if (event.key !== 'Enter' || expandedTranscript) return;
-      event.preventDefault();
-      event.stopPropagation();
-      expand();
-    });
-  }
-  transcriptDialog.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      transcriptDialog.close();
-    }
-    event.stopPropagation();
-  });
-  transcriptDialog.addEventListener('close', () => {
-    if (!expandedTranscript) return;
-    saveTranscriptRect();
-    const {panel, transcript, actions, hint, description} = expandedTranscript;
-    decoderPanelObserver.disconnect();
-    expandedTranscript = null;
-    transcript.title = hint;
-    transcript.setAttribute('aria-description', description);
-    panel.append(transcript, actions);
-    transcript.scrollTop = transcript.scrollHeight;
-    if (!panel.hidden) transcript.focus({preventScroll: true});
-  });
 
   canvas.addEventListener('keydown', (event) => spectrum?.onKeypress(event));
   new ResizeObserver(() => {

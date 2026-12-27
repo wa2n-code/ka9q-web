@@ -9,19 +9,19 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.95.2">
-  <script src="colormap.js?v=2.95.2" defer></script>
-  <script src="spectrum.js?v=2.95.2" defer></script>
-  <script src="lr.js?v=2.95.2" defer></script>
-  <script src="cw-decoder.js?v=2.95.2" defer></script>
-  <script src="hfdl-decoder.js?v=2.95.2" defer></script>
-  <script src="rf-notch.js?v=2.95.2" defer></script>
-  <script src="pcm-player.js?v=2.95.2" defer></script>
-  <script src="opus-decoder.min.js?v=2.95.2" defer></script>
-  <script src="audio-output.js?v=2.95.2" defer></script>
-  <script src="radio.js?v=2.95.2" defer></script>
-  <script src="smeter.js?v=2.95.2" defer></script>
-  <script src="receiver-ui.js?v=2.95.2" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.95.3">
+  <script src="colormap.js?v=2.95.3" defer></script>
+  <script src="spectrum.js?v=2.95.3" defer></script>
+  <script src="lr.js?v=2.95.3" defer></script>
+  <script src="cw-decoder.js?v=2.95.3" defer></script>
+  <script src="hfdl-decoder.js?v=2.95.3" defer></script>
+  <script src="rf-notch.js?v=2.95.3" defer></script>
+  <script src="pcm-player.js?v=2.95.3" defer></script>
+  <script src="opus-decoder.min.js?v=2.95.3" defer></script>
+  <script src="audio-output.js?v=2.95.3" defer></script>
+  <script src="radio.js?v=2.95.3" defer></script>
+  <script src="smeter.js?v=2.95.3" defer></script>
+  <script src="receiver-ui.js?v=2.95.3" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -75,7 +75,15 @@
           <section class="panel decoder-panel" id="cw-decode-panel" aria-labelledby="cw-decode-title" hidden>
             <div class="cw-decode-heading">
               <h2 class="panel-title" id="cw-decode-title">CW Decoder</h2>
-              <button type="button" id="cw-decode-close">Close</button>
+              <div class="cw-decode-heading-actions">
+                <button type="button" id="cw-decode-dock" class="panel-dock-button" aria-label="Undock and expand CW Decoder" title="Undock and expand CW Decoder to large centered view">
+                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path class="dock-icon-expand" d="M8 13V3M4 7l4-4 4 4"></path>
+                    <path class="dock-icon-dock" d="M8 3v10M4 9l4 4 4-4"></path>
+                  </svg>
+                </button>
+                <button type="button" id="cw-decode-close">Close</button>
+              </div>
             </div>
             <div class="cw-decode-options">
               <label><input type="checkbox" id="cw-auto-pitch" checked> Auto Pitch</label>
@@ -93,7 +101,7 @@
               </div>
               <span aria-hidden="true">+120 Hz</span>
             </div>
-            <textarea class="decoder-transcript" id="cw-transcript" readonly spellcheck="false" aria-label="Decoded CW text" aria-description="Press Enter to enlarge" title="Click or tap to enlarge"></textarea>
+            <textarea class="decoder-transcript" id="cw-transcript" readonly spellcheck="false" aria-label="Decoded CW text"></textarea>
             <div class="cw-decode-actions">
               <button type="button" id="cw-save-text" title="Download the captured CW text" disabled>Save Text</button>
               <button type="button" id="cw-copy-text" disabled>Copy</button>
@@ -103,15 +111,24 @@
           <section class="panel decoder-panel" id="hfdl-decode-panel" aria-labelledby="hfdl-decode-title" hidden>
             <div class="cw-decode-heading">
               <h2 class="panel-title" id="hfdl-decode-title">HFDL Decoder</h2>
-              <button type="button" id="hfdl-decode-close">Close</button>
+              <div class="cw-decode-heading-actions">
+                <button type="button" id="hfdl-decode-dock" class="panel-dock-button" aria-label="Undock and expand HFDL Decoder" title="Undock and expand HFDL Decoder to large centered view">
+                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path class="dock-icon-expand" d="M8 13V3M4 7l4-4 4 4"></path>
+                    <path class="dock-icon-dock" d="M8 3v10M4 9l4 4 4-4"></path>
+                  </svg>
+                </button>
+                <button type="button" id="hfdl-decode-close">Close</button>
+              </div>
             </div>
             <div class="cw-decode-status-row">
               <span id="hfdl-decode-status" role="status"></span>
               <span id="hfdl-decode-frequency"></span>
             </div>
-            <textarea class="decoder-transcript" id="hfdl-transcript" readonly spellcheck="false" aria-label="Decoded HFDL text" aria-description="Press Enter to enlarge" title="Click or tap to enlarge"></textarea>
+            <textarea class="decoder-transcript" id="hfdl-transcript" readonly spellcheck="false" aria-label="Decoded HFDL text"></textarea>
             <div class="cw-decode-actions">
-              <button type="button" id="hfdl-save-text" disabled>Save Text</button>
+              <button type="button" id="hfdl-save-text" title="Download the captured HFDL text" disabled>Save Text</button>
+              <button type="button" id="hfdl-copy-text" disabled>Copy</button>
               <button type="button" id="hfdl-clear-text" disabled>Clear</button>
             </div>
           </section>
@@ -590,13 +607,6 @@
     </aside>
     </div>
 
-    <dialog id="decoder-transcript-dialog" class="transcript-dialog" aria-labelledby="decoder-transcript-title">
-      <div class="cw-decode-heading">
-        <h2 class="panel-title" id="decoder-transcript-title"></h2>
-        <form method="dialog"><button type="submit" autofocus>Close</button></form>
-      </div>
-    </dialog>
-
     <dialog id="parametrics" class="scrolling-dialog modeless-dialog" aria-labelledby="parametrics-title">
       <div class="dialog-header">
         <h2 class="panel-title" id="parametrics-title">Detailed Parametrics</h2>
@@ -738,7 +748,7 @@
               <li>Audio starts when connected unless "Start audio on launch" is unchecked in Advanced Controls. If the browser blocks autoplay, click or press a key to enable sound.</li>
               <li>In CWU or CWL, start audio and press CW in the Decoders panel. Set Pitch in Hz or leave it blank to follow the receiver’s CW pitch. The tuning meter shows the carrier’s offset from that pitch. Auto Pitch follows a nearby tone. Save Text downloads the transcript as a .txt file.</li>
               <li>Tune to an HFDL channel and press HFDL in the Decoders panel. The panel shows decoded text when HFDL is enabled on the server. It follows Main Tuning while open. Close the decoder panel to stop decoding.</li>
-              <li>Tap or click the CW or HFDL text area to enlarge it. Close the larger window to return to the decoder panel.</li>
+              <li>Drag the CW or HFDL Decoder by its title bar to move it, drag its corner to resize it, or click the arrow button next to Close to expand it to a large centered window (up arrow) or dock it back over Channel Memory (down arrow).</li>
               <li>Open External to route receiver audio to a playback device on your computer. Select the paired recording device in your external decoder.</li>
               <li>In USB, LSB, CWU, or CWL, press Notch Filter in the Filters panel to view the RF Notch controls over the meter. Use Set Notch 1, Set Notch 2, or Set Notch 3, then click or tap the spectrum to place it. You can also enter an exact frequency and width. The Notch panel stays open while you adjust or retune until you press Close.</li>
               <li>Squelch, Noise Blk., and any configured notches continue to operate when their settings panels are closed.</li>
@@ -783,6 +793,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.95.3: Made the CW and HFDL Decoder panels modeless, draggable by their title bars, and directly resizable, starting docked over Channel Memory with a dual-function arrow button next to Close to expand/center (~80% view) or redock onto Channel Memory (removing the separate enlarged transcript popup).</li>
             <li>v2.95.2: Added a Pause spectrum when hidden option in Advanced Controls to automatically stop spectrum/waterfall streaming while minimized or backgrounded, and added a synchronized Pause button with active highlight in the Zoom panel.</li>
             <li>v2.95.1: Made the Detailed Parametrics and Advanced Controls dialogs modeless, draggable by their title bars, and resizable with remembered size and position; added a Disable screensaver option in Advanced Controls (Screen Wake Lock API with muted video fallback for HTTP/legacy browsers across desktop and mobile).</li>
             <li>v2.95.0: Added live Network Bandwidth controls (WS Deflate, 60 ms Opus, bin reduction, presets, RX rate); Filters &amp; Decoders panels with optional HFDL, External audio, draggable panels, resizable transcripts, pause-on-squelch recording, and 20/50 Hz per-mode steps.</li>
