@@ -17,7 +17,9 @@
     ['gain', 68], ['headroom', 63], ['threshold', 67], ['hang', 64], ['recovery', 65]
   ].map(([name, type]) => {
     const input = manual.elements.namedItem(name);
-    return { name, type, input, min: Number(input.dataset.min ?? input.min), max: Number(input.dataset.max ?? input.max) };
+    const min = Number(input.dataset.min ?? input.min);
+    const max = Number(input.dataset.max ?? input.max);
+    return { name, type, input, min, max, step: Number(input.dataset.step ?? 1) };
   });
 
   let connection = null;
@@ -39,6 +41,15 @@
     if (input.type === 'number') return input.valueAsNumber;
     const value = input.value.trim().replace(/^−/, '-');
     return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value) ? Number(value) : NaN;
+  }
+
+  function stepValue({ input, min, max, step }, direction) {
+    if (input.matches(':disabled')) return;
+    const entered = readValue(input);
+    const current = Number.isFinite(entered) ? entered : Number(input.placeholder);
+    const next = Math.max(min, Math.min(max, current + direction * step));
+    input.value = String(Number(next.toFixed(6)));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
   function appliesTo(name, automatic) {
@@ -65,7 +76,7 @@
   function showManualFields() {
     for (const { name, input } of parameters) {
       const applicable = appliesTo(name, enabled.value === '1');
-      input.parentElement.hidden = input.disabled = !applicable;
+      input.closest('.agc-field').hidden = input.disabled = !applicable;
       input.required = applicable && name === 'gain';
     }
   }
@@ -127,6 +138,17 @@
 
   for (const button of presets.querySelectorAll('button')) {
     button.addEventListener('click', () => apply(presetSettings[button.dataset.agcPreset]));
+  }
+  for (const parameter of parameters) {
+    const { input } = parameter;
+    for (const button of input.parentElement.querySelectorAll('[data-agc-step]')) {
+      button.addEventListener('click', () => stepValue(parameter, Number(button.dataset.agcStep)));
+    }
+    input.addEventListener('keydown', event => {
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      event.preventDefault();
+      stepValue(parameter, event.key === 'ArrowUp' ? 1 : -1);
+    });
   }
   manual.addEventListener('input', event => {
     edited = true;
