@@ -289,17 +289,19 @@ The current version and build index appear in Detailed Parametrics and Help / Ab
 
 ### Receiver layout
 
-The column between **Main Tuning** and the **Zoom** and **Audio** stack contains equal-sized **Filters** and **Decoders** panels. Filters holds **Squelch**, **Noise Blk.**, and **Notch Filter**. Decoders holds **CW**, **HFDL**, and **External**.
+Version 2.95.6 connects the Receiver AGC panel to its private radiod channel. The receiver layout also includes External decoder audio in Advanced Controls, the L/R Pan fader that brightens toward the selected side, and a taller panel above Decoders.
+
+The column between **Main Tuning** and the **Zoom** and **Audio** stack contains two panels. The taller top panel holds **Squelch**, **Noise Blk.**, **Notch**, and **AGC**. The **Decoders** panel holds **CW** and **HFDL**. The **L/R Pan** track in Audio brightens toward the selected side and is evenly lit at center.
 
 ### Floating panels and transcripts
 
-Drag the title bar of the **HFDL**, **RF Notch**, **Squelch**, or **Noise Blanker** panel to move it. HFDL initially opens over Channel Memory. The three filter panels initially open near the signal meter. Move a panel aside to use the controls underneath while it stays open. The browser saves each position for the next time you open the panel.
+Drag the title bar of the **RF Notch**, **Squelch**, or **Noise Blanker** panel to move it. These panels initially open near the signal meter. Move a panel aside to use the controls underneath while it stays open. The browser saves each position for the next time you open the panel.
 
-Tap or click the CW or HFDL text area to open the expanded transcript. Drag its title bar to move it and use the resize handle to change its size. Text wraps to fit the window. The browser remembers the window's size and position, and the transcript keeps updating while you use the receiver controls. Use **Save Text** to download it. Click **Close**, or press **Esc** while the window has focus, to return the text to the decoder panel. With keyboard focus on the text area, you can also press **Enter** to expand it.
+The CW and HFDL decoders open over Channel Memory. Drag the title bar to move the decoder, drag its corner to resize it, or use the arrow next to **Close** to expand it in the center of the screen or dock it back over Channel Memory. The transcript keeps updating while you use the receiver controls. Use **Save Text** to download it.
 
 ### External decoder audio
 
-Click **External** in the Decoders panel to select an existing playback device when the browser exposes one. Start receiver audio, then select the corresponding recording device in your desktop decoder. This routes the receiver’s PCM or Opus audio for the current page session and requires no microphone permission.
+Open **Advanced Controls → Receiver settings → External decoder audio** to select an existing playback device when the browser exposes one. Start receiver audio, then select the corresponding recording device in your desktop decoder. This routes the receiver’s PCM or Opus audio for the current page session and requires no microphone permission.
 
 Direct selection requires HTTPS or a trusted local address and a browser that supports Web Audio output selection. If the page uses plain HTTP across the network or the browser only lists the default device, use your system’s audio routing. On Windows, leave the web selector on **System default**, start receiver audio, then open **Settings → System → Sound → Volume mixer** and set the browser’s output. For VB-CABLE, select **CABLE Input** for browser playback and **CABLE Output** as the decoder’s recording device. The cable driver provides both devices.
 
@@ -330,17 +332,31 @@ KA9Q_HFDL_DECODER=/usr/local/bin/dumphfdl
 
 ### RF-locked notches
 
-In USB, LSB, CWU, or CWL, press **Notch Filter** in the Filters panel to open the floating RF Notch controls. Click **Set Notch 1**, **Set Notch 2**, or **Set Notch 3**, then click or tap the interfering signal on the spectrum. You can also enter the frequency directly to the nearest Hz. Zoom in for finer placement. The Notch panel stays open while you place notches, adjust widths (5 to 500 Hz, default 30 Hz), clear a notch, or retune, until you press **Close**. In other modes, **Notch Filter** displays a warning.
+In USB, LSB, CWU, or CWL, press **Notch** to open the floating RF Notch controls. Click **Set Notch 1**, **Set Notch 2**, or **Set Notch 3**, then click or tap the interfering signal on the spectrum. You can also enter the frequency directly to the nearest Hz. Zoom in for finer placement. The Notch panel stays open while you place notches, adjust widths (5 to 500 Hz, default 30 Hz), clear a notch, or retune, until you press **Close**. In other modes, **Notch** displays a warning.
 
 The marker stays at that RF frequency when you retune. Each notch returns to **Active** when its frequency is in the received passband and goes to **Standby** when it is outside. In USB and LSB, use the **Passband** controls to include the other side of the tuned frequency when needed. If both sides contain signals at the same offset from the tuned frequency, they share an audio frequency and the notch attenuates both. The browser applies the notches to received PCM or Opus audio before CW decoding and playback.
 
-Use **On** and **Off** at the top of the Notch Filter panel to enable or bypass your configured notches. Closing the panel keeps that setting. The button in Filters is blue when a notch is active and returns to its normal color when inactive. Use **Clear** to remove a notch.
+Use **On** and **Off** at the top of the RF Notch panel to enable or bypass your configured notches. Closing the panel keeps that setting. The **Notch** button is blue when a notch is active and returns to its normal color when inactive. Use **Clear** to remove a notch.
 
 In the Audio panel, the **PCM** checkbox sits between **Start Audio** and **Record**. The **Volume** slider shows 0–100. **Audio rate** is in **Advanced Controls → Receiver settings**.
 
+### Receiver AGC
+
+Open **AGC** for the [Receive Console](https://github.com/wa2zkd/ka9q-receiver-console) settings in AM, SAM, USB, LSB, CWU, and CWL. The presets enable AGC and set the hang time and recovery rate while preserving headroom and threshold.
+
+| Preset | Hang time | Recovery rate |
+| --- | ---: | ---: |
+| Slow | 1.5 s | 6 dB/s |
+| Medium | 1.1 s | 20 dB/s |
+| Fast | 0.2 s | 50 dB/s |
+
+In **Manual**, set headroom, threshold, hang time, and recovery rate as needed. To use fixed gain, switch AGC to **Off**, enter a gain in dB, and click **Apply**. Blank optional fields keep their current settings, shown as placeholders when radiod reports them.
+
+These settings apply to the browser session's private `radiod` demodulator channel. The RX888 front-end RF AGC and other browser sessions are independent. The panel confirms changes from `radiod` status, and the browser remembers confirmed settings for the next connection. Deploy the updated worker and web files together.
+
 ### Experimental squelch and noise blanker
 
-In the Filters panel, **Squelch** opens Voice Squelch in AM, SAM, USB, and LSB, and FM Squelch in FM mode. **Noise Blk.** opens a separate panel for the Noise Blanker. Both features are off by default and process the left and right playback channels together, preserving the L/R pan setting. The browser remembers your settings after a reload. **FM Monitor** starts off each time.
+**Squelch** opens Voice Squelch in AM, SAM, USB, and LSB, and FM Squelch in FM mode. **Noise Blk.** opens a separate panel for the Noise Blanker. Both features are off by default and process the left and right playback channels together, preserving the L/R pan setting. The browser remembers your settings after a reload. **FM Monitor** starts off each time.
 
 Use **On** and **Off** at the top of either settings panel. The Squelch button is amber while muted and green when audio opens. The **Noise Blk.** button is purple when active. The buttons are white when inactive, and their colors remain visible when the settings panels are closed.
 

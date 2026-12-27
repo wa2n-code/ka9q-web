@@ -1,6 +1,6 @@
 # Squelch and Noise Blanker
 
-**Squelch** and **Noise Blk.** in the Filters panel open separate settings panels. Both features are off by default. When enabled, they process both playback channels and preserve the balance set by **L/R Pan**. The browser remembers the enabled states and control settings after a reload. **FM Monitor** starts off each time.
+**Squelch** and **Noise Blk.** open separate settings panels. Both features are off by default. When enabled, they process both playback channels and preserve the balance set by **L/R Pan**. The browser remembers the enabled states and control settings after a reload. **FM Monitor** starts off each time.
 
 Close either settings panel to return to the meter and keep the current processing settings in effect.
 

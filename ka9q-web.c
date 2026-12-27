@@ -60,7 +60,7 @@
  *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
  * ============================================================================ */
 
-const char *webserver_version = "2.95.5";
+const char *webserver_version = "2.95.6";
 
 /* Synthetic WebSocket RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range) */
 #define WS_RTP_TYPE_STATUS            0x46 /* 70: authoritative channel status TLVs */
@@ -185,6 +185,7 @@ struct session {
   struct pending_cmd pending_cmds[CMD_COUNT];
   unsigned long startup_quiet_until_ms;
   unsigned long last_filter_edge_command_ms;
+  bool agc_controls_ready;
 
   pthread_mutex_t state_mutex;
 
@@ -342,11 +343,10 @@ static bool peek_command_tag(uint8_t const *body, int body_len, uint32_t *out_ta
 }
 
 /*
- * Check whether a specific TLV type appears anywhere in a radiod STATUS payload.
- * Inputs:  buf - TLV payload bytes; len - payload length; want - target status_type
- * Outputs: returns true if TLV type 'want' is found before EOL/end; false otherwise
+ * Return the wire value of a field in a radiod STATUS payload.
  */
-static bool tlv_has_type(uint8_t const *buf, int len, enum status_type want) {
+static const uint8_t *find_status_tlv(const uint8_t *buf, int len, enum status_type want,
+                                      unsigned int *value_len) {
   uint8_t const *cp = buf;
   uint8_t const *end = buf + len;
   while (cp < end) {
@@ -357,20 +357,40 @@ static bool tlv_has_type(uint8_t const *buf, int len, enum status_type want) {
     if (optlen & 0x80) {
       int n = optlen & 0x7f;
       optlen = 0;
-      if (cp + n > end)
+      if (n == 0 || n > (int)sizeof(optlen) || end - cp < n)
         break;
       while (n > 0) {
         optlen = (optlen << 8) | *cp++;
         n--;
       }
     }
-    if (cp + optlen > end)
+    if (optlen > (size_t)(end - cp))
       break;
-    if (type == want)
-      return true;
+    if (type == want) {
+      if (value_len)
+        *value_len = optlen;
+      return cp;
+    }
     cp += optlen;
   }
-  return false;
+  return NULL;
+}
+
+static const struct {
+  enum status_type field;
+  float min, max;
+} agc_parameters[] = {
+  { GAIN,              -120, 120 },
+  { HEADROOM,          -120,   0 },
+  { AGC_THRESHOLD,     -120,   0 },
+  { AGC_HANGTIME,         0,  60 },
+  { AGC_RECOVERY_RATE,    0, 120 },
+};
+
+static bool agc_mode_supported(const char *mode) {
+  return strcasecmp(mode, "am") == 0 || strcasecmp(mode, "sam") == 0 ||
+         strcasecmp(mode, "usb") == 0 || strcasecmp(mode, "lsb") == 0 ||
+         strcasecmp(mode, "cwu") == 0 || strcasecmp(mode, "cwl") == 0;
 }
 
 #define STATUS_QUEUE_SIZE 64
@@ -695,6 +715,7 @@ static void control_set_mode_ex(struct session *sp, const char *str, bool is_ret
 
   pthread_mutex_lock(&sp->state_mutex);
   bool const use_opus = sp->opus_active;
+  sp->agc_controls_ready = false;
   strlcpy(sp->requested_preset, str, sizeof(sp->requested_preset));
   pthread_mutex_unlock(&sp->state_mutex);
 
@@ -730,6 +751,59 @@ static void control_set_mode_ex(struct session *sp, const char *str, bool is_ret
     usleep(CONTROL_USLEEP_US);
   }
   pthread_mutex_unlock(&ctl_mutex);
+}
+
+/* Set demodulator AGC on this browser's receive channel only. The browser
+ * confirms the settings from the next settled radiod status packets. */
+static const char *control_set_agc(struct session *sp, char *args) {
+  char *mode = strsep(&args, ":");
+  char *enabled = strsep(&args, ":");
+  if (!agc_mode_supported(mode) || !enabled || (strcmp(enabled, "0") && strcmp(enabled, "1")))
+    return "AGC is available in AM, SAM, USB, LSB, CWU and CWL.";
+
+  bool const automatic = *enabled == '1';
+  uint8_t packet[PKTSIZE];
+  uint8_t *bp = packet;
+  *bp++ = CMD;
+  encode_int32(&bp, OUTPUT_SSRC, sp->ssrc);
+  encode_int(&bp, LIFETIME, DEFAULT_CHANNEL_LIFETIME);
+  encode_int32(&bp, COMMAND_TAG, arc4random());
+  encode_bool(&bp, AGC_ENABLE, automatic);
+
+  for (size_t i = 0; i < sizeof(agc_parameters) / sizeof(agc_parameters[0]); i++) {
+    char *value = strsep(&args, ":");
+    if (!value)
+      return "Incomplete AGC settings.";
+    enum status_type field = agc_parameters[i].field;
+    if (strcmp(value, "-") == 0) {
+      if (field == GAIN && !automatic)
+        return "Enter a gain before turning AGC off.";
+      continue;
+    }
+    char *end;
+    float const number = strtof(value, &end);
+    if (end == value || *end || !isfinite(number) ||
+        number < agc_parameters[i].min || number > agc_parameters[i].max ||
+        (field == GAIN && automatic) || (!automatic && field != GAIN && field != HEADROOM))
+      return "An AGC setting is out of range.";
+    encode_float(&bp, field, number);
+  }
+  if (args)
+    return "Unexpected AGC settings.";
+  encode_eol(&bp);
+
+  pthread_mutex_lock(&ctl_mutex);
+  pthread_mutex_lock(&sp->state_mutex);
+  bool const ready = sp->agc_controls_ready && !sp->pending_cmds[CMD_MODE].pending &&
+                     strcasecmp(mode, sp->requested_preset) == 0;
+  pthread_mutex_unlock(&sp->state_mutex);
+  int const len = (int)(bp - packet);
+  bool const sent = ready && send(Ctl_fd, packet, len, 0) == len;
+  pthread_mutex_unlock(&ctl_mutex);
+
+  if (!ready)
+    return "Wait for the receiver mode to settle, then try again.";
+  return sent ? NULL : "Could not send AGC settings to radiod.";
 }
 
 /*
@@ -2122,7 +2196,11 @@ static void process_spectrum_packet(struct session *sp, uint8_t *buffer, int rx_
  */
 static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_length, uint64_t pkt_seq) {
   uint8_t output_buffer[PKTSIZE];
-  bool have_shift = tlv_has_type(buffer + 1, rx_length - 1, SHIFT_FREQUENCY);
+  const uint8_t *status = buffer + 1;
+  int const status_len = rx_length - 1;
+  bool have_shift = find_status_tlv(status, status_len, SHIFT_FREQUENCY, NULL) != NULL;
+  unsigned int agc_enabled_len;
+  const uint8_t *agc_enabled = find_status_tlv(status, status_len, AGC_ENABLE, &agc_enabled_len);
   Channel.preset[0] = '\0';
   Channel.tune.freq = NAN;
   decode_radio_status(&Frontend, &Channel, buffer + 1, rx_length - 1);
@@ -2140,6 +2218,10 @@ static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_le
   bool const edges_in_flight    = mode_in_flight || sp->pending_cmds[CMD_EDGES].pending;
   bool const samprate_in_flight = mode_in_flight || sp->pending_cmds[CMD_SAMPRATE].pending;
   bool const filter2_in_flight  = mode_in_flight || sp->pending_cmds[CMD_FILTER2].pending;
+  bool const report_agc = !mode_in_flight && agc_enabled && agc_enabled_len <= 1 &&
+                          agc_mode_supported(Channel.preset);
+  uint32_t const mode_tag = sp->pending_cmds[CMD_MODE].tag;
+  sp->agc_controls_ready = report_agc;
 
   if (!mode_in_flight && Channel.preset[0] != '\0'
       && strcasecmp(sp->requested_preset, Channel.preset) != 0) {
@@ -2196,6 +2278,18 @@ static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_le
     encode_double(&bp, SHIFT_FREQUENCY, Channel.tune.shift);
   if (!mode_in_flight && Channel.preset[0] != '\0')
     encode_string(&bp, PRESET, Channel.preset, strlen(Channel.preset));
+  if (report_agc) {
+    // A PRESET command can reset AGC even if the mode name did not change.
+    encode_int32(&bp, COMMAND_TAG, mode_tag);
+    encode_string(&bp, AGC_ENABLE, agc_enabled, agc_enabled_len);
+    for (size_t i = 0; i < sizeof(agc_parameters) / sizeof(agc_parameters[0]); i++) {
+      enum status_type field = agc_parameters[i].field;
+      unsigned int len;
+      const uint8_t *value = find_status_tlv(status, status_len, field, &len);
+      if (value && len <= sizeof(float))
+        encode_string(&bp, field, value, len);
+    }
+  }
   if (!edges_in_flight) {
     encode_float(&bp, LOW_EDGE, Channel.filter.min_IF);
     encode_float(&bp, HIGH_EDGE, Channel.filter.max_IF);
@@ -2375,6 +2469,19 @@ static void stop_spectrum_if_running(struct session *sp) {
  *          and/or dispatches UDP control commands to radiod
  */
 static void handle_ws_message(struct session *sp, char *tmp) {
+  if (strncmp(tmp, "AGC:", 4) == 0) {
+    tmp += 4;
+    char *id = strsep(&tmp, ":");
+    if (!tmp || !*id || strlen(id) > 10 || id[strspn(id, "0123456789")] != '\0')
+      return;
+    const char *error = control_set_agc(sp, tmp);
+    if (error) {
+      char reply[128];
+      snprintf(reply, sizeof(reply), "AGC:%s:%s", id, error);
+      send_ws_text(sp, reply);
+    }
+    return;
+  }
   char *saveptr = NULL;
   char *token = strtok_r(tmp, ":", &saveptr);
   if (!token || strlen(token) != 1)
