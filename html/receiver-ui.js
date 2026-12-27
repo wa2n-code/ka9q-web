@@ -444,11 +444,17 @@
     cycleFullscreenView();
   });
 
+  const dockedPanelSyncers = [];
+  function syncDockedPanels() {
+    for (const sync of dockedPanelSyncers) sync();
+  }
+
   function fitPhoneConsole() {
     display.style.removeProperty('--phone-waterfall-height');
     if (fullscreenView === 'graphs') return;
     if (!phoneLandscape.matches) {
       receiverConsole.style.removeProperty('--phone-fit');
+      syncDockedPanels();
       return;
     }
 
@@ -471,13 +477,17 @@
     const scale = Math.max(minimumScale, Math.min(widthScale, heightScale));
     receiverConsole.style.setProperty('--phone-fit', Math.floor(scale * 1000) / 1000);
 
-    if (fullscreenPanels) return;
+    if (fullscreenPanels) {
+      syncDockedPanels();
+      return;
+    }
 
     // Fill the first screen with the graph and panels. The footer follows below.
     const baseWaterfall = Number.parseFloat(getComputedStyle(display).getPropertyValue('--phone-waterfall-height'));
     const deckBottom = controlDeck.getBoundingClientRect().bottom + window.scrollY;
     const waterfallHeight = Math.max(12, Math.floor(baseWaterfall + height - deckBottom));
     display.style.setProperty('--phone-waterfall-height', `${waterfallHeight}px`);
+    syncDockedPanels();
   }
 
   function placeDeckDialog(dialog) {
@@ -1022,6 +1032,7 @@
     const syncDockedOnScroll = () => {
       if (isVisible() && panel.dataset.moved !== '1') placeDocked();
     };
+    dockedPanelSyncers.push(syncDockedOnScroll);
     window.addEventListener('scroll', syncDockedOnScroll, { passive: true });
     consoleFrame.addEventListener('scroll', syncDockedOnScroll, { passive: true });
 

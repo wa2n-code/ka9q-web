@@ -9,20 +9,20 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.95.4">
-  <script src="colormap.js?v=2.95.4" defer></script>
-  <script src="spectrum.js?v=2.95.4" defer></script>
-  <script src="lr.js?v=2.95.4" defer></script>
-  <script src="cw-decoder.js?v=2.95.4" defer></script>
-  <script src="hfdl-decoder.js?v=2.95.4" defer></script>
-  <script src="rf-notch.js?v=2.95.4" defer></script>
-  <script src="pcm-player.js?v=2.95.4" defer></script>
-  <script src="opus-decoder.min.js?v=2.95.4" defer></script>
-  <script src="audio-output.js?v=2.95.4" defer></script>
-  <script src="agc.js?v=2.95.4" defer></script>
-  <script src="radio.js?v=2.95.4" defer></script>
-  <script src="smeter.js?v=2.95.4" defer></script>
-  <script src="receiver-ui.js?v=2.95.4" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.95.5">
+  <script src="colormap.js?v=2.95.5" defer></script>
+  <script src="spectrum.js?v=2.95.5" defer></script>
+  <script src="lr.js?v=2.95.5" defer></script>
+  <script src="cw-decoder.js?v=2.95.5" defer></script>
+  <script src="hfdl-decoder.js?v=2.95.5" defer></script>
+  <script src="rf-notch.js?v=2.95.5" defer></script>
+  <script src="pcm-player.js?v=2.95.5" defer></script>
+  <script src="opus-decoder.min.js?v=2.95.5" defer></script>
+  <script src="audio-output.js?v=2.95.5" defer></script>
+  <script src="agc.js?v=2.95.5" defer></script>
+  <script src="radio.js?v=2.95.5" defer></script>
+  <script src="smeter.js?v=2.95.5" defer></script>
+  <script src="receiver-ui.js?v=2.95.5" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -71,66 +71,6 @@
               <button id="export_memories" title="Export all channel memories to file">Export</button>
               <button id="import_memories_btn" title="Import channel memories from file">Import</button>
               <input type="file" id="import_memories" accept="application/json" hidden>
-            </div>
-          </section>
-          <section class="panel decoder-panel" id="cw-decode-panel" aria-labelledby="cw-decode-title" hidden>
-            <div class="cw-decode-heading">
-              <h2 class="panel-title" id="cw-decode-title">CW Decoder</h2>
-              <div class="cw-decode-heading-actions">
-                <button type="button" id="cw-decode-dock" class="panel-dock-button" aria-label="Undock and expand CW Decoder" title="Undock and expand CW Decoder to large centered view">
-                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <path class="dock-icon-expand" d="M8 13V3M4 7l4-4 4 4"></path>
-                    <path class="dock-icon-dock" d="M8 3v10M4 9l4 4 4-4"></path>
-                  </svg>
-                </button>
-                <button type="button" id="cw-decode-close">Close</button>
-              </div>
-            </div>
-            <div class="cw-decode-options">
-              <label><input type="checkbox" id="cw-auto-pitch" checked> Auto Pitch</label>
-              <label for="cw-target-pitch">Pitch <input type="number" id="cw-target-pitch" min="80" max="2000" inputmode="numeric" placeholder="500" title="Decode pitch in Hz. Leave blank to follow the receiver's CW pitch."> Hz</label>
-            </div>
-            <div class="cw-decode-status-row">
-              <span id="cw-decode-status" role="status">Start Audio to decode.</span>
-              <span id="cw-decode-frequency"></span>
-              <span id="cw-decode-speed"></span>
-            </div>
-            <div class="cw-tuning" title="Carrier offset from the selected decode pitch">
-              <span aria-hidden="true">−120</span>
-              <div id="cw-tuning-meter" role="meter" aria-label="CW pitch offset" aria-valuemin="-120" aria-valuemax="120" aria-valuenow="0" aria-valuetext="No carrier">
-                <span id="cw-tuning-mark" hidden></span>
-              </div>
-              <span aria-hidden="true">+120 Hz</span>
-            </div>
-            <textarea class="decoder-transcript" id="cw-transcript" readonly spellcheck="false" aria-label="Decoded CW text"></textarea>
-            <div class="cw-decode-actions">
-              <button type="button" id="cw-save-text" title="Download the captured CW text" disabled>Save Text</button>
-              <button type="button" id="cw-copy-text" disabled>Copy</button>
-              <button type="button" id="cw-clear-text" disabled>Clear</button>
-            </div>
-          </section>
-          <section class="panel decoder-panel" id="hfdl-decode-panel" aria-labelledby="hfdl-decode-title" hidden>
-            <div class="cw-decode-heading">
-              <h2 class="panel-title" id="hfdl-decode-title">HFDL Decoder</h2>
-              <div class="cw-decode-heading-actions">
-                <button type="button" id="hfdl-decode-dock" class="panel-dock-button" aria-label="Undock and expand HFDL Decoder" title="Undock and expand HFDL Decoder to large centered view">
-                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <path class="dock-icon-expand" d="M8 13V3M4 7l4-4 4 4"></path>
-                    <path class="dock-icon-dock" d="M8 3v10M4 9l4 4 4-4"></path>
-                  </svg>
-                </button>
-                <button type="button" id="hfdl-decode-close">Close</button>
-              </div>
-            </div>
-            <div class="cw-decode-status-row">
-              <span id="hfdl-decode-status" role="status"></span>
-              <span id="hfdl-decode-frequency"></span>
-            </div>
-            <textarea class="decoder-transcript" id="hfdl-transcript" readonly spellcheck="false" aria-label="Decoded HFDL text"></textarea>
-            <div class="cw-decode-actions">
-              <button type="button" id="hfdl-save-text" title="Download the captured HFDL text" disabled>Save Text</button>
-              <button type="button" id="hfdl-copy-text" disabled>Copy</button>
-              <button type="button" id="hfdl-clear-text" disabled>Clear</button>
             </div>
           </section>
         </div>
@@ -425,110 +365,6 @@
               <output id="ovl-value" class="meter-bar ovl-bar" aria-labelledby="ovl-label">0/s</output>
             </div>
           </section>
-          <section id="rf-notch-settings" class="panel" aria-labelledby="rf-notch-title" hidden>
-            <div class="rf-notch-heading">
-              <h2 class="panel-title" id="rf-notch-title">RF Notch</h2>
-              <button type="button" id="close-notch-settings">Close</button>
-            </div>
-            <div class="filter-power-row">
-              <div class="filter-power" id="notch-power" role="group" aria-label="Notch power">
-                <label><input type="radio" name="notch-power" value="off"> <span>Off</span></label>
-                <label><input type="radio" name="notch-power" value="on" id="notch-enabled" checked> <span>On</span></label>
-              </div>
-              <span id="notch-power-status" role="status">Set a notch below.</span>
-            </div>
-            <p id="notch-mode-warning" role="status" hidden>RF notches are available in SSB (USB/LSB) and CW (CWU/CWL) only.</p>
-            <div class="rf-notch-slots">
-              <div class="rf-notch-row" data-notch-slot>
-                <div class="rf-notch-field">
-                  <label for="notch-1-frequency">Notch 1 (kHz)</label>
-                  <div class="notch-stepper">
-                    <input type="number" id="notch-1-frequency" min="0" step="0.001" inputmode="decimal" data-notch-frequency>
-                    <div class="notch-caret-buttons">
-                      <button type="button" aria-label="Increase notch 1 frequency" data-notch-freq-step="1" disabled>▴</button>
-                      <button type="button" aria-label="Decrease notch 1 frequency" data-notch-freq-step="-1" disabled>▾</button>
-                    </div>
-                  </div>
-                </div>
-                <div class="rf-notch-field">
-                  <label for="notch-1-width">Width (Hz)</label>
-                  <div class="notch-stepper">
-                    <input type="number" id="notch-1-width" min="5" max="500" step="1" value="30" inputmode="numeric" data-notch-width>
-                    <div class="notch-caret-buttons">
-                      <button type="button" aria-label="Increase notch 1 width" data-notch-width-step="1">▴</button>
-                      <button type="button" aria-label="Decrease notch 1 width" data-notch-width-step="-1">▾</button>
-                    </div>
-                  </div>
-                </div>
-                <div class="rf-notch-footer">
-                  <span data-notch-status></span>
-                  <div class="rf-notch-actions">
-                    <button type="button" id="set-notch-1" aria-pressed="false" title="Click or tap the spectrum to select the RF frequency for notch 1">Set Notch 1</button>
-                    <button type="button" aria-label="Clear notch 1" data-notch-clear disabled>Clear</button>
-                  </div>
-                </div>
-              </div>
-              <div class="rf-notch-row" data-notch-slot>
-                <div class="rf-notch-field">
-                  <label for="notch-2-frequency">Notch 2 (kHz)</label>
-                  <div class="notch-stepper">
-                    <input type="number" id="notch-2-frequency" min="0" step="0.001" inputmode="decimal" data-notch-frequency>
-                    <div class="notch-caret-buttons">
-                      <button type="button" aria-label="Increase notch 2 frequency" data-notch-freq-step="1" disabled>▴</button>
-                      <button type="button" aria-label="Decrease notch 2 frequency" data-notch-freq-step="-1" disabled>▾</button>
-                    </div>
-                  </div>
-                </div>
-                <div class="rf-notch-field">
-                  <label for="notch-2-width">Width (Hz)</label>
-                  <div class="notch-stepper">
-                    <input type="number" id="notch-2-width" min="5" max="500" step="1" value="30" inputmode="numeric" data-notch-width>
-                    <div class="notch-caret-buttons">
-                      <button type="button" aria-label="Increase notch 2 width" data-notch-width-step="1">▴</button>
-                      <button type="button" aria-label="Decrease notch 2 width" data-notch-width-step="-1">▾</button>
-                    </div>
-                  </div>
-                </div>
-                <div class="rf-notch-footer">
-                  <span data-notch-status></span>
-                  <div class="rf-notch-actions">
-                    <button type="button" id="set-notch-2" aria-pressed="false" title="Click or tap the spectrum to select the RF frequency for notch 2">Set Notch 2</button>
-                    <button type="button" aria-label="Clear notch 2" data-notch-clear disabled>Clear</button>
-                  </div>
-                </div>
-              </div>
-              <div class="rf-notch-row" data-notch-slot>
-                <div class="rf-notch-field">
-                  <label for="notch-3-frequency">Notch 3 (kHz)</label>
-                  <div class="notch-stepper">
-                    <input type="number" id="notch-3-frequency" min="0" step="0.001" inputmode="decimal" data-notch-frequency>
-                    <div class="notch-caret-buttons">
-                      <button type="button" aria-label="Increase notch 3 frequency" data-notch-freq-step="1" disabled>▴</button>
-                      <button type="button" aria-label="Decrease notch 3 frequency" data-notch-freq-step="-1" disabled>▾</button>
-                    </div>
-                  </div>
-                </div>
-                <div class="rf-notch-field">
-                  <label for="notch-3-width">Width (Hz)</label>
-                  <div class="notch-stepper">
-                    <input type="number" id="notch-3-width" min="5" max="500" step="1" value="30" inputmode="numeric" data-notch-width>
-                    <div class="notch-caret-buttons">
-                      <button type="button" aria-label="Increase notch 3 width" data-notch-width-step="1">▴</button>
-                      <button type="button" aria-label="Decrease notch 3 width" data-notch-width-step="-1">▾</button>
-                    </div>
-                  </div>
-                </div>
-                <div class="rf-notch-footer">
-                  <span data-notch-status></span>
-                  <div class="rf-notch-actions">
-                    <button type="button" id="set-notch-3" aria-pressed="false" title="Click or tap the spectrum to select the RF frequency for notch 3">Set Notch 3</button>
-                    <button type="button" aria-label="Clear notch 3" data-notch-clear disabled>Clear</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <p id="notch-prompt" role="status" hidden></p>
-          </section>
         </div>
       </section>
 
@@ -540,6 +376,170 @@
         <span class="footer-display footer-address" id="footer_rx_rate" title="Live WebSocket receive rate (wire kbps, plus uncompressed payload rate when deflate is active)">RX rate: — kbps</span>
       </nav>
     </div>
+    <section class="panel decoder-panel" id="cw-decode-panel" aria-labelledby="cw-decode-title" hidden>
+      <div class="cw-decode-heading">
+        <h2 class="panel-title" id="cw-decode-title">CW Decoder</h2>
+        <div class="cw-decode-heading-actions">
+          <button type="button" id="cw-decode-dock" class="panel-dock-button" aria-label="Undock and expand CW Decoder" title="Undock and expand CW Decoder to large centered view">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path class="dock-icon-expand" d="M8 13V3M4 7l4-4 4 4"></path>
+              <path class="dock-icon-dock" d="M8 3v10M4 9l4 4 4-4"></path>
+            </svg>
+          </button>
+          <button type="button" id="cw-decode-close">Close</button>
+        </div>
+      </div>
+      <div class="cw-decode-options">
+        <label><input type="checkbox" id="cw-auto-pitch" checked> Auto Pitch</label>
+        <label for="cw-target-pitch">Pitch <input type="number" id="cw-target-pitch" min="80" max="2000" inputmode="numeric" placeholder="500" title="Decode pitch in Hz. Leave blank to follow the receiver's CW pitch."> Hz</label>
+      </div>
+      <div class="cw-decode-status-row">
+        <span id="cw-decode-status" role="status">Start Audio to decode.</span>
+        <span id="cw-decode-frequency"></span>
+        <span id="cw-decode-speed"></span>
+      </div>
+      <div class="cw-tuning" title="Carrier offset from the selected decode pitch">
+        <span aria-hidden="true">−120</span>
+        <div id="cw-tuning-meter" role="meter" aria-label="CW pitch offset" aria-valuemin="-120" aria-valuemax="120" aria-valuenow="0" aria-valuetext="No carrier">
+          <span id="cw-tuning-mark" hidden></span>
+        </div>
+        <span aria-hidden="true">+120 Hz</span>
+      </div>
+      <textarea class="decoder-transcript" id="cw-transcript" readonly spellcheck="false" aria-label="Decoded CW text"></textarea>
+      <div class="cw-decode-actions">
+        <button type="button" id="cw-save-text" title="Download the captured CW text" disabled>Save Text</button>
+        <button type="button" id="cw-copy-text" disabled>Copy</button>
+        <button type="button" id="cw-clear-text" disabled>Clear</button>
+      </div>
+    </section>
+    <section class="panel decoder-panel" id="hfdl-decode-panel" aria-labelledby="hfdl-decode-title" hidden>
+      <div class="cw-decode-heading">
+        <h2 class="panel-title" id="hfdl-decode-title">HFDL Decoder</h2>
+        <div class="cw-decode-heading-actions">
+          <button type="button" id="hfdl-decode-dock" class="panel-dock-button" aria-label="Undock and expand HFDL Decoder" title="Undock and expand HFDL Decoder to large centered view">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path class="dock-icon-expand" d="M8 13V3M4 7l4-4 4 4"></path>
+              <path class="dock-icon-dock" d="M8 3v10M4 9l4 4 4-4"></path>
+            </svg>
+          </button>
+          <button type="button" id="hfdl-decode-close">Close</button>
+        </div>
+      </div>
+      <div class="cw-decode-status-row">
+        <span id="hfdl-decode-status" role="status"></span>
+        <span id="hfdl-decode-frequency"></span>
+      </div>
+      <textarea class="decoder-transcript" id="hfdl-transcript" readonly spellcheck="false" aria-label="Decoded HFDL text"></textarea>
+      <div class="cw-decode-actions">
+        <button type="button" id="hfdl-save-text" title="Download the captured HFDL text" disabled>Save Text</button>
+        <button type="button" id="hfdl-copy-text" disabled>Copy</button>
+        <button type="button" id="hfdl-clear-text" disabled>Clear</button>
+      </div>
+    </section>
+    <section id="rf-notch-settings" class="panel" aria-labelledby="rf-notch-title" hidden>
+      <div class="rf-notch-heading">
+        <h2 class="panel-title" id="rf-notch-title">RF Notch</h2>
+        <button type="button" id="close-notch-settings">Close</button>
+      </div>
+      <div class="filter-power-row">
+        <div class="filter-power" id="notch-power" role="group" aria-label="Notch power">
+          <label><input type="radio" name="notch-power" value="off"> <span>Off</span></label>
+          <label><input type="radio" name="notch-power" value="on" id="notch-enabled" checked> <span>On</span></label>
+        </div>
+        <span id="notch-power-status" role="status">Set a notch below.</span>
+      </div>
+      <p id="notch-mode-warning" role="status" hidden>RF notches are available in SSB (USB/LSB) and CW (CWU/CWL) only.</p>
+      <div class="rf-notch-slots">
+        <div class="rf-notch-row" data-notch-slot>
+          <div class="rf-notch-field">
+            <label for="notch-1-frequency">Notch 1 (kHz)</label>
+            <div class="notch-stepper">
+              <input type="number" id="notch-1-frequency" min="0" step="0.001" inputmode="decimal" data-notch-frequency>
+              <div class="notch-caret-buttons">
+                <button type="button" aria-label="Increase notch 1 frequency" data-notch-freq-step="1" disabled>▴</button>
+                <button type="button" aria-label="Decrease notch 1 frequency" data-notch-freq-step="-1" disabled>▾</button>
+              </div>
+            </div>
+          </div>
+          <div class="rf-notch-field">
+            <label for="notch-1-width">Width (Hz)</label>
+            <div class="notch-stepper">
+              <input type="number" id="notch-1-width" min="5" max="500" step="1" value="30" inputmode="numeric" data-notch-width>
+              <div class="notch-caret-buttons">
+                <button type="button" aria-label="Increase notch 1 width" data-notch-width-step="1">▴</button>
+                <button type="button" aria-label="Decrease notch 1 width" data-notch-width-step="-1">▾</button>
+              </div>
+            </div>
+          </div>
+          <div class="rf-notch-footer">
+            <span data-notch-status></span>
+            <div class="rf-notch-actions">
+              <button type="button" id="set-notch-1" aria-pressed="false" title="Click or tap the spectrum to select the RF frequency for notch 1">Set Notch 1</button>
+              <button type="button" aria-label="Clear notch 1" data-notch-clear disabled>Clear</button>
+            </div>
+          </div>
+        </div>
+        <div class="rf-notch-row" data-notch-slot>
+          <div class="rf-notch-field">
+            <label for="notch-2-frequency">Notch 2 (kHz)</label>
+            <div class="notch-stepper">
+              <input type="number" id="notch-2-frequency" min="0" step="0.001" inputmode="decimal" data-notch-frequency>
+              <div class="notch-caret-buttons">
+                <button type="button" aria-label="Increase notch 2 frequency" data-notch-freq-step="1" disabled>▴</button>
+                <button type="button" aria-label="Decrease notch 2 frequency" data-notch-freq-step="-1" disabled>▾</button>
+              </div>
+            </div>
+          </div>
+          <div class="rf-notch-field">
+            <label for="notch-2-width">Width (Hz)</label>
+            <div class="notch-stepper">
+              <input type="number" id="notch-2-width" min="5" max="500" step="1" value="30" inputmode="numeric" data-notch-width>
+              <div class="notch-caret-buttons">
+                <button type="button" aria-label="Increase notch 2 width" data-notch-width-step="1">▴</button>
+                <button type="button" aria-label="Decrease notch 2 width" data-notch-width-step="-1">▾</button>
+              </div>
+            </div>
+          </div>
+          <div class="rf-notch-footer">
+            <span data-notch-status></span>
+            <div class="rf-notch-actions">
+              <button type="button" id="set-notch-2" aria-pressed="false" title="Click or tap the spectrum to select the RF frequency for notch 2">Set Notch 2</button>
+              <button type="button" aria-label="Clear notch 2" data-notch-clear disabled>Clear</button>
+            </div>
+          </div>
+        </div>
+        <div class="rf-notch-row" data-notch-slot>
+          <div class="rf-notch-field">
+            <label for="notch-3-frequency">Notch 3 (kHz)</label>
+            <div class="notch-stepper">
+              <input type="number" id="notch-3-frequency" min="0" step="0.001" inputmode="decimal" data-notch-frequency>
+              <div class="notch-caret-buttons">
+                <button type="button" aria-label="Increase notch 3 frequency" data-notch-freq-step="1" disabled>▴</button>
+                <button type="button" aria-label="Decrease notch 3 frequency" data-notch-freq-step="-1" disabled>▾</button>
+              </div>
+            </div>
+          </div>
+          <div class="rf-notch-field">
+            <label for="notch-3-width">Width (Hz)</label>
+            <div class="notch-stepper">
+              <input type="number" id="notch-3-width" min="5" max="500" step="1" value="30" inputmode="numeric" data-notch-width>
+              <div class="notch-caret-buttons">
+                <button type="button" aria-label="Increase notch 3 width" data-notch-width-step="1">▴</button>
+                <button type="button" aria-label="Decrease notch 3 width" data-notch-width-step="-1">▾</button>
+              </div>
+            </div>
+          </div>
+          <div class="rf-notch-footer">
+            <span data-notch-status></span>
+            <div class="rf-notch-actions">
+              <button type="button" id="set-notch-3" aria-pressed="false" title="Click or tap the spectrum to select the RF frequency for notch 3">Set Notch 3</button>
+              <button type="button" aria-label="Clear notch 3" data-notch-clear disabled>Clear</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p id="notch-prompt" role="status" hidden></p>
+    </section>
     <div id="external-decoder-audio" popover role="dialog" aria-labelledby="external-audio-title">
       <h2 class="panel-title" id="external-audio-title">External decoder audio</h2>
       <div id="external-audio-controls" hidden>
@@ -827,6 +827,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.95.5: Fixed CW, HFDL, and RF Notch floating panel placement and compact docked layout on landscape phones (moving fixed panels outside the zoomed console container so CW and HFDL overlay Channel Memory accurately with visible transcript space).</li>
             <li>v2.95.4: Added per-channel Receiver AGC with Slow, Medium, Fast, and Manual controls, moved External decoder audio to Advanced Controls, added a balance-sensitive blue L/R Pan track, and gave Squelch, Noise Blk., Notch, and AGC a taller panel above Decoders.</li>
             <li>v2.95.3: Made the CW and HFDL Decoder panels modeless, draggable by their title bars, and directly resizable, starting docked over Channel Memory with a dual-function arrow button next to Close to expand/center (~80% view) or redock onto Channel Memory (removing the separate enlarged transcript popup).</li>
             <li>v2.95.2: Added a Pause spectrum when hidden option in Advanced Controls to automatically stop spectrum/waterfall streaming while minimized or backgrounded, and added a synchronized Pause button with active highlight in the Zoom panel.</li>
