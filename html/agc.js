@@ -15,7 +15,10 @@
   // Order matches the WebSocket command. TLV numbers match radiod's status.h.
   const parameters = [
     ['gain', 68], ['headroom', 63], ['threshold', 67], ['hang', 64], ['recovery', 65]
-  ].map(([name, type]) => ({ name, type, input: manual.elements.namedItem(name) }));
+  ].map(([name, type]) => {
+    const input = manual.elements.namedItem(name);
+    return { name, type, input, min: Number(input.dataset.min ?? input.min), max: Number(input.dataset.max ?? input.max) };
+  });
 
   let connection = null;
   let mode = null;
@@ -28,8 +31,14 @@
   let edited = false;
   let notice = '';
 
-  function validValue(input, value) {
-    return Number.isFinite(value) && value >= Number(input.min) && value <= Number(input.max);
+  function validValue({ min, max }, value) {
+    return Number.isFinite(value) && value >= min && value <= max;
+  }
+
+  function readValue(input) {
+    if (input.type === 'number') return input.valueAsNumber;
+    const value = input.value.trim().replace(/^−/, '-');
+    return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value) ? Number(value) : NaN;
   }
 
   function appliesTo(name, automatic) {
@@ -39,8 +48,9 @@
   function profile(values) {
     if (typeof values?.enabled !== 'boolean') return null;
     const settings = { enabled: values.enabled };
-    for (const { name, input } of parameters) {
-      if (appliesTo(name, settings.enabled) && validValue(input, values[name])) settings[name] = values[name];
+    for (const parameter of parameters) {
+      const { name } = parameter;
+      if (appliesTo(name, settings.enabled) && validValue(parameter, values[name])) settings[name] = values[name];
     }
     return settings.enabled || settings.gain !== undefined ? settings : null;
   }
@@ -118,14 +128,28 @@
   for (const button of presets.querySelectorAll('button')) {
     button.addEventListener('click', () => apply(presetSettings[button.dataset.agcPreset]));
   }
-  manual.addEventListener('input', () => { edited = true; });
+  manual.addEventListener('input', event => {
+    edited = true;
+    if (event.target instanceof HTMLInputElement) event.target.setCustomValidity('');
+  });
+  manual.addEventListener('reset', () => {
+    for (const { input } of parameters) input.setCustomValidity('');
+  });
   enabled.addEventListener('change', showManualFields);
   manual.addEventListener('submit', event => {
     event.preventDefault();
     if (!manual.reportValidity()) return;
     const values = { enabled: enabled.value === '1' };
-    for (const { name, input } of parameters) {
-      if (!input.disabled && input.value !== '') values[name] = input.valueAsNumber;
+    for (const parameter of parameters) {
+      const { name, input, min, max } = parameter;
+      if (input.disabled || (!input.required && input.value.trim() === '')) continue;
+      const value = readValue(input);
+      if (!validValue(parameter, value)) {
+        input.setCustomValidity(`Enter a value from ${min} to ${max}.`);
+        input.reportValidity();
+        return;
+      }
+      values[name] = value;
     }
     apply(profile(values));
   });

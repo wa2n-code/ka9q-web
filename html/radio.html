@@ -19,7 +19,7 @@
   <script src="pcm-player.js?v=2.95.5" defer></script>
   <script src="opus-decoder.min.js?v=2.95.5" defer></script>
   <script src="audio-output.js?v=2.95.5" defer></script>
-  <script src="agc.js?v=2.95.5" defer></script>
+  <script src="agc.js?v=2.95.7" defer></script>
   <script src="radio.js?v=2.95.5" defer></script>
   <script src="smeter.js?v=2.95.5" defer></script>
   <script src="receiver-ui.js?v=2.95.5" defer></script>
@@ -575,13 +575,13 @@
           <legend>Manual</legend>
           <label class="agc-mode">AGC <select name="enabled"><option value="1">On</option><option value="0">Off</option></select></label>
           <div class="agc-values">
-            <label>Headroom (dBFS) <input type="number" name="headroom" step="any" min="-120" max="0"></label>
-            <label hidden>Gain (dB) <input type="number" name="gain" step="any" min="-120" max="120" disabled></label>
-            <label>Threshold (dB) <input type="number" name="threshold" step="any" min="-120" max="0"></label>
+            <label>Headroom (dBFS) <input type="text" inputmode="text" name="headroom" data-min="-120" data-max="0" autocomplete="off" spellcheck="false"></label>
+            <label hidden>Gain (dB) <input type="text" inputmode="text" name="gain" data-min="-120" data-max="120" autocomplete="off" spellcheck="false" disabled></label>
+            <label>Threshold (dB) <input type="text" inputmode="text" name="threshold" data-min="-120" data-max="0" autocomplete="off" spellcheck="false"></label>
             <label>Hang (s) <input type="number" name="hang" step="any" min="0" max="60"></label>
             <label>Recovery (dB/s) <input type="number" name="recovery" step="any" min="0" max="120"></label>
           </div>
-          <button type="submit">Apply</button>
+          <button type="submit">Apply Manual Settings</button>
         </fieldset>
       </form>
       <p id="agc-status" role="status">Waiting for receiver status…</p>
@@ -784,7 +784,7 @@
               <li>Drag the CW or HFDL Decoder by its title bar to move it, drag its corner to resize it, or click the arrow button next to Close to expand it to a large centered window (up arrow) or dock it back over Channel Memory (down arrow).</li>
               <li>Open External decoder audio in Advanced Controls to route receiver audio to a playback device on your computer. Select the paired recording device in your external decoder.</li>
               <li>In USB, LSB, CWU, or CWL, press Notch to view the RF Notch controls over the meter. Use Set Notch 1, Set Notch 2, or Set Notch 3, then click or tap the spectrum to place it. You can also enter an exact frequency and width. The Notch panel stays open while you adjust or retune until you press Close.</li>
-              <li>Open AGC to adjust receive-channel gain in AM, SAM, USB, LSB, CWU, or CWL. Choose Slow, Medium, or Fast to apply a preset immediately, or use Manual and press Apply.</li>
+              <li>Open AGC to adjust receive-channel gain in AM, SAM, USB, LSB, CWU, or CWL. Choose Slow, Medium, or Fast to apply a preset immediately, or enter values and press Apply Manual Settings.</li>
               <li>Squelch, Noise Blk., and any configured notches continue to operate when their settings panels are closed.</li>
               <li>Space bar toggles audio (when not in full screen mode)</li>
               <li>Check Auto Zoom Center to scroll spectrum background and keep tuned frequency centered</li>
@@ -827,6 +827,8 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.95.7: Enabled negative Headroom, Threshold, and Gain entries in Manual AGC on phones and desktops, and renamed the submit button Apply Manual Settings.</li>
+            <li>v2.95.6: Connected the Receiver AGC panel to the browser session's private radiod channel.</li>
             <li>v2.95.5: Fixed CW, HFDL, and RF Notch floating panel placement and compact docked layout on landscape phones (moving fixed panels outside the zoomed console container so CW and HFDL overlay Channel Memory accurately with visible transcript space).</li>
             <li>v2.95.4: Added per-channel Receiver AGC with Slow, Medium, Fast, and Manual controls, moved External decoder audio to Advanced Controls, added a balance-sensitive blue L/R Pan track, and gave Squelch, Noise Blk., Notch, and AGC a taller panel above Decoders.</li>
             <li>v2.95.3: Made the CW and HFDL Decoder panels modeless, draggable by their title bars, and directly resizable, starting docked over Channel Memory with a dual-function arrow button next to Close to expand/center (~80% view) or redock onto Channel Memory (removing the separate enlarged transcript popup).</li>
