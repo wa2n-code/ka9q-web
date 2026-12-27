@@ -297,6 +297,8 @@ The column between **Main Tuning** and the **Zoom** and **Audio** stack contains
 
 Drag the title bar of the **RF Notch**, **Squelch**, or **Noise Blanker** panel to move it. These panels initially open near the signal meter. Move a panel aside to use the controls underneath while it stays open. The browser saves each position for the next time you open the panel.
 
+As of v2.95.9, **Receiver AGC** opens in the center the first time. Drag its title bar to move it and keep using the receiver while it is open. It stays open until you choose **Close**. The browser remembers its position.
+
 The CW and HFDL decoders open over Channel Memory. Drag the title bar to move the decoder, drag its corner to resize it, or use the arrow next to **Close** to expand it in the center of the screen or dock it back over Channel Memory. The transcript keeps updating while you use the receiver controls. Use **Save Text** to download it.
 
 ### External decoder audio
@@ -352,7 +354,7 @@ Open **AGC** for the [Receive Console](https://github.com/wa2zkd/ka9q-receiver-c
 
 In **Manual**, set headroom, threshold, hang time, and recovery rate as needed. To use fixed gain, switch AGC to **Off** and enter a gain in dB. Type a value or use the up and down carets, then click **Apply Manual Settings**. In v2.95.8, the carets adjust gain, headroom, and threshold by 1 dB, hang time by 0.1 s, and recovery by 1 dB/s. Blank optional fields show and retain the current values reported by radiod. Those values use the same text color as typed entries.
 
-These settings apply to the browser session's private `radiod` demodulator channel. The RX888 front-end RF AGC and other browser sessions are independent. The panel confirms changes from `radiod` status, and the browser remembers confirmed settings for the next connection. Deploy the updated worker and web files together.
+These settings apply to the browser session's private `radiod` demodulator channel. The RX888 front-end RF AGC and other browser sessions are independent. The panel confirms changes from `radiod` status, and the browser remembers confirmed settings for the next connection. In Manual, switching AGC from **Off** to **On** immediately applies the last confirmed threshold, hang time, and recovery rate. Deploy the updated worker and web files together.
 
 ### Experimental squelch and noise blanker
 
