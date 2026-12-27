@@ -9,7 +9,7 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.95.9">
+  <link rel="stylesheet" href="style.css?v=2.95.10">
   <script src="colormap.js?v=2.95.5" defer></script>
   <script src="spectrum.js?v=2.95.5" defer></script>
   <script src="lr.js?v=2.95.5" defer></script>
@@ -21,7 +21,7 @@
   <script src="audio-output.js?v=2.95.5" defer></script>
   <script src="agc.js?v=2.95.9" defer></script>
   <script src="radio.js?v=2.95.5" defer></script>
-  <script src="smeter.js?v=2.95.5" defer></script>
+  <script src="smeter.js?v=2.95.10" defer></script>
   <script src="receiver-ui.js?v=2.95.9" defer></script>
 </head>
 <body>
@@ -226,7 +226,7 @@
               <button type="button" id="sq_button" popovertarget="sq_controls" aria-controls="sq_controls" aria-expanded="false" aria-label="Squelch settings" title="Squelch settings">Squelch</button>
               <button type="button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-expanded="false" aria-label="Noise Blanker settings" title="Noise Blanker settings">Noise Blk.</button>
               <button type="button" id="notch-settings-button" aria-expanded="false" aria-controls="rf-notch-settings" aria-label="Notch settings" title="Open RF notch controls (SSB and CW)">Notch</button>
-              <button type="button" popovertarget="agc-controls" popovertargetaction="show" aria-haspopup="dialog">AGC</button>
+              <button type="button" popovertarget="agc-controls" popovertargetaction="show" aria-haspopup="dialog" title="Open automatic gain control for this receiver channel">AGC</button>
             </div>
           </section>
 
@@ -319,10 +319,16 @@
               </g>
               <g id="meter-selected-scale"></g>
               <path id="meter-needle" class="meter-needle" d="M120 108 L120 25"></path>
+              <g id="meter-passband-needles" aria-hidden="true" hidden>
+                <path id="meter-passband-signal-needle" class="meter-needle meter-signal-needle" hidden></path>
+                <path id="meter-passband-noise-needle" class="meter-needle meter-noise-needle" hidden></path>
+              </g>
               <circle class="meter-hub" cx="120" cy="108" r="5"></circle>
-              <g id="meter-noise-readout" class="meter-noise-readout" aria-hidden="true" hidden>
-                <text class="meter-dial-tick" x="120" y="76">SNR</text>
-                <text id="meter-passband-snr" class="meter-dial-tick" x="120" y="93">—</text>
+              <g id="meter-passband-readout" class="meter-passband-readout" aria-hidden="true" hidden>
+                <text class="meter-dial-tick" x="120" y="67">dBm</text>
+                <text id="meter-passband-snr" class="meter-dial-tick" x="120" y="93">SNR —</text>
+                <text class="meter-dial-tick meter-signal-label" x="94" y="117">Signal</text>
+                <text class="meter-dial-tick meter-noise-label" x="146" y="117">Noise</text>
               </g>
             </svg>
 
@@ -558,75 +564,79 @@
       <button type="button" popovertarget="external-decoder-audio" popovertargetaction="hide">Close</button>
     </div>
     <aside id="agc-controls" class="squelch-popover" popover="manual" role="dialog" aria-labelledby="agc-title">
-      <div class="squelch-heading">
+      <div class="squelch-heading" title="Drag the title bar to move the AGC panel">
         <h2 id="agc-title">Receiver AGC</h2>
-        <button type="button" popovertarget="agc-controls" popovertargetaction="hide">Close</button>
+        <button type="button" popovertarget="agc-controls" popovertargetaction="hide" title="Close this panel and keep the applied AGC settings">Close</button>
       </div>
       <fieldset id="agc-presets" disabled>
         <legend>Presets</legend>
         <div class="agc-preset-buttons">
-          <button type="button" data-agc-preset="slow" title="1.5 s hang, 6 dB/s recovery">Slow</button>
-          <button type="button" data-agc-preset="medium" title="1.1 s hang, 20 dB/s recovery">Medium</button>
-          <button type="button" data-agc-preset="fast" title="0.2 s hang, 50 dB/s recovery">Fast</button>
+          <button type="button" data-agc-preset="slow" title="Enable AGC with a 1.5 s hang and 6 dB/s recovery.">Slow</button>
+          <button type="button" data-agc-preset="medium" title="Enable AGC with a 1.1 s hang and 20 dB/s recovery.">Medium</button>
+          <button type="button" data-agc-preset="fast" title="Enable AGC with a 0.2 s hang and 50 dB/s recovery.">Fast</button>
         </div>
       </fieldset>
       <form id="agc-manual">
         <fieldset id="agc-manual-fields" disabled>
           <legend>Manual</legend>
-          <label class="agc-mode">AGC <select name="enabled"><option value="1">On</option><option value="0">Off</option></select></label>
+          <label class="agc-mode">AGC
+            <select name="enabled" title="On restores the last automatic settings immediately. To turn AGC off, enter a fixed gain and choose Apply Settings.">
+              <option value="1">On</option><option value="0">Off</option>
+            </select>
+          </label>
           <div class="agc-values">
-            <div class="agc-field">
+            <div class="agc-field" title="Set the AGC audio target from −120 to 0 dBFS. More negative values leave more room for peaks.">
               <label for="agc-headroom">Headroom (dBFS)</label>
               <div class="filter-stepper">
                 <input id="agc-headroom" type="text" inputmode="text" name="headroom" data-min="-120" data-max="0" autocomplete="off" spellcheck="false">
                 <div class="filter-caret-buttons">
-                  <button type="button" aria-controls="agc-headroom" aria-label="Increase headroom" data-agc-step="1">▴</button>
-                  <button type="button" aria-controls="agc-headroom" aria-label="Decrease headroom" data-agc-step="-1">▾</button>
+                  <button type="button" aria-controls="agc-headroom" aria-label="Increase headroom" data-agc-step="1" title="Raise the target level by 1 dB">▴</button>
+                  <button type="button" aria-controls="agc-headroom" aria-label="Decrease headroom" data-agc-step="-1" title="Lower the target level by 1 dB">▾</button>
                 </div>
               </div>
             </div>
-            <div class="agc-field" hidden>
+            <div class="agc-field" title="Set a fixed gain from −120 to +120 dB when AGC is off." hidden>
               <label for="agc-gain">Gain (dB)</label>
               <div class="filter-stepper">
                 <input id="agc-gain" type="text" inputmode="text" name="gain" data-min="-120" data-max="120" autocomplete="off" spellcheck="false" disabled>
                 <div class="filter-caret-buttons">
-                  <button type="button" aria-controls="agc-gain" aria-label="Increase gain" data-agc-step="1">▴</button>
-                  <button type="button" aria-controls="agc-gain" aria-label="Decrease gain" data-agc-step="-1">▾</button>
+                  <button type="button" aria-controls="agc-gain" aria-label="Increase gain" data-agc-step="1" title="Increase fixed gain by 1 dB">▴</button>
+                  <button type="button" aria-controls="agc-gain" aria-label="Decrease gain" data-agc-step="-1" title="Decrease fixed gain by 1 dB">▾</button>
                 </div>
               </div>
             </div>
-            <div class="agc-field">
+            <div class="agc-field" title="Limit how much the AGC can amplify noise. More negative values keep the noise lower. Range −120 to 0 dB.">
               <label for="agc-threshold">Threshold (dB)</label>
               <div class="filter-stepper">
                 <input id="agc-threshold" type="text" inputmode="text" name="threshold" data-min="-120" data-max="0" autocomplete="off" spellcheck="false">
                 <div class="filter-caret-buttons">
-                  <button type="button" aria-controls="agc-threshold" aria-label="Increase threshold" data-agc-step="1">▴</button>
-                  <button type="button" aria-controls="agc-threshold" aria-label="Decrease threshold" data-agc-step="-1">▾</button>
+                  <button type="button" aria-controls="agc-threshold" aria-label="Increase threshold" data-agc-step="1" title="Increase threshold by 1 dB">▴</button>
+                  <button type="button" aria-controls="agc-threshold" aria-label="Decrease threshold" data-agc-step="-1" title="Decrease threshold by 1 dB">▾</button>
                 </div>
               </div>
             </div>
-            <div class="agc-field">
+            <div class="agc-field" title="Set how long the AGC holds the gain down after a strong signal, from 0 to 60 seconds.">
               <label for="agc-hang">Hang (s)</label>
               <div class="filter-stepper">
                 <input id="agc-hang" type="number" name="hang" step="any" min="0" max="60" data-step="0.1">
                 <div class="filter-caret-buttons">
-                  <button type="button" aria-controls="agc-hang" aria-label="Increase hang time" data-agc-step="1">▴</button>
-                  <button type="button" aria-controls="agc-hang" aria-label="Decrease hang time" data-agc-step="-1">▾</button>
+                  <button type="button" aria-controls="agc-hang" aria-label="Increase hang time" data-agc-step="1" title="Increase hang time by 0.1 s">▴</button>
+                  <button type="button" aria-controls="agc-hang" aria-label="Decrease hang time" data-agc-step="-1" title="Decrease hang time by 0.1 s">▾</button>
                 </div>
               </div>
             </div>
-            <div class="agc-field">
+            <div class="agc-field" title="Set how quickly gain can rise after the hang time, from 0 to 120 dB/s. Higher values recover faster.">
               <label for="agc-recovery">Recovery (dB/s)</label>
               <div class="filter-stepper">
                 <input id="agc-recovery" type="number" name="recovery" step="any" min="0" max="120">
                 <div class="filter-caret-buttons">
-                  <button type="button" aria-controls="agc-recovery" aria-label="Increase recovery rate" data-agc-step="1">▴</button>
-                  <button type="button" aria-controls="agc-recovery" aria-label="Decrease recovery rate" data-agc-step="-1">▾</button>
+                  <button type="button" aria-controls="agc-recovery" aria-label="Increase recovery rate" data-agc-step="1" title="Increase recovery rate by 1 dB/s">▴</button>
+                  <button type="button" aria-controls="agc-recovery" aria-label="Decrease recovery rate" data-agc-step="-1" title="Decrease recovery rate by 1 dB/s">▾</button>
                 </div>
               </div>
             </div>
           </div>
-          <button type="submit">Apply Manual Settings</button>
+          <button type="submit" title="Send the manual settings to the receiver. Blank optional fields keep their current values.">Apply Settings</button>
         </fieldset>
       </form>
       <p id="agc-status" role="status">Waiting for receiver status…</p>
@@ -813,7 +823,7 @@
               <li>Left click and drag the spectrum to pan left and right</li>
               <li>On a phone or tablet, use Pan or Tune in the graph controls to choose what a horizontal drag does. Tap the spectrum to tune to a point.</li>
               <li>Drag the line between the spectrum and waterfall up or down to change how much space each gets. Use the Up and Down keys when the line has focus.</li>
-              <li>Select SNR on the analog meter to read signal-to-noise ratio in the current passband. The needle moves from −10 to +50 dB. The dashed arc marks −10 to 0 dB, and the 0 dB mark follows the noise level.</li>
+              <li>Select SNR on the analog meter to see signal power on the red outer scale and noise power on the blue inner scale. Both run from −150 to −10 dBm in the selected passband. The center shows the difference in dB.</li>
               <li>Use mouse wheel to increment or decrement frequency by Step amount.</li>
               <li>Enter frequency in kHz and hit Return or press Set to change frequency</li>
               <li>Roll the mouse wheel over a digit in the frequency field to change that place value.</li>
@@ -829,7 +839,7 @@
               <li>Drag the CW or HFDL Decoder by its title bar to move it, drag its corner to resize it, or click the arrow button next to Close to expand it to a large centered window (up arrow) or dock it back over Channel Memory (down arrow).</li>
               <li>Open External decoder audio in Advanced Controls to route receiver audio to a playback device on your computer. Select the paired recording device in your external decoder.</li>
               <li>In USB, LSB, CWU, or CWL, press Notch to view the RF Notch controls over the meter. Use Set Notch 1, Set Notch 2, or Set Notch 3, then click or tap the spectrum to place it. You can also enter an exact frequency and width. The Notch panel stays open while you adjust or retune until you press Close.</li>
-              <li>Open AGC to adjust receive-channel gain in AM, SAM, USB, LSB, CWU, or CWL. Choose Slow, Medium, or Fast to apply a preset immediately. In Manual, switching from Off to On applies the last confirmed automatic settings. To edit individual values, enter them and press Apply Manual Settings. Drag the title bar to move the panel and use Close when you are done.</li>
+              <li>Open AGC to adjust receive-channel gain in AM, SAM, USB, LSB, CWU, or CWL. Choose Slow, Medium, or Fast to apply a preset immediately. In Manual, switching from Off to On applies the last confirmed automatic settings. To edit individual values, enter them and press Apply Settings. Drag the title bar to move the panel and use Close when you are done.</li>
               <li>Squelch, Noise Blk., and any configured notches continue to operate when their settings panels are closed.</li>
               <li>Space bar toggles audio (when not in full screen mode)</li>
               <li>Check Auto Zoom Center to scroll spectrum background and keep tuned frequency centered</li>
@@ -872,6 +882,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.95.10: Renamed the AGC button to Apply Settings and added AGC tooltips. The analog SNR meter now has touching red signal and blue noise scales in dBm.</li>
             <li>v2.95.9: Made Receiver AGC draggable and kept it open until Close. Switching Manual AGC back on now restores and applies the last confirmed threshold, hang time, and recovery rate.</li>
             <li>v2.95.8: Added up and down carets to all five Manual AGC fields and used normal text color for confirmed receiver values.</li>
             <li>v2.95.7: Enabled negative Headroom, Threshold, and Gain entries in Manual AGC on phones and desktops, and renamed the submit button Apply Manual Settings.</li>
