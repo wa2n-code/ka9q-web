@@ -9,7 +9,7 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.95.8">
+  <link rel="stylesheet" href="style.css?v=2.95.9">
   <script src="colormap.js?v=2.95.5" defer></script>
   <script src="spectrum.js?v=2.95.5" defer></script>
   <script src="lr.js?v=2.95.5" defer></script>
@@ -19,10 +19,10 @@
   <script src="pcm-player.js?v=2.95.5" defer></script>
   <script src="opus-decoder.min.js?v=2.95.5" defer></script>
   <script src="audio-output.js?v=2.95.5" defer></script>
-  <script src="agc.js?v=2.95.8" defer></script>
+  <script src="agc.js?v=2.95.9" defer></script>
   <script src="radio.js?v=2.95.5" defer></script>
   <script src="smeter.js?v=2.95.5" defer></script>
-  <script src="receiver-ui.js?v=2.95.5" defer></script>
+  <script src="receiver-ui.js?v=2.95.9" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -226,7 +226,7 @@
               <button type="button" id="sq_button" popovertarget="sq_controls" aria-controls="sq_controls" aria-expanded="false" aria-label="Squelch settings" title="Squelch settings">Squelch</button>
               <button type="button" id="nb_button" popovertarget="nb_controls" aria-controls="nb_controls" aria-expanded="false" aria-label="Noise Blanker settings" title="Noise Blanker settings">Noise Blk.</button>
               <button type="button" id="notch-settings-button" aria-expanded="false" aria-controls="rf-notch-settings" aria-label="Notch settings" title="Open RF notch controls (SSB and CW)">Notch</button>
-              <button type="button" popovertarget="agc-controls" aria-haspopup="dialog">AGC</button>
+              <button type="button" popovertarget="agc-controls" popovertargetaction="show" aria-haspopup="dialog">AGC</button>
             </div>
           </section>
 
@@ -557,7 +557,7 @@
       <p id="external-audio-system">Use an existing virtual audio device for playback and select its paired recording device in your decoder.</p>
       <button type="button" popovertarget="external-decoder-audio" popovertargetaction="hide">Close</button>
     </div>
-    <aside id="agc-controls" class="squelch-popover" popover role="dialog" aria-labelledby="agc-title">
+    <aside id="agc-controls" class="squelch-popover" popover="manual" role="dialog" aria-labelledby="agc-title">
       <div class="squelch-heading">
         <h2 id="agc-title">Receiver AGC</h2>
         <button type="button" popovertarget="agc-controls" popovertargetaction="hide">Close</button>
@@ -829,7 +829,7 @@
               <li>Drag the CW or HFDL Decoder by its title bar to move it, drag its corner to resize it, or click the arrow button next to Close to expand it to a large centered window (up arrow) or dock it back over Channel Memory (down arrow).</li>
               <li>Open External decoder audio in Advanced Controls to route receiver audio to a playback device on your computer. Select the paired recording device in your external decoder.</li>
               <li>In USB, LSB, CWU, or CWL, press Notch to view the RF Notch controls over the meter. Use Set Notch 1, Set Notch 2, or Set Notch 3, then click or tap the spectrum to place it. You can also enter an exact frequency and width. The Notch panel stays open while you adjust or retune until you press Close.</li>
-              <li>Open AGC to adjust receive-channel gain in AM, SAM, USB, LSB, CWU, or CWL. Choose Slow, Medium, or Fast to apply a preset immediately, or enter values and press Apply Manual Settings.</li>
+              <li>Open AGC to adjust receive-channel gain in AM, SAM, USB, LSB, CWU, or CWL. Choose Slow, Medium, or Fast to apply a preset immediately. In Manual, switching from Off to On applies the last confirmed automatic settings. To edit individual values, enter them and press Apply Manual Settings. Drag the title bar to move the panel and use Close when you are done.</li>
               <li>Squelch, Noise Blk., and any configured notches continue to operate when their settings panels are closed.</li>
               <li>Space bar toggles audio (when not in full screen mode)</li>
               <li>Check Auto Zoom Center to scroll spectrum background and keep tuned frequency centered</li>
@@ -872,6 +872,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.95.9: Made Receiver AGC draggable and kept it open until Close. Switching Manual AGC back on now restores and applies the last confirmed threshold, hang time, and recovery rate.</li>
             <li>v2.95.8: Added up and down carets to all five Manual AGC fields and used normal text color for confirmed receiver values.</li>
             <li>v2.95.7: Enabled negative Headroom, Threshold, and Gain entries in Manual AGC on phones and desktops, and renamed the submit button Apply Manual Settings.</li>
             <li>v2.95.6: Connected the Receiver AGC panel to the browser session's private radiod channel.</li>

@@ -32,6 +32,7 @@
   let restore = true;
   let edited = false;
   let notice = '';
+  const lastAutomatic = {};
 
   function validValue({ min, max }, value) {
     return Number.isFinite(value) && value >= min && value <= max;
@@ -66,7 +67,20 @@
     return settings.enabled || settings.gain !== undefined ? settings : null;
   }
 
-  try { saved = profile(JSON.parse(localStorage.getItem(storageKey))); } catch {}
+  function rememberAutomatic(values) {
+    // radiod reports these fields only while AGC is enabled.
+    for (const parameter of parameters) {
+      const { name } = parameter;
+      const value = values?.[name];
+      if (!appliesTo(name, false) && validValue(parameter, value)) lastAutomatic[name] = value;
+    }
+  }
+
+  try {
+    const stored = JSON.parse(localStorage.getItem(storageKey));
+    saved = profile(stored);
+    rememberAutomatic(stored?.automatic ?? stored);
+  } catch {}
 
   function matches(settings, snapshot) {
     return settings.enabled === snapshot.enabled && parameters.every(({ name }) =>
@@ -93,7 +107,7 @@
         showManualFields();
       }
       for (const { name, input } of parameters) {
-        const value = actual[name];
+        const value = Number.isFinite(actual[name]) ? actual[name] : lastAutomatic[name];
         const placeholder = Number.isFinite(value) ? String(Number(value.toFixed(2))) : '';
         if (input.placeholder !== placeholder) input.placeholder = placeholder;
       }
@@ -157,11 +171,15 @@
   manual.addEventListener('reset', () => {
     for (const { input } of parameters) input.setCustomValidity('');
   });
-  enabled.addEventListener('change', showManualFields);
+  enabled.addEventListener('change', () => {
+    showManualFields();
+    if (enabled.value === '1' && actual?.enabled === false) manual.requestSubmit();
+  });
   manual.addEventListener('submit', event => {
     event.preventDefault();
     if (!manual.reportValidity()) return;
     const values = { enabled: enabled.value === '1' };
+    if (values.enabled && actual?.enabled === false) Object.assign(values, lastAutomatic);
     for (const parameter of parameters) {
       const { name, input, min, max } = parameter;
       if (input.disabled || (!input.required && input.value.trim() === '')) continue;
@@ -210,12 +228,9 @@
         : null;
       if (actual) {
         for (const { name, type } of parameters) actual[name] = telemetry[type];
+        let confirmedSettings = null;
         if (pending && matches(pending.settings, actual)) {
-          if (!pending.restoring) {
-            // Preserve confirmed headroom and timing on a later connection.
-            saved = profile({ ...actual, ...pending.settings });
-            try { localStorage.setItem(storageKey, JSON.stringify(saved)); } catch {}
-          }
+          if (!pending.restoring) confirmedSettings = pending.settings;
           manual.reset();
           edited = false;
           finish();
@@ -229,6 +244,11 @@
         if (restore && !pending) {
           restore = false;
           if (saved && !matches(saved, actual)) apply(saved, true);
+        }
+        if (!pending && actual.enabled) rememberAutomatic(actual);
+        if (confirmedSettings) {
+          saved = profile({ ...actual, ...confirmedSettings });
+          try { localStorage.setItem(storageKey, JSON.stringify({ ...saved, automatic: lastAutomatic })); } catch {}
         }
       }
       if (panel.matches(':popover-open')) render();

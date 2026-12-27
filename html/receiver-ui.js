@@ -751,13 +751,14 @@
 
   try { localStorage.removeItem('decoderTranscriptRect'); } catch {}
 
-  // Modeless, movable floating panels (CW & HFDL Decoders [resizable + dockable], RF Notch, Squelch, Noise Blanker).
+  // Modeless, movable floating panels, including the dockable CW and HFDL decoders.
   function makeMovableFixedPanel(panel, handleSelector, anchorSelector, storageKey, isPopover, options = {}) {
     if (!panel) return;
     const handle = panel.querySelector(handleSelector);
     if (!handle) return;
     const resizable = Boolean(options.resizable);
     const sessionOnly = Boolean(options.sessionOnly);
+    const keepInView = Boolean(options.keepInView);
     const dockButton = options.dockButtonSelector ? panel.querySelector(options.dockButtonSelector) : null;
     const panelLabel = options.panelLabel || panel.querySelector('.panel-title')?.textContent || 'Panel';
     const minWidth = options.minWidth ?? 176;
@@ -781,18 +782,20 @@
     };
 
     const getAnchorRect = () => {
+      if (!anchorSelector) return null;
       const anchor = document.querySelector(anchorSelector);
       const r = anchor ? anchor.getBoundingClientRect() : null;
       return (r && r.width > 0 && r.height > 0) ? r : null;
     };
 
-    const clampPos = (left, top, width) => {
+    const clampPos = (left, top, width, height) => {
       const { vw, vh } = getViewport();
-      const minLeft = Math.min(8, -(width - 100));
-      const maxLeft = Math.max(8, vw - 100);
+      const minLeft = keepInView ? 8 : Math.min(8, -(width - 100));
+      const maxLeft = Math.max(8, keepInView ? vw - width - 8 : vw - 100);
+      const maxTop = Math.max(8, keepInView ? vh - height - 8 : vh - 48);
       return {
         left: Math.round(Math.min(Math.max(minLeft, left), maxLeft)),
-        top: Math.round(Math.min(Math.max(8, top), Math.max(8, vh - 48)))
+        top: Math.round(Math.min(Math.max(8, top), maxTop))
       };
     };
 
@@ -879,8 +882,9 @@
         if (atBottom) scroller.scrollTop = scroller.scrollHeight;
         return;
       }
-      const width = anchorRect ? Math.min(Math.max(anchorRect.width, 190), vw - 16) : Math.min(280, vw - 16);
-      const height = anchorRect ? Math.min(Math.max(anchorRect.height, 180), vh - 16) : Math.min(320, vh - 16);
+      const naturalSize = isPopover && !anchorRect ? panel.getBoundingClientRect() : null;
+      const width = anchorRect ? Math.min(Math.max(anchorRect.width, 190), vw - 16) : naturalSize?.width ?? Math.min(280, vw - 16);
+      const height = anchorRect ? Math.min(Math.max(anchorRect.height, 180), vh - 16) : naturalSize?.height ?? Math.min(320, vh - 16);
       if (!isPopover) {
         const w = Math.round(width);
         const h = Math.round(height);
@@ -889,8 +893,8 @@
         lastApplied = { w, h };
       }
       const pos = anchorRect
-        ? clampPos(anchorRect.left, anchorRect.top, width)
-        : clampPos((vw - width) / 2, (vh - height) / 2, width);
+        ? clampPos(anchorRect.left, anchorRect.top, width, height)
+        : clampPos((vw - width) / 2, (vh - height) / 2, width, height);
       panel.style.left = `${pos.left}px`;
       panel.style.top = `${pos.top}px`;
       if (atBottom) scroller.scrollTop = scroller.scrollHeight;
@@ -923,12 +927,13 @@
       }
       const { vw, vh } = getViewport();
       const anchorRect = getAnchorRect();
+      const naturalSize = isPopover && !anchorRect ? panel.getBoundingClientRect() : null;
       let width = anchorRect
         ? Math.min(Math.max(anchorRect.width, resizable ? minWidth : 190), vw - 16)
-        : Math.min(280, vw - 16);
+        : naturalSize?.width ?? Math.min(280, vw - 16);
       let height = anchorRect
         ? Math.min(Math.max(anchorRect.height, resizable ? minHeight : 180), vh - 16)
-        : Math.min(320, vh - 16);
+        : naturalSize?.height ?? Math.min(320, vh - 16);
       if (resizable && Number.isFinite(saved.width) && Number.isFinite(saved.height)) {
         const clamped = clampSize(saved.width, saved.height);
         width = clamped.width;
@@ -942,7 +947,7 @@
         panel.style.height = `${h}px`;
         lastApplied = { w, h };
       }
-      const pos = clampPos(saved.left, saved.top, width);
+      const pos = clampPos(saved.left, saved.top, width, height);
       panel.style.left = `${pos.left}px`;
       panel.style.top = `${pos.top}px`;
     };
@@ -972,7 +977,8 @@
         startY: event.clientY,
         origLeft: rect.left,
         origTop: rect.top,
-        width: rect.width
+        width: rect.width,
+        height: rect.height
       };
       bringToFront(panel);
       try { handle.setPointerCapture(event.pointerId); } catch {}
@@ -983,7 +989,8 @@
       const pos = clampPos(
         drag.origLeft + (event.clientX - drag.startX),
         drag.origTop + (event.clientY - drag.startY),
-        drag.width
+        drag.width,
+        drag.height
       );
       panel.style.left = `${pos.left}px`;
       panel.style.top = `${pos.top}px`;
@@ -1048,7 +1055,7 @@
           panel.style.height = `${clamped.height}px`;
           lastApplied = { w: clamped.width, h: clamped.height };
         }
-        const pos = clampPos(rect.left, rect.top, w);
+        const pos = clampPos(rect.left, rect.top, w, rect.height);
         panel.style.left = `${pos.left}px`;
         panel.style.top = `${pos.top}px`;
       } else {
@@ -1076,6 +1083,7 @@
   makeMovableFixedPanel(document.getElementById('rf-notch-settings'), '.rf-notch-heading', '.meter-panel-slot', 'notchPanelPos', false);
   makeMovableFixedPanel(document.getElementById('sq_controls'), '.squelch-heading', '.meter-panel', 'sqPanelPos', true);
   makeMovableFixedPanel(document.getElementById('nb_controls'), '.squelch-heading', '.meter-panel', 'nbPanelPos', true);
+  makeMovableFixedPanel(document.getElementById('agc-controls'), '.squelch-heading', null, 'agcPanelPos', true, { keepInView: true });
 
   canvas.addEventListener('keydown', (event) => spectrum?.onKeypress(event));
   new ResizeObserver(() => {

@@ -764,13 +764,10 @@ input[type="checkbox"] { margin: 0; }
 .squelch-heading h2 { margin: 0; font-size: .9rem; }
 .squelch-heading button { min-height: 24px; cursor: pointer; }
 #agc-controls {
-  inset: 0;
-  margin: auto;
   width: min(23rem, calc(100vw - 24px));
   height: max-content;
   max-height: calc(100dvh - 24px);
 }
-#agc-controls .squelch-heading { cursor: default; }
 #agc-controls fieldset {
   margin: 0 0 6px;
   padding: 4px 6px 6px;
