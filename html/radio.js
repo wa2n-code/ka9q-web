@@ -1233,8 +1233,16 @@ function sendFilter2(idx) {
         }
       }
 
+      function displayRadiodAddress(address) {
+        const output = document.getElementById('radiod-address');
+        if (!output) return;
+        output.value = address || '—';
+        output.title = address || 'Address sending receiver status';
+      }
+
       function on_ws_close(evt) {
         console.log("WebSocket closed:", evt);
+        displayRadiodAddress('');
         if (_wsHeartbeatWatchdog) { clearInterval(_wsHeartbeatWatchdog); _wsHeartbeatWatchdog = null; }
         ws_wire_kbps = null;
         ws_deflate_on = false;
@@ -1250,6 +1258,10 @@ function sendFilter2(idx) {
           // text data
           //console.log(evt.data);
           let temp=evt.data.toString();
+          if (temp.startsWith('RADIOD:')) {
+            displayRadiodAddress(temp.slice('RADIOD:'.length));
+            return;
+          }
           if (temp.startsWith('H:')) {
             window.ka9qHfdl?.receive(temp);
             return;
@@ -5063,7 +5075,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.96.0')
+    fetch('optionsDialog.html?v=2.96.1')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();

@@ -9,28 +9,29 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.96.0">
-  <script src="colormap.js?v=2.96.0" defer></script>
-  <script src="spectrum.js?v=2.96.0" defer></script>
-  <script src="lr.js?v=2.96.0" defer></script>
-  <script src="cw-decoder.js?v=2.96.0" defer></script>
-  <script src="hfdl-decoder.js?v=2.96.0" defer></script>
-  <script src="rf-notch.js?v=2.96.0" defer></script>
-  <script src="pcm-player.js?v=2.96.0" defer></script>
-  <script src="opus-decoder.min.js?v=2.96.0" defer></script>
-  <script src="audio-output.js?v=2.96.0" defer></script>
-  <script src="agc.js?v=2.96.0" defer></script>
-  <script src="radio.js?v=2.96.0" defer></script>
-  <script src="smeter.js?v=2.96.0" defer></script>
-  <script src="receiver-ui.js?v=2.96.0" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.96.1">
+  <script src="colormap.js?v=2.96.1" defer></script>
+  <script src="spectrum.js?v=2.96.1" defer></script>
+  <script src="lr.js?v=2.96.1" defer></script>
+  <script src="cw-decoder.js?v=2.96.1" defer></script>
+  <script src="hfdl-decoder.js?v=2.96.1" defer></script>
+  <script src="rf-notch.js?v=2.96.1" defer></script>
+  <script src="pcm-player.js?v=2.96.1" defer></script>
+  <script src="opus-decoder.min.js?v=2.96.1" defer></script>
+  <script src="audio-output.js?v=2.96.1" defer></script>
+  <script src="agc.js?v=2.96.1" defer></script>
+  <script src="radio.js?v=2.96.1" defer></script>
+  <script src="smeter.js?v=2.96.1" defer></script>
+  <script src="receiver-ui.js?v=2.96.1" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
     <div>
       <div class="rotate-icon" aria-hidden="true"></div>
       <h1 id="rotate-title">Rotate your phone</h1>
-      <p>Turn your phone sideways to open the receiver.</p>
+      <p>Turn your phone sideways for the regular receiver view.</p>
       <p class="rotate-hint">If the screen stays upright, turn off your phone’s rotation lock.</p>
+      <button type="button" class="fullscreen-button" id="portrait-fullscreen-toggle" aria-controls="waterfall receiver-panels fullscreen-help">Fullscreen</button>
     </div>
   </section>
 
@@ -46,8 +47,9 @@
         <button type="button" value="pan" aria-pressed="true" title="Drag to pan the spectrum">Pan</button>
         <button type="button" value="tune" aria-pressed="false" title="Drag to tune the receiver">Tune</button>
       </div>
-      <button type="button" id="fullscreen-toggle" aria-controls="waterfall receiver-panels">Fullscreen</button>
+      <button type="button" class="fullscreen-button" id="fullscreen-toggle" aria-controls="waterfall receiver-panels fullscreen-help">Fullscreen</button>
     </div>
+    <section id="fullscreen-help" aria-label="Fullscreen keyboard shortcuts" tabindex="0" hidden></section>
 
     <div class="console-frame" id="receiver-panels">
     <div class="console">
@@ -76,6 +78,10 @@
         </div>
 
         <div class="panel-stack tuning-stack">
+          <div class="panel radiod-panel">
+            <label for="radiod-address">radiod:</label>
+            <output id="radiod-address" title="Address sending receiver status">—</output>
+          </div>
           <section class="panel tuning-panel" aria-labelledby="tuning-title">
             <h2 class="panel-title" id="tuning-title">Main Tuning</h2>
             <div class="frequency-row">
@@ -153,11 +159,8 @@
           </section>
 
           <section class="panel passband-panel" aria-labelledby="passband-title">
-            <h2 class="panel-title">
-              <span id="passband-title">Passband:</span>
-              <output id="bandwidth" aria-labelledby="passband-title" for="filterLowInput filterHighInput">10000 Hz</output>
-            </h2>
             <div class="filter-edges">
+              <h2 class="panel-title" id="passband-title">Passband:</h2>
               <div class="filter-stepper">
                 <input aria-label="Filter low edge in Hz" id="filterLowInput" type="number" step="100" inputmode="numeric" placeholder="Low" title="Filter low edge (units sent-as-is); arrows change by 100" />
                 <div class="filter-caret-buttons">
@@ -165,6 +168,7 @@
                   <button type="button" aria-controls="filterLowInput" aria-label="Decrease low filter edge" data-filter-step="-1">▾</button>
                 </div>
               </div>
+              <output id="bandwidth" aria-label="Total passband width" for="filterLowInput filterHighInput">10000 Hz</output>
               <div class="filter-stepper">
                 <input aria-label="Filter high edge in Hz" id="filterHighInput" type="number" step="100" inputmode="numeric" placeholder="High" title="Filter high edge (units sent-as-is); arrows change by 100" />
                 <div class="filter-caret-buttons">
@@ -844,14 +848,14 @@
               <li>Check Auto Zoom Center to scroll spectrum background and keep tuned frequency centered</li>
               <li>Use the Edge button in Passband to apply the low and high filter edges.</li>
               <li>Turn on Drag in Passband to move either filter edge on the spectrum.</li>
-              <li>Press F or tap Fullscreen to cycle through graphs, panels, and the regular view.</li>
+              <li>Press F or use the fullscreen button to cycle through graphs, panels, Help, and the regular view.</li>
             </ul>
           </section>
-          <section aria-labelledby="help-shortcuts-title">
+          <section id="help-shortcuts" aria-labelledby="help-shortcuts-title">
             <h3 id="help-shortcuts-title">If the spectrum display/waterfall is full screen, these keyboard shortcuts are active:</h3>
             <ul>
               <li>Press space to toggle pause/run mode (only when focused on the spectrum display, otherwise audio is toggled)</li>
-              <li>Press F or tap Fullscreen to cycle through graphs, panels, and the regular view.</li>
+              <li>Press F or use the fullscreen button to cycle through graphs, panels, Help, and the regular view.</li>
               <li>'c' to step through the colormap options</li>
               <li>up/down arrow shifts the spectrum trace up/down</li>
               <li>left/right arrow increases/decreases amplitude range</li>
@@ -880,6 +884,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.96.1 adds a radiod address strip above Main Tuning, puts the passband edges and width on one compact row, and adds a Help view to the fullscreen cycle on all screen sizes.</li>
             <li>v2.96.0: Promoted development branch to main.</li>
             <li>v2.95.1–v2.95.13: Added per-channel Receiver AGC (Slow/Medium/Fast/Manual), smoothed analog/digital SNR meters, modeless draggable/resizable CW/HFDL/Parametrics/Advanced panels, screensaver wake-lock, hidden-tab spectrum pause, and retired QuickBW as Filters, Edge, and Drag passband controls now cover its functionality.</li>
             <li>v2.95.0: Added live Network Bandwidth controls (WS Deflate, 60 ms Opus, bin reduction, presets, RX rate); Filters &amp; Decoders panels with optional HFDL, External audio, draggable panels, resizable transcripts, pause-on-squelch recording, and 20/50 Hz per-mode steps.</li>

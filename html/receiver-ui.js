@@ -6,6 +6,9 @@
   const display = canvas.parentElement;
   const spectrumSplitter = document.getElementById('spectrum-splitter');
   const fullscreenToggle = document.getElementById('fullscreen-toggle');
+  const portraitFullscreenToggle = document.getElementById('portrait-fullscreen-toggle');
+  const fullscreenHelp = document.getElementById('fullscreen-help');
+  fullscreenHelp.append(document.querySelector('#help-shortcuts ul').cloneNode(true));
   const consoleFrame = document.getElementById('receiver-panels');
   const receiverConsole = consoleFrame.querySelector('.console');
   const controlDeck = receiverConsole.querySelector('.control-deck');
@@ -366,6 +369,11 @@
     setFrequencyW(event);
   }, { passive: false });
 
+  function closeDialogsBehindRotateScreen() {
+    if (!portraitPhone.matches || fullscreenView) return;
+    for (const dialog of receiver.querySelectorAll('dialog[open]')) dialog.close();
+  }
+
   function setFullscreenView(view) {
     if (view === fullscreenView) return;
     fullscreenView = view;
@@ -373,16 +381,23 @@
     if (view) receiver.dataset.fullscreenView = view;
     else delete receiver.dataset.fullscreenView;
     document.documentElement.classList.toggle('receiver-fullscreen', Boolean(view));
-    fullscreenToggle.textContent = { graphs: 'Show panels', panels: 'Exit fullscreen' }[view] ?? 'Fullscreen';
+    fullscreenToggle.textContent = { graphs: 'Show panels', panels: 'Show help', help: 'Exit fullscreen' }[view] ?? 'Fullscreen';
+    fullscreenHelp.hidden = view !== 'help';
     if (view === 'panels') consoleFrame.scrollTop = 0;
     fitPhoneConsole();
     if (view === 'graphs') {
       canvas.focus({ preventScroll: true });
     } else if (view === 'panels') {
       fullscreenToggle.focus({ preventScroll: true });
+    } else if (view === 'help') {
+      fullscreenHelp.scrollTop = 0;
+      fullscreenHelp.focus({ preventScroll: true });
     } else {
       if (spectrum?.paused) spectrum.togglePaused();
-      fullscreenPreviousFocus?.focus({ preventScroll: true });
+      closeDialogsBehindRotateScreen();
+      const returnFocus = fullscreenPreviousFocus?.getClientRects().length
+        ? fullscreenPreviousFocus : (portraitPhone.matches ? portraitFullscreenToggle : fullscreenToggle);
+      returnFocus?.focus({ preventScroll: true });
     }
   }
 
@@ -398,20 +413,25 @@
   }
 
   async function cycleFullscreenView() {
-    if (fullscreenPending || portraitPhone.matches) return;
+    if (fullscreenPending) return;
     if (fullscreenView === 'graphs') {
       setFullscreenView('panels');
+      return;
+    }
+    if (fullscreenView === 'panels') {
+      setFullscreenView('help');
       return;
     }
 
     fullscreenPending = true;
     try {
-      if (fullscreenView === 'panels') {
+      if (fullscreenView === 'help') {
         await exitReceiverFullscreen();
         return;
       }
 
       fullscreenPreviousFocus = document.activeElement;
+      setFullscreenView('graphs');
       if (document.fullscreenEnabled && receiver.requestFullscreen) {
         try {
           await receiver.requestFullscreen({ navigationUI: 'hide' });
@@ -419,15 +439,13 @@
           // The same views can fill the browser viewport if native fullscreen is unavailable.
         }
       }
-
-      if (portraitPhone.matches) await exitReceiverFullscreen();
-      else setFullscreenView('graphs');
     } finally {
       fullscreenPending = false;
     }
   }
 
   fullscreenToggle.addEventListener('click', cycleFullscreenView);
+  portraitFullscreenToggle?.addEventListener('click', cycleFullscreenView);
   receiver.addEventListener('fullscreenchange', () => {
     if (document.fullscreenElement !== receiver) setFullscreenView(null);
   });
@@ -451,7 +469,7 @@
 
   function fitPhoneConsole() {
     display.style.removeProperty('--phone-waterfall-height');
-    if (fullscreenView === 'graphs') return;
+    if (fullscreenView === 'graphs' || fullscreenView === 'help') return;
     if (!phoneLandscape.matches) {
       receiverConsole.style.removeProperty('--phone-fit');
       syncDockedPanels();
@@ -1106,11 +1124,7 @@
       placeOpenDialogs();
     }
   }, { passive: true });
-  portraitPhone.addEventListener('change', ({ matches }) => {
-    if (!matches) return;
-    exitReceiverFullscreen();
-    for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
-  });
+  portraitPhone.addEventListener('change', closeDialogsBehindRotateScreen);
 
   fitPhoneConsole();
 })();
