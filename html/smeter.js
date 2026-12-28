@@ -15,7 +15,8 @@ const passbandReadout = document.getElementById('meter-passband-readout');
 const passbandSnrReading = document.getElementById('meter-passband-snr');
 const passbandSnrType = 'passband-snr';
 const passbandPowerScale = { min: -150, max: -10, ticks: decibelTicks(-150, 8) };
-const passbandSnrDescription = 'Signal power on the red outer scale and noise power on the blue inner scale, both from −150 to −10 dBm in the selected passband.';
+const passbandNeedleSmoothingMs = 400;
+const passbandSnrDescription = `Signal power on the red outer scale and noise power on the blue inner scale, both from −150 to −10 dBm in the selected passband. The needles use a ${passbandNeedleSmoothingMs} ms exponential smoothing time constant.`;
 const snrBar = document.getElementById('snr-bar');
 const snrFill = snrBar.firstElementChild;
 const snrReading = document.getElementById('signal-noise');
@@ -67,8 +68,9 @@ const meterScales = {
 let latestSignalLevels;
 let analogPeakPower = -Infinity;
 let analogHoldFrames = 0;
-let analogLivePower = -Infinity;
-let analogNoiseDbm;
+let analogSmoothedTotalPowerMw = NaN;
+let analogSmoothedNoisePowerMw = NaN;
+let analogPowerSmoothingUpdatedAt = NaN;
 const updateSMeter = createUpdateSMeter();
 
 function normalizeSignalS(dbm) {
@@ -110,6 +112,30 @@ function passbandSnr(totalDbm, noiseDbm) {
     // The receiver reports total power. Remove the noise in linear power.
     const signalToNoise = Math.expm1((totalDbm - noiseDbm) * Math.LN10 / 10);
     return signalToNoise > 0 ? 10 * Math.log10(signalToNoise) : -Infinity;
+}
+
+function smoothPassbandPowers(totalDbm, noiseDbm) {
+    if (!Number.isFinite(totalDbm) || !Number.isFinite(noiseDbm)) {
+        analogSmoothedTotalPowerMw = NaN;
+        analogSmoothedNoisePowerMw = NaN;
+        analogPowerSmoothingUpdatedAt = NaN;
+        return;
+    }
+
+    const totalPowerMw = 10 ** (totalDbm / 10);
+    const noisePowerMw = 10 ** (noiseDbm / 10);
+    const nowMs = Date.now();
+    const alpha = Number.isFinite(analogPowerSmoothingUpdatedAt)
+        ? 1 - Math.exp(-Math.max(0, nowMs - analogPowerSmoothingUpdatedAt) / passbandNeedleSmoothingMs)
+        : 1;
+    if (!Number.isFinite(analogSmoothedTotalPowerMw) || !Number.isFinite(analogSmoothedNoisePowerMw)) {
+        analogSmoothedTotalPowerMw = totalPowerMw;
+        analogSmoothedNoisePowerMw = noisePowerMw;
+    } else {
+        analogSmoothedTotalPowerMw += alpha * (totalPowerMw - analogSmoothedTotalPowerMw);
+        analogSmoothedNoisePowerMw += alpha * (noisePowerMw - analogSmoothedNoisePowerMw);
+    }
+    analogPowerSmoothingUpdatedAt = nowMs;
 }
 
 function formatSignalPower(dbm, meterType, noiseDbm) {
@@ -205,13 +231,19 @@ function setPowerNeedle(needle, dbm) {
 }
 
 function updatePassbandPowerDial() {
-    const snr = passbandSnr(analogLivePower, analogNoiseDbm);
-    const signalDbm = analogNoiseDbm + snr;
-    setPowerNeedle(passbandNoiseNeedle, Number.isFinite(analogNoiseDbm) ? analogNoiseDbm : NaN);
+    const noiseDbm = analogSmoothedNoisePowerMw > 0
+        ? 10 * Math.log10(analogSmoothedNoisePowerMw)
+        : NaN;
+    const smoothedTotalDbm = analogSmoothedTotalPowerMw > 0
+        ? 10 * Math.log10(analogSmoothedTotalPowerMw)
+        : NaN;
+    const snr = passbandSnr(smoothedTotalDbm, noiseDbm);
+    const signalDbm = Number.isFinite(snr) ? noiseDbm + snr : snr;
+    setPowerNeedle(passbandNoiseNeedle, noiseDbm);
     setPowerNeedle(passbandSignalNeedle, signalDbm);
     let description = passbandSnrDescription;
-    if (Number.isFinite(analogNoiseDbm)) {
-        description += ` Noise ${formatSignalPower(analogNoiseDbm, 'dbm')}.`;
+    if (Number.isFinite(noiseDbm)) {
+        description += ` Noise ${formatSignalPower(noiseDbm, 'dbm')}.`;
     }
     if (Number.isFinite(signalDbm)) {
         description += ` Signal ${formatSignalPower(signalDbm, 'dbm')}.`;
@@ -394,8 +426,7 @@ function refreshAnalogNeedle() {
 }
 
 function updateAnalogSMeter(signalLevel, maxHold, noiseDbm) {
-    analogLivePower = signalLevel;
-    analogNoiseDbm = noiseDbm;
+    smoothPassbandPowers(signalLevel, noiseDbm);
     if (Number.isFinite(signalLevel)) {
         if (!maxHold || ++analogHoldFrames > 20) {
             analogPeakPower = signalLevel;

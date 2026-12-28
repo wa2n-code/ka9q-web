@@ -295,6 +295,8 @@ The column between **Main Tuning** and the **Zoom** and **Audio** stack contains
 
 In v2.95.10, select **SNR** in the meter menu for two touching analog dBm scales. The red outer scale shows estimated signal power with noise subtracted, and the blue inner scale shows noise power. Both cover −150 to −10 dBm in the current passband, and the center readout shows the SNR in dB.
 
+In v2.95.11, the analog SNR meter needles use matched 400 ms exponential smoothing to reduce twitchiness while preserving the visual relationship between signal and noise.
+
 ### Floating panels and transcripts
 
 Drag the title bar of the **RF Notch**, **Squelch**, or **Noise Blanker** panel to move it. These panels initially open near the signal meter. Move a panel aside to use the controls underneath while it stays open. The browser saves each position for the next time you open the panel.
