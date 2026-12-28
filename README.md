@@ -301,7 +301,7 @@ In v2.95.12, the red signal needle stops at 1 dB below the blue noise needle. Da
 
 Version 2.95.13 removes the QuickBW shortcut and its save controls. In **Passband**, choose **Filters** for SSB, CW, or AM presets, enter the low and high edges and press **Edge**, or turn on **Drag** to adjust either edge on the spectrum.
 
-Version 2.96.1 puts the low edge, total width, and high edge on one compact **Passband** row. The strip above **Main Tuning** shows the IP address sending `radiod` status. The **Fullscreen** button is available on desktop, tablet, and phone, including the portrait rotation screen. Press **F** or use the button to cycle through Graphs, Panels, Help, and the regular view.
+Version 2.96.1 puts the low edge, total width, and high edge on one compact **Passband** row. The strip above **Main Tuning** shows the KA9Q-Web server URL from the browser, including the protocol and any non-default port. **Main Tuning** spaces its control rows evenly. The **Fullscreen** button is available on desktop, tablet, and phone, including the portrait rotation screen. Press **F** or use the button to cycle through Graphs, Panels, Help, and the regular view.
 
 ### Floating panels and transcripts
 
