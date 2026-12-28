@@ -9,20 +9,20 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.95.12-passband">
-  <script src="colormap.js?v=2.95.5" defer></script>
-  <script src="spectrum.js?v=2.95.5" defer></script>
-  <script src="lr.js?v=2.95.5" defer></script>
-  <script src="cw-decoder.js?v=2.95.5" defer></script>
-  <script src="hfdl-decoder.js?v=2.95.5" defer></script>
-  <script src="rf-notch.js?v=2.95.5" defer></script>
-  <script src="pcm-player.js?v=2.95.5" defer></script>
-  <script src="opus-decoder.min.js?v=2.95.5" defer></script>
-  <script src="audio-output.js?v=2.95.5" defer></script>
-  <script src="agc.js?v=2.95.9" defer></script>
-  <script src="radio.js?v=2.95.12-passband" defer></script>
-  <script src="smeter.js?v=2.95.12" defer></script>
-  <script src="receiver-ui.js?v=2.95.9" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.96.0">
+  <script src="colormap.js?v=2.96.0" defer></script>
+  <script src="spectrum.js?v=2.96.0" defer></script>
+  <script src="lr.js?v=2.96.0" defer></script>
+  <script src="cw-decoder.js?v=2.96.0" defer></script>
+  <script src="hfdl-decoder.js?v=2.96.0" defer></script>
+  <script src="rf-notch.js?v=2.96.0" defer></script>
+  <script src="pcm-player.js?v=2.96.0" defer></script>
+  <script src="opus-decoder.min.js?v=2.96.0" defer></script>
+  <script src="audio-output.js?v=2.96.0" defer></script>
+  <script src="agc.js?v=2.96.0" defer></script>
+  <script src="radio.js?v=2.96.0" defer></script>
+  <script src="smeter.js?v=2.96.0" defer></script>
+  <script src="receiver-ui.js?v=2.96.0" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -880,19 +880,8 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
-            <li>v2.95.13 removes QuickBW. Use Filters for presets, Edge to apply custom filter edges, or Drag to adjust the passband on the spectrum.</li>
-            <li>v2.95.12 reports AGC enable as a boolean, sets a floor 1 dB below noise for the signal needle, gives the dark-mode SNR meter more saturated colors, and smooths the digital SNR readings with &lt;0 shown below zero.</li>
-            <li>v2.95.11: Added matched 400 ms exponential smoothing to the analog SNR meter needles, reducing twitchiness while preserving the signal-to-noise relationship.</li>
-            <li>v2.95.10: Renamed the AGC button to Apply Settings and added AGC tooltips. The analog SNR meter now has touching red signal and blue noise scales in dBm.</li>
-            <li>v2.95.9: Made Receiver AGC draggable and kept it open until Close. Switching Manual AGC back on now restores and applies the last confirmed threshold, hang time, and recovery rate.</li>
-            <li>v2.95.8: Added up and down carets to all five Manual AGC fields and used normal text color for confirmed receiver values.</li>
-            <li>v2.95.7: Enabled negative Headroom, Threshold, and Gain entries in Manual AGC on phones and desktops, and renamed the submit button Apply Manual Settings.</li>
-            <li>v2.95.6: Connected the Receiver AGC panel to the browser session's private radiod channel.</li>
-            <li>v2.95.5: Fixed CW, HFDL, and RF Notch floating panel placement and compact docked layout on landscape phones (moving fixed panels outside the zoomed console container so CW and HFDL overlay Channel Memory accurately with visible transcript space).</li>
-            <li>v2.95.4: Added per-channel Receiver AGC with Slow, Medium, Fast, and Manual controls, moved External decoder audio to Advanced Controls, added a balance-sensitive blue L/R Pan track, and gave Squelch, Noise Blk., Notch, and AGC a taller panel above Decoders.</li>
-            <li>v2.95.3: Made the CW and HFDL Decoder panels modeless, draggable by their title bars, and directly resizable, starting docked over Channel Memory with a dual-function arrow button next to Close to expand/center (~80% view) or redock onto Channel Memory (removing the separate enlarged transcript popup).</li>
-            <li>v2.95.2: Added a Pause spectrum when hidden option in Advanced Controls to automatically stop spectrum/waterfall streaming while minimized or backgrounded, and added a synchronized Pause button with active highlight in the Zoom panel.</li>
-            <li>v2.95.1: Made the Detailed Parametrics and Advanced Controls dialogs modeless, draggable by their title bars, and resizable with remembered size and position; added a Disable screensaver option in Advanced Controls (Screen Wake Lock API with muted video fallback for HTTP/legacy browsers across desktop and mobile).</li>
+            <li>v2.96.0: Promoted development branch to main.</li>
+            <li>v2.95.1–v2.95.13: Added per-channel Receiver AGC (Slow/Medium/Fast/Manual), smoothed analog/digital SNR meters, modeless draggable/resizable CW/HFDL/Parametrics/Advanced panels, screensaver wake-lock, hidden-tab spectrum pause, and retired QuickBW as Filters, Edge, and Drag passband controls now cover its functionality.</li>
             <li>v2.95.0: Added live Network Bandwidth controls (WS Deflate, 60 ms Opus, bin reduction, presets, RX rate); Filters &amp; Decoders panels with optional HFDL, External audio, draggable panels, resizable transcripts, pause-on-squelch recording, and 20/50 Hz per-mode steps.</li>
             <li>v2.94.0: Added Debian packaging (debian/ directory, parameterized systemd/nginx templates, automated Makefile install/uninstall, and upgrade-safe /etc/radio/ka9q-web-status.conf configuration); expanded RF-locked notches to three bilateral USB/LSB notches with non-SSB/CW warning and touch stepper carets; moved Autoscale to Zoom, enlarged the floating cursor readout, shortened mobile Pan/Tune and Fullscreen controls, matched Notch to Record, simplified Advanced Controls, and updated README install and port documentation.</li>
             <li>v2.93.0: Redesigned responsive console UI with Dark Mode, draggable spectrum/waterfall divider, selectable S-meter/SNR/OVL scales, and mobile touch/fullscreen support; added live CW Decoder, two RF-locked spectrum notches, experimental Voice/FM Squelch and Noise Blanker, 8 kHz stereo PCM RTP fix, and client IP session logging.</li>
