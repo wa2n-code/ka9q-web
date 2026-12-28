@@ -23,6 +23,8 @@
   --meter-needle: #000;
   --meter-mark: #676767;
   --meter-high: #c9252e;
+  --meter-passband-signal: var(--meter-high);
+  --meter-passband-noise: var(--control-blue);
   --tuning-green: #008523;
   --digit-hover: rgb(0 133 35 / .16);
   --audio-violet: darkviolet;
@@ -54,6 +56,8 @@
   --meter-needle: #fff;
   --meter-mark: #8a9db3;
   --meter-high: #ff737e;
+  --meter-passband-signal: #ff5050;
+  --meter-passband-noise: #3399ff;
   --tuning-green: #82eaaa;
   --digit-hover: rgb(130 234 170 / .2);
   --audio-violet: #dfaaff;
@@ -856,12 +860,12 @@ input[type="checkbox"] { margin: 0; }
 .meter-high { stroke: var(--meter-high); }
 .meter-passband-readout { paint-order: stroke fill; stroke: var(--panel-background); stroke-width: 3px; }
 .meter-needle { stroke: var(--meter-needle); stroke-width: 2; }
-.meter-signal-scale :is(.meter-arc, .meter-marks), .meter-signal-needle { stroke: var(--meter-high); }
-.meter-noise-scale :is(.meter-arc, .meter-marks), .meter-noise-needle { stroke: var(--control-blue); }
+.meter-signal-scale :is(.meter-arc, .meter-marks), .meter-signal-needle { stroke: var(--meter-passband-signal); }
+.meter-noise-scale :is(.meter-arc, .meter-marks), .meter-noise-needle { stroke: var(--meter-passband-noise); }
 /* The centerlines are 6 SVG units apart, so the 7-unit strokes share an edge without a visible gap. */
 :is(.meter-signal-scale, .meter-noise-scale) .meter-arc { stroke-width: 7; }
-.meter-signal-scale .meter-dial-tick, .meter-signal-label { fill: var(--meter-high); }
-.meter-noise-scale .meter-dial-tick, .meter-noise-label { fill: var(--control-blue); }
+.meter-signal-scale .meter-dial-tick, .meter-signal-label { fill: var(--meter-passband-signal); }
+.meter-noise-scale .meter-dial-tick, .meter-noise-label { fill: var(--meter-passband-noise); }
 .meter-signal-label, .meter-noise-label { font-size: 10px; }
 .meter-hub { fill: var(--meter-needle); }
 .meter-panel select.signal-meter-type {

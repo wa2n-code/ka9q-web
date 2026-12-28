@@ -3515,9 +3515,7 @@ function update_stats() {
   // Compute filter bandwidth
   const bw = Math.abs(filter_high - filter_low);
 
-  // Update the signal bar meter and get the noise power, since it computes it
-  var noisePower = updateSMeter(power,noise_density_audio,bw,spectrum.maxHold);
-  updateAnalogSMeter(power, spectrum.maxHold, noisePower);
+  updateSMeter(power, noise_density_audio, bw, spectrum.maxHold);
 
   document.getElementById('gps_time').innerHTML = (new Date(t * 1000)).toTimeString();
   //document.getElementById('adc_samples').innerHTML = "ADC samples: " + (Number(input_samples) / 1e9).toFixed(3) + " G";

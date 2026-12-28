@@ -9,7 +9,7 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.95.10">
+  <link rel="stylesheet" href="style.css?v=2.95.12">
   <script src="colormap.js?v=2.95.5" defer></script>
   <script src="spectrum.js?v=2.95.5" defer></script>
   <script src="lr.js?v=2.95.5" defer></script>
@@ -20,8 +20,8 @@
   <script src="opus-decoder.min.js?v=2.95.5" defer></script>
   <script src="audio-output.js?v=2.95.5" defer></script>
   <script src="agc.js?v=2.95.9" defer></script>
-  <script src="radio.js?v=2.95.5" defer></script>
-  <script src="smeter.js?v=2.95.11" defer></script>
+  <script src="radio.js?v=2.95.12" defer></script>
+  <script src="smeter.js?v=2.95.12" defer></script>
   <script src="receiver-ui.js?v=2.95.9" defer></script>
 </head>
 <body>
@@ -882,6 +882,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.95.12 reports AGC enable as a boolean, sets a floor 1 dB below noise for the signal needle, gives the dark-mode SNR meter more saturated colors, and smooths the digital SNR readings with &lt;0 shown below zero.</li>
             <li>v2.95.11: Added matched 400 ms exponential smoothing to the analog SNR meter needles, reducing twitchiness while preserving the signal-to-noise relationship.</li>
             <li>v2.95.10: Renamed the AGC button to Apply Settings and added AGC tooltips. The analog SNR meter now has touching red signal and blue noise scales in dBm.</li>
             <li>v2.95.9: Made Receiver AGC draggable and kept it open until Close. Switching Manual AGC back on now restores and applies the last confirmed threshold, hang time, and recovery rate.</li>
