@@ -159,6 +159,15 @@ PCMPlayer.prototype.feed = function(data, timestamp, sequence) {
         console.log("feed: not typed array");
         return;
     }
+    // Bit-exact recording tap: copy the received 16-bit samples before any
+    // notch filtering, gain, pan, or playback-rate adjustment.
+    if (this.rawRecording && !this.rawPaused && this.option.encoding === '16bitInt') {
+        const frames = Math.floor(data.byteLength / 2);
+        if (frames > 0) {
+            this.rawChunks.push(new Int16Array(data.buffer.slice(data.byteOffset, data.byteOffset + frames * 2)));
+            this.rawSamples += frames;
+        }
+    }
     // Filter at the received sample rate before playback gain, pan, or CW decoding.
     const cw = window.ka9qCwDecoder;
     const decoding = cw?.receiving();
@@ -215,6 +224,11 @@ PCMPlayer.prototype.destroy = function() {
     }
 
     this.stopActiveSources();
+
+    // Discard any raw PCM recording in progress
+    this.rawRecording = false;
+    this.rawChunks = null;
+    this.rawSamples = 0;
 
     // Stop MediaRecorder if active
     try {
@@ -399,7 +413,15 @@ PCMPlayer.prototype.setSquelched = function(squelched) {
     this.syncRecordingPause();
 };
 
+PCMPlayer.prototype.isRecording = function() {
+    return !!this.rawRecording || ['recording', 'paused'].includes(this.mediaRecorder?.state);
+};
+
 PCMPlayer.prototype.syncRecordingPause = function() {
+    if (this.rawRecording) {
+        this.rawPaused = !!(this.squelched && window.ssbLR?.pauseRecordWhenSquelched);
+        return;
+    }
     const recorder = this.mediaRecorder;
     if (!recorder || recorder.state === 'inactive') return;
 
@@ -414,6 +436,17 @@ PCMPlayer.prototype.syncRecordingPause = function() {
 PCMPlayer.prototype.startRecording = function() {
     if (!this.audioCtx) {
         console.error("AudioContext is not initialized.");
+        return;
+    }
+
+    // PCM transport: record the received samples directly (lossless, same data as pcmrecord).
+    // Opus transport (32-bit float player): fall back to recording the playback output.
+    if (this.option.encoding === '16bitInt') {
+        this.rawChunks = [];
+        this.rawSamples = 0;
+        this.rawPaused = false;
+        this.rawRecording = true;
+        this.syncRecordingPause();
         return;
     }
 
@@ -440,6 +473,29 @@ PCMPlayer.prototype.startRecording = function() {
 };
 
 PCMPlayer.prototype.stopRecording = function(frequency, mode) {
+    if (this.rawRecording) {
+        const chunks = this.rawChunks || [];
+        const channels = Number(this.option.channels) || 1;
+        const sampleRate = this.option.sampleRate;
+        this.rawRecording = false;
+        this.rawChunks = null;
+        this.rawSamples = 0;
+        this.rawPaused = false;
+        if (!chunks.length) return;
+        const wavBuffer = this.encodeWAVInt16(chunks, sampleRate, channels);
+        const zuluTime = new Date().toISOString().replace(/:/g, '_').split('.')[0] + 'Z';
+        const filename = `${zuluTime}_${parseFloat(frequency).toFixed(2)}_${mode}.wav`;
+        const url = URL.createObjectURL(new Blob([wavBuffer], { type: 'audio/wav' }));
+        const a = document.createElement('a');
+        a.style.display = 'none';
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+        return;
+    }
     const recorder = this.mediaRecorder;
     if (!recorder || recorder.state === 'inactive') {
         console.error("MediaRecorder is not initialized.");
@@ -534,6 +590,37 @@ PCMPlayer.prototype.stopRecording = function(frequency, mode) {
     this.mediaRecorder = null;
     this.mediaStreamDestination = null;
     this.recordedChunks = null;
+};
+
+// Encode interleaved Int16 chunks (exactly as received) into a 16-bit PCM .wav file
+PCMPlayer.prototype.encodeWAVInt16 = function(chunks, sampleRate, numOfChannels) {
+    let total = 0;
+    for (const c of chunks) total += c.length;
+    total -= total % numOfChannels;
+    const dataSize = total * 2;
+    const buffer = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(buffer);
+    this.writeString(view, 0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    this.writeString(view, 8, 'WAVE');
+    this.writeString(view, 12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, numOfChannels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * numOfChannels * 2, true);
+    view.setUint16(32, numOfChannels * 2, true);
+    view.setUint16(34, 16, true);
+    this.writeString(view, 36, 'data');
+    view.setUint32(40, dataSize, true);
+    let offset = 44, remaining = total;
+    for (const c of chunks) {
+        for (let i = 0; i < c.length && remaining > 0; i++, remaining--) {
+            view.setInt16(offset, c[i], true);
+            offset += 2;
+        }
+    }
+    return buffer;
 };
 
 // Helper function to encode PCM data into a valid .wav file

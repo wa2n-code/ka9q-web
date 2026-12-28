@@ -9,20 +9,20 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.96.1-tuning-spacing">
-  <script src="colormap.js?v=2.96.1" defer></script>
-  <script src="spectrum.js?v=2.96.1" defer></script>
-  <script src="lr.js?v=2.96.1" defer></script>
-  <script src="cw-decoder.js?v=2.96.1" defer></script>
-  <script src="hfdl-decoder.js?v=2.96.1" defer></script>
-  <script src="rf-notch.js?v=2.96.1" defer></script>
-  <script src="pcm-player.js?v=2.96.1" defer></script>
-  <script src="opus-decoder.min.js?v=2.96.1" defer></script>
-  <script src="audio-output.js?v=2.96.1" defer></script>
-  <script src="agc.js?v=2.96.1" defer></script>
-  <script src="radio.js?v=2.96.1-server-url" defer></script>
-  <script src="smeter.js?v=2.96.1" defer></script>
-  <script src="receiver-ui.js?v=2.96.1-server-url" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.96.2-tuning-spacing">
+  <script src="colormap.js?v=2.96.2" defer></script>
+  <script src="spectrum.js?v=2.96.2" defer></script>
+  <script src="lr.js?v=2.96.2" defer></script>
+  <script src="cw-decoder.js?v=2.96.2" defer></script>
+  <script src="hfdl-decoder.js?v=2.96.2" defer></script>
+  <script src="rf-notch.js?v=2.96.2" defer></script>
+  <script src="pcm-player.js?v=2.96.2" defer></script>
+  <script src="opus-decoder.min.js?v=2.96.2" defer></script>
+  <script src="audio-output.js?v=2.96.2" defer></script>
+  <script src="agc.js?v=2.96.2" defer></script>
+  <script src="radio.js?v=2.96.2-server-url" defer></script>
+  <script src="smeter.js?v=2.96.2" defer></script>
+  <script src="receiver-ui.js?v=2.96.2-server-url" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -884,6 +884,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.96.2 makes Record save the received 16-bit PCM samples directly to a .wav (raw: no pan, volume, notch, or Opus re-encode) when the PCM option is on; Opus mode still records the playback output.</li>
             <li>v2.96.1 shows the server URL above Main Tuning, spaces the tuning rows evenly, puts the passband edges and width on one compact row, and adds a Help view to the fullscreen cycle on all screen sizes.</li>
             <li>v2.96.0: Promoted development branch to main.</li>
             <li>v2.95.1–v2.95.13: Added per-channel Receiver AGC (Slow/Medium/Fast/Manual), smoothed analog/digital SNR meters, modeless draggable/resizable CW/HFDL/Parametrics/Advanced panels, screensaver wake-lock, hidden-tab spectrum pause, and retired QuickBW as Filters, Edge, and Drag passband controls now cover its functionality.</li>

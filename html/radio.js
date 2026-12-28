@@ -4788,7 +4788,7 @@ function toggleAudioRecording() {
     }
 
     const recordingButton = document.getElementById('toggleRecording');
-    if (['recording', 'paused'].includes(player.mediaRecorder?.state)) {
+    if (player.isRecording()) {
       const currentFrequency = frequencyHz / 1000.0;
       const currentMode = document.getElementById('mode').value;
       player.stopRecording(currentFrequency, currentMode);
@@ -4804,7 +4804,7 @@ function toggleAudioRecording() {
     }
 
     player.startRecording();
-    if (player.mediaRecorder) recordingButton.textContent = 'Stop Recording';
+    if (player.isRecording()) recordingButton.textContent = 'Stop Recording';
 }
 
 function getZoomTableSize() {
@@ -5063,7 +5063,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.96.1')
+    fetch('optionsDialog.html?v=2.96.2')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();
