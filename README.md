@@ -299,6 +299,8 @@ In v2.95.11, the analog SNR meter needles use matched 400 ms exponential smoothi
 
 In v2.95.12, the red signal needle stops at 1 dB below the blue noise needle. Dark Mode gives the SNR arcs, ticks, needles, and labels more saturated reds and blues. The digital passband and 2.5 kHz reference SNR readouts use the same 400 ms smoothing as the needles and show `<0` for negative readings.
 
+Version 2.95.13 removes the QuickBW shortcut and its save controls. In **Passband**, choose **Filters** for SSB, CW, or AM presets, enter the low and high edges and press **Edge**, or turn on **Drag** to adjust either edge on the spectrum.
+
 ### Floating panels and transcripts
 
 Drag the title bar of the **RF Notch**, **Squelch**, or **Noise Blanker** panel to move it. These panels initially open near the signal meter. Move a panel aside to use the controls underneath while it stays open. The browser saves each position for the next time you open the panel.
