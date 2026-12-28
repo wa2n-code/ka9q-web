@@ -297,6 +297,8 @@ In v2.95.10, select **SNR** in the meter menu for two touching analog dBm scales
 
 In v2.95.11, the analog SNR meter needles use matched 400 ms exponential smoothing to reduce twitchiness while preserving the visual relationship between signal and noise.
 
+In v2.95.12, the red signal needle stops at 1 dB below the blue noise needle. Dark Mode gives the SNR arcs, ticks, needles, and labels more saturated reds and blues. The digital passband and 2.5 kHz reference SNR readouts use the same 400 ms smoothing as the needles and show `<0` for negative readings.
+
 ### Floating panels and transcripts
 
 Drag the title bar of the **RF Notch**, **Squelch**, or **Noise Blanker** panel to move it. These panels initially open near the signal meter. Move a panel aside to use the controls underneath while it stays open. The browser saves each position for the next time you open the panel.
@@ -359,6 +361,8 @@ Open **AGC** for the [Receive Console](https://github.com/wa2zkd/ka9q-receiver-c
 In **Manual**, set headroom, threshold, hang time, and recovery rate as needed. To use fixed gain, switch AGC to **Off** and enter a gain in dB. Type a value or use the up and down carets, then click **Apply Settings**. In v2.95.8, the carets adjust gain, headroom, and threshold by 1 dB, hang time by 0.1 s, and recovery by 1 dB/s. Blank optional fields show and retain the current values reported by radiod. Those values use the same text color as typed entries.
 
 These settings apply to the browser session's private `radiod` demodulator channel. The RX888 front-end RF AGC and other browser sessions are independent. The panel confirms changes from `radiod` status, and the browser remembers confirmed settings for the next connection. In Manual, switching AGC from **Off** to **On** immediately applies the last confirmed threshold, hang time, and recovery rate. Deploy the updated worker and web files together.
+
+In v2.95.12, the worker forwards `AGC_ENABLE` as a boolean. The panel can distinguish a confirmed **Off** from a status packet that has no AGC field.
 
 ### Experimental squelch and noise blanker
 

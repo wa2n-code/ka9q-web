@@ -60,7 +60,7 @@
  *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
  * ============================================================================ */
 
-const char *webserver_version = "2.95.11";
+const char *webserver_version = "2.95.12";
 
 /* Synthetic WebSocket RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range) */
 #define WS_RTP_TYPE_STATUS            0x46 /* 70: authoritative channel status TLVs */
@@ -2199,8 +2199,8 @@ static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_le
   const uint8_t *status = buffer + 1;
   int const status_len = rx_length - 1;
   bool have_shift = find_status_tlv(status, status_len, SHIFT_FREQUENCY, NULL) != NULL;
-  unsigned int agc_enabled_len;
-  const uint8_t *agc_enabled = find_status_tlv(status, status_len, AGC_ENABLE, &agc_enabled_len);
+  unsigned int agc_enable_len = 0;
+  const uint8_t *agc_enable_tlv = find_status_tlv(status, status_len, AGC_ENABLE, &agc_enable_len);
   Channel.preset[0] = '\0';
   Channel.tune.freq = NAN;
   decode_radio_status(&Frontend, &Channel, buffer + 1, rx_length - 1);
@@ -2218,7 +2218,7 @@ static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_le
   bool const edges_in_flight    = mode_in_flight || sp->pending_cmds[CMD_EDGES].pending;
   bool const samprate_in_flight = mode_in_flight || sp->pending_cmds[CMD_SAMPRATE].pending;
   bool const filter2_in_flight  = mode_in_flight || sp->pending_cmds[CMD_FILTER2].pending;
-  bool const report_agc = !mode_in_flight && agc_enabled && agc_enabled_len <= 1 &&
+  bool const report_agc = !mode_in_flight && agc_enable_tlv && agc_enable_len <= 1 &&
                           agc_mode_supported(Channel.preset);
   uint32_t const mode_tag = sp->pending_cmds[CMD_MODE].tag;
   sp->agc_controls_ready = report_agc;
@@ -2281,7 +2281,7 @@ static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_le
   if (report_agc) {
     // A PRESET command can reset AGC even if the mode name did not change.
     encode_int32(&bp, COMMAND_TAG, mode_tag);
-    encode_string(&bp, AGC_ENABLE, agc_enabled, agc_enabled_len);
+    encode_bool(&bp, AGC_ENABLE, decode_bool(agc_enable_tlv, agc_enable_len));
     for (size_t i = 0; i < sizeof(agc_parameters) / sizeof(agc_parameters[0]); i++) {
       enum status_type field = agc_parameters[i].field;
       unsigned int len;
