@@ -301,6 +301,8 @@ In v2.95.12, the red signal needle stops at 1 dB below the blue noise needle. Da
 
 Version 2.95.13 removes the QuickBW shortcut and its save controls. In **Passband**, choose **Filters** for SSB, CW, or AM presets, enter the low and high edges and press **Edge**, or turn on **Drag** to adjust either edge on the spectrum.
 
+Version 2.96.1 puts the low edge, total width, and high edge on one compact **Passband** row. The strip above **Main Tuning** shows the IP address sending `radiod` status. The **Fullscreen** button is available on desktop, tablet, and phone, including the portrait rotation screen. Press **F** or use the button to cycle through Graphs, Panels, Help, and the regular view.
+
 ### Floating panels and transcripts
 
 Drag the title bar of the **RF Notch**, **Squelch**, or **Noise Blanker** panel to move it. These panels initially open near the signal meter. Move a panel aside to use the controls underneath while it stays open. The browser saves each position for the next time you open the panel.

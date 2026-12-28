@@ -19,6 +19,7 @@
 #include <fcntl.h>
 #include <getopt.h>
 #include <math.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
@@ -60,7 +61,7 @@
  *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
  * ============================================================================ */
 
-const char *webserver_version = "2.96.0";
+const char *webserver_version = "2.96.1";
 
 /* Synthetic WebSocket RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range) */
 #define WS_RTP_TYPE_STATUS            0x46 /* 70: authoritative channel status TLVs */
@@ -108,7 +109,6 @@ static unsigned long poll_start_ms = 0;
 
 /* Multicast & RTP state (process-local to this single client) */
 int Ctl_fd = -1, Input_fd = -1, Status_fd = -1;
-static struct sockaddr Metadata_source_socket;
 struct sockaddr Metadata_dest_socket;
 static struct sockaddr_storage Data_dest_socket;
 static char stream_iface[1024];
@@ -1902,15 +1902,17 @@ static void set_realtime(void) {
 
 /*
  * Read one UDP multicast status packet from Status_fd and peek its OUTPUT_SSRC.
- * Inputs:  buffer/buflen - receive buffer; out_ssrc - destination for packet SSRC
- * Outputs: returns received byte count (>0) and sets *out_ssrc, or -1 on error/timeout
+ * Inputs:  buffer/buflen - receive buffer
+ * Outputs: returns received byte count (>0) with the packet SSRC and sender address,
+ *          or -1 on error/timeout
  */
-static ssize_t recv_status_packet(uint8_t *buffer, size_t buflen, uint32_t *out_ssrc) {
-  socklen_t ssize = sizeof(Metadata_source_socket);
+static ssize_t recv_status_packet(uint8_t *buffer, size_t buflen, uint32_t *out_ssrc,
+                                  struct sockaddr_storage *sender, socklen_t *sender_len) {
   if (Status_fd == -1)
     return -1;
+  *sender_len = sizeof(*sender);
   ssize_t rx_length = recvfrom(Status_fd, buffer, buflen, 0,
-                               (struct sockaddr *)&Metadata_source_socket, &ssize);
+                               (struct sockaddr *)sender, sender_len);
   if (rx_length <= 0) {
     if (rx_length == -1 && errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK && errno != EBADF)
       perror("recvfrom(status)");
@@ -1926,7 +1928,8 @@ static ssize_t recv_status_packet(uint8_t *buffer, size_t buflen, uint32_t *out_
 /*
  * Sole reader of multicast Status_fd: discards packets not matching this session's
  * SSRC pair, assigns monotonic pkt_seq, records echoed COMMAND_TAG in tag_cache[],
- * and pushes matching packets onto status_queue[] for ctrl_thread.
+ * and pushes matching packets onto status_queue[] for ctrl_thread. Reports the
+ * source address of the session's demodulator status to the browser when it changes.
  * Inputs:  arg - (struct session *)
  * Outputs: populates tag_cache[] and status_queue[] and signals status_queue_cond; returns NULL
  */
@@ -1934,10 +1937,13 @@ static void *status_reader_thread(void *arg) {
   struct session *sp = (struct session *)arg;
   uint64_t status_pkt_seq = 0;
   uint8_t buffer[PKTSIZE / sizeof(float)];
+  char last_radiod_address[NI_MAXHOST] = "";
 
   while (sp->running) {
     uint32_t ssrc = 0;
-    ssize_t rx_length = recv_status_packet(buffer, sizeof(buffer), &ssrc);
+    struct sockaddr_storage sender;
+    socklen_t sender_len;
+    ssize_t rx_length = recv_status_packet(buffer, sizeof(buffer), &ssrc, &sender, &sender_len);
     if (rx_length <= 2) {
       if (rx_length < 0 && sp->running)
         usleep(10000);
@@ -1974,6 +1980,17 @@ static void *status_reader_thread(void *arg) {
     status_queue_count++;
     pthread_cond_signal(&status_queue_cond);
     pthread_mutex_unlock(&status_queue_mutex);
+
+    if (ssrc == sp->ssrc) {
+      char address[NI_MAXHOST];
+      if (getnameinfo((struct sockaddr *)&sender, sender_len, address, sizeof(address),
+                      NULL, 0, NI_NUMERICHOST) == 0 && strcmp(address, last_radiod_address) != 0) {
+        char message[sizeof(address) + sizeof("RADIOD:") - 1];
+        snprintf(message, sizeof(message), "RADIOD:%s", address);
+        send_ws_text(sp, message);
+        strlcpy(last_radiod_address, address, sizeof(last_radiod_address));
+      }
+    }
   }
   return NULL;
 }
