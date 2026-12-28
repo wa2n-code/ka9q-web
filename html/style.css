@@ -465,7 +465,7 @@ input[type="checkbox"] { margin: 0; }
 .cursor-toggle, .zoom-center-toggle { display: inline-flex; align-items: center; gap: 4px; }
 .filter-edges {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 5rem)) max-content;
+  grid-template-columns: repeat(2, minmax(0, 5rem));
   justify-content: center;
   gap: 6px;
 }
@@ -499,7 +499,6 @@ input[type="checkbox"] { margin: 0; }
 :is(.filter-edges, .agc-values) .filter-caret-buttons button + button { border-block-start: 1px solid var(--control-border); }
 :is(.filter-edges, .agc-values) .filter-caret-buttons button:hover { background: var(--footer-hover); }
 .filter-caret-buttons button:focus-visible { outline-offset: -2px; }
-.filter-edges > button { padding-inline: 5px; white-space: nowrap; }
 .passband-actions { display: flex; justify-content: center; align-items: center; gap: 6px; }
 .passband-actions > button { min-inline-size: 4rem; }
 #passband_preset { min-inline-size: 5.5rem; padding-inline: 8px 22px; }
@@ -1467,7 +1466,6 @@ input[type="checkbox"] { margin: 0; }
   .ft8-threshold { height: 9px; }
   .filter-edges { gap: 3px; }
   .filter-edges .filter-stepper input { padding-inline-start: 0; }
-  .filter-edges > button { padding-inline: 2px; font-size: .75rem; }
   .footer-actions { padding: 3px; }
 }
 

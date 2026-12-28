@@ -12,7 +12,7 @@
       let _lastWsMsgTs = 0;
       let _wsHeartbeatWatchdog = null;
       const WS_HEARTBEAT_TIMEOUT_MS = 3000; // force reconnect if no messages for 3s
-      // QuickBW debug overlay state
+      // Filter edge debug overlay state
       let cwDebug = { lastSent: null, lastAck: null, wsState: -1 };
       // Simple in-file flag to enable/disable the on-screen debug overlay (non-persistent)
       const CW_DEBUG_OVERLAY = false; // set to true to enable overlay during debugging
@@ -491,11 +491,6 @@
       /** @type {number} */
       window.skipWaterfallLines = 0; // Set to how many lines to skip drawing waterfall (0 = none)
 
-// QuickBW preset storage: holds lower/upper offsets (Hz) from current frequency
-let quickBWPreset = { lowerOffset: 300, upperOffset: 700 };
-// QuickBW runtime state: whether active and stored previous edges for restore
-let quickBWActive = false;
-let quickBWPrevEdges = null; // { low: number, high: number }
 // Suppress automatic sends when programmatically changing filter edge inputs
 let suppressEdgeAutoSend = false;
 // Keep Frequency Centered (KFC): when true, left-click frequency selection will
@@ -504,105 +499,6 @@ let suppressEdgeAutoSend = false;
 // Expose Keep Frequency Centered on `window` so other modules (spectrum.js)
 // can read it. Default false.
 window.keepFreqCentered = false;
-function loadQuickBWPreset() {
-  try {
-    const v = (localStorage.getItem && localStorage.getItem('QuickBWPreset'));
-    if (v) {
-      try {
-        quickBWPreset = JSON.parse(v);
-      } catch (e) {
-        console.warn('Failed to parse QuickBWPreset, using defaults');
-      }
-    }
-  } catch (e) {
-    console.warn('Failed to access localStorage for QuickBWPreset, using defaults');
-  }
-}
-function saveQuickBWPreset() {
-  try { localStorage.setItem('QuickBWPreset', JSON.stringify(quickBWPreset)); } catch (e) {}
-  console.log('Saved QuickBWPreset:', quickBWPreset);
-}
-
-// Update QuickBW button enabled/disabled state based on current mode
-function updateQuickBWButtonState() {
-  try {
-    const btn = document.getElementById('cw_instant_button');
-    const modeEl = document.getElementById('mode');
-    if (!btn || !modeEl) return;
-    const m = (modeEl.value || '').toLowerCase();
-    if (m === 'usb' || m === 'lsb') {
-      btn.removeAttribute('disabled');
-      btn.style.opacity = '';
-    } else {
-      // If mode no longer supports QuickBW but it was active, deactivate and restore edges
-      if (quickBWActive) {
-        try { applyQuickBW(); } catch (e) {}
-      }
-      btn.setAttribute('disabled', 'disabled');
-      btn.style.opacity = '0.6';
-    }
-    // Reflect active state visually (bold when active)
-    if (quickBWActive) {
-      btn.style.fontWeight = 'bold';
-      btn.title = 'Restore previous filter bandwidth';
-    } else {
-      btn.style.fontWeight = '';
-      btn.title = 'Apply alternate filter bandwidth';
-    }
-  } catch (e) {}
-}
-
-// Apply QuickBW preset: set filter input boxes and send edges to backend
-function applyQuickBW() {
-  const lowEl = document.getElementById('filterLowInput');
-  const highEl = document.getElementById('filterHighInput');
-  const modeEl = document.getElementById('mode');
-  if (!lowEl || !highEl || !modeEl) return;
-  const m = (modeEl.value || '').toLowerCase();
-  if (!(m === 'usb' || m === 'lsb')) return;
-  const lowerOffset = Number(quickBWPreset.lowerOffset) || 300;
-  const upperOffset = Number(quickBWPreset.upperOffset) || 700;
-  // Toggle behavior: if already active, restore previous edges; otherwise save current and apply offsets
-  if (quickBWActive) {
-    // restore
-    if (quickBWPrevEdges) {
-      suppressEdgeAutoSend = true;
-      lowEl.value = quickBWPrevEdges.low;
-      highEl.value = quickBWPrevEdges.high;
-      suppressEdgeAutoSend = false;
-      quickBWPrevEdges = null;
-    }
-    quickBWActive = false;
-    updateQuickBWButtonState();
-    sendFilterEdges();
-    return;
-  }
-
-  // Save current edges for later restore
-  quickBWPrevEdges = { low: lowEl.value, high: highEl.value };
-
-  let lowVal, highVal;
-  if (m === 'usb') {
-    // USB: add offsets (positive)
-    lowVal = Math.min(lowerOffset, upperOffset);
-    highVal = Math.max(lowerOffset, upperOffset);
-  } else {
-    // LSB: subtract offsets (negative)
-    lowVal = -Math.max(upperOffset, lowerOffset);
-    highVal = -Math.min(upperOffset, lowerOffset);
-  }
-
-  // Programmatic change without marking manual-dirty
-  suppressEdgeAutoSend = true;
-  lowEl.value = lowVal;
-  highEl.value = highVal;
-  suppressEdgeAutoSend = false;
-
-  quickBWActive = true;
-  updateQuickBWButtonState();
-  // Send to backend
-  sendFilterEdges();
-}
 
 // Apply a standard SDR passband preset from #passband_preset.
 // SSB presets use a 50 Hz carrier-side low edge (+50..+H for USB, -H..-50 for LSB);
@@ -643,11 +539,6 @@ function applyPassbandPreset(spec) {
   highEl.value = highVal;
   suppressEdgeAutoSend = false;
 
-  if (quickBWActive) {
-    quickBWActive = false;
-    quickBWPrevEdges = null;
-    updateQuickBWButtonState();
-  }
   sendFilterEdges(true);
 }
 
@@ -2898,11 +2789,6 @@ function sendFilter2(idx) {
     // sample rate, or filter edge commands back to the server.
     function applyModeUI(selected_mode) {
       const modeEl = document.getElementById('mode');
-      const sel = (selected_mode || '').toLowerCase();
-      if (quickBWActive && sel !== 'usb' && sel !== 'lsb') {
-        quickBWActive = false;
-        quickBWPrevEdges = null;
-      }
       if (modeEl) modeEl.value = selected_mode;
       applyStepForMode(selected_mode);
       window.ka9qCwDecoder?.syncMode();
@@ -2911,21 +2797,11 @@ function sendFilter2(idx) {
       saveSettings();
       setFilterEdgesForMode(selected_mode);
       suppressEdgeAutoSend = false;
-      try { updateQuickBWButtonState(); } catch (e) {}
       try { updateCWMarker(); } catch (e) {}
     }
 
     // User-initiated mode change: send M:<mode> to backend and update UI/sample-rate defaults.
     function setMode(selected_mode) {
-      // If QuickBW is active and the change is driven by frequency-based switching,
-      // deactivate QuickBW and drop any saved edges so they won't be restored later.
-      if (quickBWActive && switchModesByFrequency) {
-        quickBWActive = false;
-        quickBWPrevEdges = null;
-        suppressEdgeAutoSend = true;
-        try { updateQuickBWButtonState(); } catch (e) {}
-      }
-
       sendControl('mode', "M:" + selected_mode);
       try { applySavedCWShiftIfCW(selected_mode); } catch (e) {}
       applyModeUI(selected_mode);
@@ -4125,7 +4001,6 @@ function setDefaultSettings(writeToStorage = true) {
     try { localStorage.setItem("volume_control", 1.0); } catch (e) {}
     try { setPlayerVolume(1.0); } catch (e) {}
     try { document.getElementById("volume_control").value = 1.0; } catch (e) {}
-    try { saveQuickBWPreset(); } catch (e) {}
   } else {
     // still set in-memory default for player volume and DOM
     try { setPlayerVolume(1.0); } catch (e) {}
@@ -5188,7 +5063,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.95.5')
+    fetch('optionsDialog.html?v=2.95.12-passband')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();
@@ -5409,61 +5284,6 @@ window.addEventListener('DOMContentLoaded', function() {
             };
             // Initialize desc box for first memory
             descBox.value = window.memories[parseInt(sel.value, 10)].desc || '';
-
-            // Initialize QuickBW preset and button
-            try {
-              loadQuickBWPreset();
-              const cwBtn = document.getElementById('cw_instant_button');
-              if (cwBtn) {
-                cwBtn.onclick = function() { applyQuickBW(); };
-              }
-              const modeEl = document.getElementById('mode');
-              if (modeEl) {
-                modeEl.addEventListener('change', updateQuickBWButtonState);
-              }
-              // ensure initial button state
-              updateQuickBWButtonState();
-              // Initialize QuickBW inputs and Save button (in options dialog)
-              try {
-                const cwLower = document.getElementById('cw_lower_input');
-                const cwUpper = document.getElementById('cw_upper_input');
-                const cwSave = document.getElementById('cw_save_button');
-                if (cwLower) cwLower.value = quickBWPreset.lowerOffset;
-                if (cwUpper) cwUpper.value = quickBWPreset.upperOffset;
-                if (cwSave) {
-                  cwSave.onclick = function() {
-                    try {
-                      const lo = Number(document.getElementById('cw_lower_input').value);
-                      const hi = Number(document.getElementById('cw_upper_input').value);
-                      if (Number.isFinite(lo) && Number.isFinite(hi)) {
-                        quickBWPreset.lowerOffset = lo;
-                        quickBWPreset.upperOffset = hi;
-                        saveQuickBWPreset();
-                        // If QuickBW currently active, reapply offsets for current mode
-                        if (quickBWActive) {
-                          const modeEl = document.getElementById('mode');
-                          const lowEl = document.getElementById('filterLowInput');
-                          const highEl = document.getElementById('filterHighInput');
-                          const m = (modeEl && modeEl.value) ? modeEl.value.toLowerCase() : '';
-                          if (lowEl && highEl && (m === 'usb' || m === 'lsb')) {
-                            if (m === 'usb') {
-                              lowEl.value = Math.min(lo, hi);
-                              highEl.value = Math.max(lo, hi);
-                            } else {
-                              lowEl.value = -Math.max(lo, hi);
-                              highEl.value = -Math.min(lo, hi);
-                            }
-                            sendFilterEdges();
-                          }
-                        }
-                      } else {
-                        alert('Please enter valid numeric offsets');
-                      }
-                    } catch (e) { console.error('Failed to save QuickBW offsets', e); }
-                  };
-                }
-              } catch (e) { /* ignore */ }
-            } catch (e) { console.error('QuickBW init failed', e); }
 
             // Initialize Network Bandwidth (Live) controls
             try { initBandwidthControls(); } catch (e) { console.error('Bandwidth controls init failed', e); }

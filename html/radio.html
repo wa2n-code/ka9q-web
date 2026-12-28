@@ -9,7 +9,7 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.95.12">
+  <link rel="stylesheet" href="style.css?v=2.95.12-passband">
   <script src="colormap.js?v=2.95.5" defer></script>
   <script src="spectrum.js?v=2.95.5" defer></script>
   <script src="lr.js?v=2.95.5" defer></script>
@@ -20,7 +20,7 @@
   <script src="opus-decoder.min.js?v=2.95.5" defer></script>
   <script src="audio-output.js?v=2.95.5" defer></script>
   <script src="agc.js?v=2.95.9" defer></script>
-  <script src="radio.js?v=2.95.12" defer></script>
+  <script src="radio.js?v=2.95.12-passband" defer></script>
   <script src="smeter.js?v=2.95.12" defer></script>
   <script src="receiver-ui.js?v=2.95.9" defer></script>
 </head>
@@ -172,7 +172,6 @@
                   <button type="button" aria-controls="filterHighInput" aria-label="Decrease high filter edge" data-filter-step="-1">▾</button>
                 </div>
               </div>
-              <button id="cw_instant_button" title="Apply alternate bandwidth" disabled>QuickBW</button>
             </div>
             <div class="passband-actions">
               <label for="passband_preset">Filters:</label>
@@ -845,7 +844,6 @@
               <li>Check Auto Zoom Center to scroll spectrum background and keep tuned frequency centered</li>
               <li>Use the Edge button in Passband to apply the low and high filter edges.</li>
               <li>Turn on Drag in Passband to move either filter edge on the spectrum.</li>
-              <li>Press QuickBW button to change filter low and high filter edges to change filters to settings saved with Save QuickBW in the Advanced Controls dialog</li>
               <li>Press F or tap Fullscreen to cycle through graphs, panels, and the regular view.</li>
             </ul>
           </section>
