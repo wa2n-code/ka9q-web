@@ -9,7 +9,7 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.96.1">
+  <link rel="stylesheet" href="style.css?v=2.96.1-tuning-spacing">
   <script src="colormap.js?v=2.96.1" defer></script>
   <script src="spectrum.js?v=2.96.1" defer></script>
   <script src="lr.js?v=2.96.1" defer></script>
@@ -20,9 +20,9 @@
   <script src="opus-decoder.min.js?v=2.96.1" defer></script>
   <script src="audio-output.js?v=2.96.1" defer></script>
   <script src="agc.js?v=2.96.1" defer></script>
-  <script src="radio.js?v=2.96.1" defer></script>
+  <script src="radio.js?v=2.96.1-server-url" defer></script>
   <script src="smeter.js?v=2.96.1" defer></script>
-  <script src="receiver-ui.js?v=2.96.1" defer></script>
+  <script src="receiver-ui.js?v=2.96.1-server-url" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -78,9 +78,9 @@
         </div>
 
         <div class="panel-stack tuning-stack">
-          <div class="panel radiod-panel">
-            <label for="radiod-address">radiod:</label>
-            <output id="radiod-address" title="Address sending receiver status">—</output>
+          <div class="panel server-panel">
+            <label for="server-url">Server:</label>
+            <output id="server-url">—</output>
           </div>
           <section class="panel tuning-panel" aria-labelledby="tuning-title">
             <h2 class="panel-title" id="tuning-title">Main Tuning</h2>
@@ -884,7 +884,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
-            <li>v2.96.1 adds a radiod address strip above Main Tuning, puts the passband edges and width on one compact row, and adds a Help view to the fullscreen cycle on all screen sizes.</li>
+            <li>v2.96.1 shows the server URL above Main Tuning, spaces the tuning rows evenly, puts the passband edges and width on one compact row, and adds a Help view to the fullscreen cycle on all screen sizes.</li>
             <li>v2.96.0: Promoted development branch to main.</li>
             <li>v2.95.1–v2.95.13: Added per-channel Receiver AGC (Slow/Medium/Fast/Manual), smoothed analog/digital SNR meters, modeless draggable/resizable CW/HFDL/Parametrics/Advanced panels, screensaver wake-lock, hidden-tab spectrum pause, and retired QuickBW as Filters, Edge, and Drag passband controls now cover its functionality.</li>
             <li>v2.95.0: Added live Network Bandwidth controls (WS Deflate, 60 ms Opus, bin reduction, presets, RX rate); Filters &amp; Decoders panels with optional HFDL, External audio, draggable panels, resizable transcripts, pause-on-squelch recording, and 20/50 Hz per-mode steps.</li>

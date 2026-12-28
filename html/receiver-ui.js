@@ -9,6 +9,11 @@
   const portraitFullscreenToggle = document.getElementById('portrait-fullscreen-toggle');
   const fullscreenHelp = document.getElementById('fullscreen-help');
   fullscreenHelp.append(document.querySelector('#help-shortcuts ul').cloneNode(true));
+  const serverUrl = document.getElementById('server-url');
+  if (serverUrl && (location.protocol === 'http:' || location.protocol === 'https:')) {
+    serverUrl.value = location.origin;
+    serverUrl.title = location.origin;
+  }
   const consoleFrame = document.getElementById('receiver-panels');
   const receiverConsole = consoleFrame.querySelector('.console');
   const controlDeck = receiverConsole.querySelector('.control-deck');
