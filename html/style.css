@@ -553,13 +553,14 @@ input[type="checkbox"] { margin: 0; }
   font-size: .75rem;
   line-height: 1.2;
 }
-#server-url {
+#station-description {
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+#station-description a { color: inherit; text-decoration: underline; }
 .panel-stack > .passband-panel {
   padding-block: 4px;
   gap: 4px;

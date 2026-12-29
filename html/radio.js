@@ -5,6 +5,27 @@
 //'use strict'; kills save to local storage with Max Hold among other things
       var ssrc;
       var page_title;
+
+      // Show the station description (from radiod's conf file) in the header and the
+      // panel above Main Tuning; http(s) URLs become links that open in a new tab.
+      function setStationDescription(text) {
+        const isUrl = /^https?:\/\/\S+$/i.test(text);
+        ['heading', 'station-description'].forEach((id) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.textContent = '';
+          if (isUrl) {
+            const a = document.createElement('a');
+            a.href = text;
+            a.textContent = text;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            el.appendChild(a);
+          } else {
+            el.textContent = text || (id === 'station-description' ? '—' : '');
+          }
+        });
+      }
       var band;
       let arr_low;
       let ws = null; // Declare WebSocket as a global variable
@@ -1496,14 +1517,7 @@ function sendFilter2(idx) {
                   let d = new Uint8Array(dataBuffer);
                   let enc = new TextDecoder("utf-8");
                   page_title = enc.decode(d);
-                  const headingElem = document.getElementById('heading');
-                  if (headingElem) {
-                      if (/^https?:\/\//i.test(page_title)) {
-                          headingElem.innerHTML = `<a href="${page_title}" target="_blank" style="text-decoration: underline; color: inherit;">${page_title}</a>`;
-                      } else {
-                          headingElem.textContent = page_title;
-                      }
-                  }
+                  setStationDescription(page_title);
                   document.title = page_title;
                   i=i+l;
                   break;
@@ -3984,7 +3998,7 @@ function setDefaultSettings(writeToStorage = true) {
   } catch (e) {}
   switchModesByFrequency = true;
   document.getElementById("cksbFrequency").checked = switchModesByFrequency;
-  document.getElementById("startAudioOnLaunch").checked = true;
+  document.getElementById("startAudioOnLaunch").checked = false;
   autoscaleMode = "on";
   document.getElementById("autoscaleModeSelect").value = "on";
   enableBandEdges = false; // Default to not show band edges
@@ -4144,7 +4158,7 @@ function loadSettings() {
   switchModesByFrequency = getLS("switchModesByFrequency", v => (v === "true"), switchModesByFrequency);
   try { document.getElementById("cksbFrequency").checked = switchModesByFrequency; } catch (e) {}
 
-  document.getElementById("startAudioOnLaunch").checked = getLS("startAudioOnLaunch", v => v === "true", true);
+  document.getElementById("startAudioOnLaunch").checked = getLS("startAudioOnLaunch", v => v === "true", false);
 
   // Load autoscaleMode with migration from old boolean value
   let storedValue = getLS("autoscaleMode", v => v, null);
@@ -5063,7 +5077,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.96.2')
+    fetch('optionsDialog.html?v=2.96.3')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();
