@@ -173,7 +173,7 @@ input[type="checkbox"] { margin: 0; }
   color: #fff;
   font-size: .8125rem;
 }
-.fullscreen-button:hover { background: #303030; }
+.fullscreen-button:is(:hover, :active):not(:disabled) { background: #303030; }
 #touch-drag-mode {
   overflow: hidden;
   border: 1px solid #929292;

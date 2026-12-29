@@ -9,9 +9,9 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.96.3-tuning-spacing">
+  <link rel="stylesheet" href="style.css?v=2.96.4">
   <script src="colormap.js?v=2.96.3" defer></script>
-  <script src="spectrum.js?v=2.96.3" defer></script>
+  <script src="spectrum.js?v=2.96.4" defer></script>
   <script src="lr.js?v=2.96.3" defer></script>
   <script src="cw-decoder.js?v=2.96.3" defer></script>
   <script src="hfdl-decoder.js?v=2.96.3" defer></script>
@@ -883,6 +883,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.96.4 keeps the Fullscreen button readable after touchscreen taps. The Zoom button reads Paused while the spectrum and waterfall are paused.</li>
             <li>v2.96.3 shows the station description (from the radiod conf file, as a link when it is a URL) above Main Tuning in place of the server URL, and makes Start audio on launch default to off when no setting is saved.</li>
             <li>v2.96.2 makes Record save the received 16-bit PCM samples directly to a .wav (raw: no pan, volume, notch, or Opus re-encode) when the PCM option is on; Opus mode still records the playback output.</li>
             <li>v2.96.1 shows the server URL above Main Tuning, spaces the tuning rows evenly, puts the passband edges and width on one compact row, and adds a Help view to the fullscreen cycle on all screen sizes.</li>

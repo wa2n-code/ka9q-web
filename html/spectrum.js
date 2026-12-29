@@ -2060,7 +2060,7 @@ Spectrum.prototype.updatePauseButtons = function() {
     }
     const zoomBtn = document.getElementById("zoom_pause");
     if (zoomBtn) {
-        zoomBtn.textContent = "Pause";
+        zoomBtn.textContent = paused ? "Paused" : "Pause";
         zoomBtn.setAttribute("aria-pressed", String(paused));
         zoomBtn.classList.toggle("is-paused", paused);
         zoomBtn.title = paused
