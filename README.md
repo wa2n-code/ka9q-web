@@ -303,6 +303,10 @@ Version 2.95.13 removes the QuickBW shortcut and its save controls. In **Passban
 
 Version 2.96.1 puts the low edge, total width, and high edge on one compact **Passband** row. The strip above **Main Tuning** shows the KA9Q-Web server URL from the browser, including the protocol and any non-default port. **Main Tuning** spaces its control rows evenly. The **Fullscreen** button is available on desktop, tablet, and phone, including the portrait rotation screen. Press **F** or use the button to cycle through Graphs, Panels, Help, and the regular view.
 
+In v2.96.3, the strip above **Main Tuning** shows the station description from the radiod configuration.
+
+Version 2.96.4 keeps the **Fullscreen** button readable after a touchscreen tap. In **Zoom**, the yellow pause button reads **Paused** while the spectrum and waterfall are paused. Press it again to resume.
+
 ### Floating panels and transcripts
 
 Drag the title bar of the **RF Notch**, **Squelch**, or **Noise Blanker** panel to move it. These panels initially open near the signal meter. Move a panel aside to use the controls underneath while it stays open. The browser saves each position for the next time you open the panel.
