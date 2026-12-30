@@ -28,7 +28,7 @@ function createMeter() {
         querySelector() { return {style: {setProperty() {}}}; }
       };
       if (id === 'snr-bar') {
-        attributes.set('aria-valuemin', '-20');
+        attributes.set('aria-valuemin', '-40');
         attributes.set('aria-valuemax', '50');
       }
       elements.set(id, element);
@@ -42,7 +42,8 @@ function createMeter() {
   const source = readFileSync(require.resolve('../html/smeter.js'), 'utf8');
   const meter = runInNewContext(`${source}\n({
     updateSMeter, passbandSignalNeedle, passbandNoiseNeedle, passbandSnrReading,
-    signalBarReading, snrReading, channelSnr, meterSelect, updateSignalMeterScale
+    signalBar, signalBarReading, snrBar, snrReading, channelSnr, meterSelect,
+    updateSignalMeterScale, setFreeDVSnrScale
   });`, {
     Date: class extends Date {
       static now() { return clock.now; }
@@ -133,6 +134,36 @@ test('reference SNR uses its unrounded sign when displaying <0', () => {
     updateSample(totalDbm, noiseDbm, bandwidth);
     assert.equal(meter.snrReading.textContent, readout);
   }
+});
+
+test('FreeDV pins both SNR bars at −3 dB and restores their normal scales', () => {
+  const {meter, updateSample} = createMeter();
+  const noiseDbm = -60;
+  updateSample(noiseDbm + 10 * Math.log10(1 + 10 ** (-8 / 10)), noiseDbm, 2500);
+  meter.setFreeDVSnrScale(true);
+
+  for (const bar of [meter.snrBar, meter.signalBar]) {
+    assert.equal(bar.getAttribute('aria-valuemin'), '-3');
+    assert.equal(bar.getAttribute('aria-valuenow'), '-3');
+  }
+  assert.equal(meter.snrReading.textContent, '≤ −3 dB');
+  assert.equal(meter.signalBarReading.textContent, '≤ −3 dB');
+  assert.equal(meter.channelSnr.textContent, 'SNR: −8 dB');
+
+  meter.setFreeDVSnrScale(false);
+  assert.equal(meter.snrBar.getAttribute('aria-valuemin'), '-40');
+  assert.equal(meter.signalBar.getAttribute('aria-valuemin'), '-20');
+  assert.equal(meter.snrBar.getAttribute('aria-valuenow'), '-8');
+  assert.equal(meter.snrReading.textContent, '<0');
+});
+
+test('FreeDV shows negative SNR readings above the lower limit', () => {
+  const {meter, updateSample} = createMeter();
+  const noiseDbm = -60;
+  meter.setFreeDVSnrScale(true);
+  updateSample(noiseDbm + 10 * Math.log10(1 + 10 ** (-2.5 / 10)), noiseDbm, 2500);
+  assert.equal(meter.snrReading.textContent, '−2.5 dB');
+  assert.equal(meter.signalBarReading.textContent, '−2.5 dB');
 });
 
 test('the signal needle stays hidden when receiver levels are missing', () => {
