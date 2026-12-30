@@ -274,17 +274,16 @@ function processor(player){
  return node
 }
 cfg.attach=player=>{
- const ctx=player.audioCtx;
  repairedImpulses=0;
  voiceGateOpen=false;
  playbackPlayer=null;
  try{
   const node=processor(player);
-  node.connect(ctx.destination);
+  node.connect(player.playbackGain);
   player.gainNode.connect(node);
   player.lrNode=node;
   playbackPlayer=player;
- } catch(err){info=String(err);player.gainNode.connect(ctx.destination)}
+ } catch(err){info=String(err);player.gainNode.connect(player.playbackGain)}
 };
 
 function mountAudioPanels(meter, panels) {

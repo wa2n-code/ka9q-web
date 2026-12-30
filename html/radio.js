@@ -358,11 +358,16 @@
 
       function watchAudioContext() {
         if (player && player.audioCtx) {
+          syncReceiverAudioMute();
           player.audioCtx.addEventListener('statechange', updateAudioPlaybackStatus);
           window.ka9qAudioOutput?.bindContext(player.audioCtx);
         }
         document.getElementById('toggleRecording').textContent = 'Record';
         updateAudioPlaybackStatus();
+      }
+
+      function syncReceiverAudioMute() {
+        player.setPlaybackMuted(window.ka9qFreeDV?.isOpen() ?? false);
       }
 
       function resumeAudioOnInteraction() {
@@ -484,6 +489,9 @@
       // Ensure player volume matches slider after creation. Defer if DOM not ready.
       const volumeSliderInit = document.getElementById('volume_control');
       if (volumeSliderInit) {
+        volumeSliderInit.addEventListener('input', () => {
+          try { localStorage.setItem('volume_control', volumeSliderInit.value); } catch (e) {}
+        });
         if (document.readyState === 'loading') {
           document.addEventListener('DOMContentLoaded', function() { setPlayerVolume(volumeSliderInit.value); }, { once: true });
         } else {
@@ -4815,6 +4823,7 @@ function setPlayerVolume(value) {
     const slider = parseFloat(value);
     const gain = minGain + (maxGain - minGain) * Math.pow(slider, exponent);
     player.volume(gain);
+    window.ka9qFreeDV?.setVolume(slider);
     //console.log(`Volume set to: ${gain} (slider: ${slider})`);
   }
 

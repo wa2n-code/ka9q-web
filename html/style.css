@@ -533,7 +533,19 @@ input[type="checkbox"] { margin: 0; }
 .passband-actions { display: flex; justify-content: center; align-items: center; gap: 6px; }
 .passband-actions > button { min-inline-size: 4rem; }
 #passband_preset { min-inline-size: 5.5rem; padding-inline: 8px 22px; }
-#bandwidth { font-weight: 700; white-space: nowrap; }
+#bandwidth, #freedv-passband-width { font-weight: 700; white-space: nowrap; }
+#passband-panel { display: grid; grid-template-columns: minmax(0, 1fr); }
+#passband-panel > .filter-edges { grid-area: 1 / 1; }
+#passband-panel > .passband-actions { grid-area: 2 / 1; }
+#passband-panel[data-freedv] > :is(.filter-edges, .passband-actions) { visibility: hidden; }
+#freedv-passband:not([hidden]) {
+  grid-area: 1 / 1 / span 2;
+  display: grid;
+  align-content: center;
+  gap: 4px;
+}
+#freedv-passband output { text-align: center; }
+#freedv-passband .passband-actions { color: var(--muted-text); font-size: .75rem; }
 
 .panel-stack {
   display: grid;
@@ -610,17 +622,19 @@ input[type="checkbox"] { margin: 0; }
 #freedv-decode-panel {
   min-width: 0;
   min-height: 0;
-  padding: 5px 8px;
-  gap: 4px;
+  padding: 4px 8px;
+  gap: 3px;
   border-radius: 12px;
   overflow: auto;
+  font-size: .75rem;
+  line-height: 1.2;
 }
 #freedv-decode-title {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: clamp(.78rem, 1vw, 1rem);
+  font-size: .875rem;
 }
 #freedv-decode-panel .cw-decode-heading { padding-bottom: 2px; }
 #freedv-decode-panel p { margin: 0; }
@@ -634,7 +648,8 @@ input[type="checkbox"] { margin: 0; }
   gap: 0.35rem 0.6rem;
 }
 .freedv-tuning, .freedv-playback, .freedv-details { row-gap: 2px; }
-.freedv-details { font-size: .75em; }
+.freedv-playback { align-items: center; }
+.freedv-details { font-size: .6875rem; }
 .freedv-metrics, .freedv-metrics dd { margin: 0; }
 .freedv-metrics dd { font-variant-numeric: tabular-nums; }
 .zoom-audio-stack { display: flex; flex-direction: column; }
@@ -1072,6 +1087,7 @@ input[type="checkbox"] { margin: 0; }
   text-decoration: none;
 }
 .snr-zero-label { position: absolute; inset-inline-start: var(--snr-zero); inset-block-start: 2px; transform: translateX(-50%); }
+.snr-floor-label { position: absolute; inset-inline-start: 0; inset-block-start: 2px; }
 .snr-reference { position: absolute; inset-inline-end: 0; inset-block-end: 0; white-space: nowrap; }
 
 .footer-actions {

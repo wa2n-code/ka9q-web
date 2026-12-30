@@ -894,17 +894,39 @@
         let h = Math.round(anchorRect.height);
         let pos = { left: Math.round(anchorRect.left), top: Math.round(anchorRect.top) };
         if (options.dockBelow) {
-          const face = document.querySelector(options.dockBelow)?.getBoundingClientRect();
-          const bottom = Math.min(anchorRect.bottom - 5, vh - 8);
-          const top = Math.max(8, face?.height > 0 ? face.bottom + 5 : anchorRect.top + 5);
+          let bottom = Math.min(anchorRect.bottom - 5, vh - 8);
+          let top = Math.max(8, anchorRect.top + 5);
+          for (const element of document.querySelectorAll(options.dockBelow)) {
+            const rect = element.getBoundingClientRect();
+            if (rect.height > 0) top = Math.max(top, rect.bottom + 5);
+          }
           const room = bottom - top;
+          const preferredHeight = Math.min(options.dockHeight, vh - 16);
           w = Math.round(Math.min(Math.max(minWidth, anchorRect.width - 10), vw - 16));
-          h = Math.round(Math.min(options.dockHeight, Math.max(minHeight, room), vh - 16));
+          h = Math.round(Math.min(preferredHeight, Math.max(minHeight, room)));
           let left = anchorRect.left + (anchorRect.width - w) / 2;
           if (room < h) {
-            // Short layouts can still expose the meter by docking beside its lower edge.
-            if (anchorRect.left >= w + 14) left = anchorRect.left - w - 6;
-            else if (vw - anchorRect.right >= w + 14) left = anchorRect.right + 6;
+            // Short layouts can dock beside the meter or use the available space above or below it.
+            h = Math.round(preferredHeight);
+            const side = anchorRect.left >= w + 14 ? anchorRect.left - w - 6
+              : vw - anchorRect.right >= w + 14 ? anchorRect.right + 6 : null;
+            if (side !== null) {
+              left = side;
+              const avoid = options.dockAvoid && document.querySelector(options.dockAvoid)?.getBoundingClientRect();
+              if (avoid?.height > 0 && left < avoid.right + 5 && left + w > avoid.left - 5 &&
+                  bottom > avoid.top - 5 && bottom - h < avoid.bottom + 5) {
+                const above = Math.max(0, Math.floor(avoid.top - 13));
+                const below = Math.max(0, Math.floor(vh - avoid.bottom - 13));
+                if (above >= h || above >= below) bottom = Math.max(8, Math.floor(avoid.top - 5));
+                else bottom = vh - 8;
+                h = Math.max(1, Math.min(h, Math.max(above, below)));
+              }
+            } else {
+              const above = Math.max(0, anchorRect.top - 13);
+              const below = Math.max(0, vh - 8 - top);
+              bottom = below >= above ? vh - 8 : Math.max(8, anchorRect.top - 5);
+              h = Math.round(Math.max(1, Math.min(h, Math.max(above, below))));
+            }
           }
           pos = clampPos(left, bottom - h, w, h);
         }
@@ -1117,7 +1139,8 @@
   makeMovableFixedPanel(document.getElementById('freedv-decode-panel'), '.cw-decode-heading', '.meter-panel-slot', null, false, {
     resizable: true,
     keepInView: true,
-    dockBelow: '#sMeter',
+    dockBelow: '#sMeter, #signal-power-meter',
+    dockAvoid: '#volume_control',
     dockHeight: 116,
     minWidth: 166,
     minHeight: 96

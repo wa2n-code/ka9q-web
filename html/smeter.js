@@ -21,9 +21,11 @@ const snrBar = document.getElementById('snr-bar');
 const snrFill = snrBar.firstElementChild;
 const snrReading = document.getElementById('signal-noise');
 const channelSnr = document.getElementById('snr');
-const snrMin = Number(snrBar.getAttribute('aria-valuemin'));
+const defaultSnrMin = Number(snrBar.getAttribute('aria-valuemin'));
 const snrMax = Number(snrBar.getAttribute('aria-valuemax'));
-const snrZero = snrPosition(0);
+const freedvSnrMin = -3;
+let freedvSnrScale = false;
+let latestReferenceSnr = NaN;
 const referenceBandwidthHz = 2500;
 const smallestSignalDbm = -127; // S0 (-73 - 9*6)
 const biggestSignalDbm = -13;   // S9+60
@@ -64,6 +66,11 @@ const meterScales = {
         min: -20, max: 50, value: passbandSnr,
         ticks: [[-20, '−20'], [-10, '−10'], [0, '0'], [10, '10'], [20, '20'], [30, '30'], [40, '40'], [50, '50']]
     }
+};
+const freedvPassbandScale = {
+    ...meterScales[passbandSnrType],
+    min: freedvSnrMin,
+    ticks: [[freedvSnrMin, '−3'], ...meterScales[passbandSnrType].ticks.filter(([value]) => value > 0)]
 };
 let latestSignalLevels;
 let analogPeakPower = -Infinity;
@@ -109,6 +116,9 @@ function formatRatioDb(db) {
 
 function formatSnrReadout(db, format) {
     if (Number.isNaN(db)) return '—';
+    if (freedvSnrScale && db < 0) {
+        return db < freedvSnrMin ? `≤ ${formatDb(freedvSnrMin)}` : formatRatioDb(db);
+    }
     return db < 0 ? '<0' : format(db);
 }
 
@@ -268,7 +278,7 @@ function updateSignalBarReference(scale) {
 }
 
 function updateSignalMeterScale() {
-    const scale = meterScales[meterSelect.value];
+    const scale = signalMeterScale(meterSelect.value);
     const isPassbandSnr = meterSelect.value === passbandSnrType;
     signalBarLabel.textContent = isPassbandSnr ? 'Passband SNR' : 'Signal';
     signalBar.classList.toggle('passband-snr', isPassbandSnr);
@@ -292,10 +302,14 @@ function updateSignalMeterScale() {
     else signalBar.setAttribute('aria-valuenow', scale.min);
 }
 
+function signalMeterScale(type) {
+    return freedvSnrScale && type === passbandSnrType ? freedvPassbandScale : meterScales[type];
+}
+
 function updateSignalBar({ avgDbm, peakDbm, noiseDbm }) {
     const type = meterSelect.value;
     const isPassbandSnr = type === passbandSnrType;
-    const scale = meterScales[type];
+    const scale = signalMeterScale(type);
     const average = scale.value(avgDbm, noiseDbm);
     const peak = scale.value(peakDbm, noiseDbm);
     if (Number.isNaN(average) || Number.isNaN(peak)) {
@@ -323,14 +337,44 @@ function updateSignalBar({ avgDbm, peakDbm, noiseDbm }) {
     signalBar.parentElement.title = tip;
 }
 
-function snrPosition(db) {
-    return (db - snrMin) * 100 / (snrMax - snrMin);
+function referenceSnrPosition(db, min) {
+    return (db - min) * 100 / (snrMax - min);
 }
 
-snrBar.parentElement.style.setProperty('--snr-zero', `${snrZero}%`);
-for (const tick of document.querySelectorAll('.snr-threshold')) {
-    tick.style.setProperty('--snr-from', `${snrPosition(Number(tick.dataset.snrLow))}%`);
-    tick.style.setProperty('--snr-to', `${snrPosition(Number(tick.dataset.snrHigh))}%`);
+function updateReferenceSnrScale() {
+    const min = freedvSnrScale ? freedvSnrMin : defaultSnrMin;
+    snrBar.setAttribute('aria-valuemin', min);
+    snrBar.parentElement.style.setProperty('--snr-zero', `${referenceSnrPosition(0, min)}%`);
+    document.getElementById('snr-freedv-floor').hidden = !freedvSnrScale;
+    document.getElementById('snr-zero-label').hidden = freedvSnrScale;
+    for (const tick of document.querySelectorAll('.snr-threshold')) {
+        const from = Math.max(min, Number(tick.dataset.snrLow));
+        const to = Number(tick.dataset.snrHigh);
+        tick.hidden = to < min;
+        tick.style.setProperty('--snr-from', `${referenceSnrPosition(from, min)}%`);
+        tick.style.setProperty('--snr-to', `${referenceSnrPosition(Math.max(min, to), min)}%`);
+    }
+}
+
+function updateReferenceSnrBar() {
+    const min = freedvSnrScale ? freedvSnrMin : defaultSnrMin;
+    const shownSNR = freedvSnrScale ? latestReferenceSnr : Math.round(latestReferenceSnr);
+    const value = Number.isNaN(shownSNR) ? 0 : Math.max(min, Math.min(snrMax, shownSNR));
+    const position = referenceSnrPosition(value, min);
+    const zero = referenceSnrPosition(0, min);
+    snrReading.textContent = formatSnrReadout(latestReferenceSnr, formatDb);
+    snrBar.setAttribute('aria-valuenow', value);
+    snrBar.setAttribute('aria-valuetext', snrReading.textContent);
+    snrBar.classList.toggle('is-negative', value < 0);
+    snrFill.style.insetInlineStart = `${Math.min(position, zero)}%`;
+    snrFill.style.width = `${Math.abs(position - zero)}%`;
+}
+
+function setFreeDVSnrScale(active) {
+    freedvSnrScale = active;
+    updateReferenceSnrScale();
+    updateReferenceSnrBar();
+    if (meterSelect.value === passbandSnrType) updateSignalMeterScale();
 }
 
 function formatDb(value) {
@@ -401,16 +445,8 @@ function createUpdateSMeter() {
         }
 
         channelSnr.textContent = 'SNR: ' + formatDb(heldSNR);
-        const shownSNR = Math.round(heldReferenceSNR);
-        const value = Math.max(snrMin, Math.min(snrMax, shownSNR));
-        const position = snrPosition(value);
-        const displayReferenceSnr = Number.isNaN(filteredSnr) ? NaN : heldReferenceSNR;
-        snrReading.textContent = formatSnrReadout(displayReferenceSnr, formatDb);
-        snrBar.setAttribute('aria-valuenow', value);
-        snrBar.setAttribute('aria-valuetext', snrReading.textContent);
-        snrBar.classList.toggle('is-negative', value < 0);
-        snrFill.style.insetInlineStart = `${Math.min(position, snrZero)}%`;
-        snrFill.style.width = `${Math.abs(position - snrZero)}%`;
+        latestReferenceSnr = Number.isNaN(filteredSnr) ? NaN : heldReferenceSNR;
+        updateReferenceSnrBar();
         updateAnalogSMeter(signalLevel, maxHold);
     };
 }
@@ -457,4 +493,5 @@ meterSelect.addEventListener('change', () => {
     updateSignalMeterScale();
     try { localStorage.setItem(meterTypeStorageKey, meterSelect.value); } catch {}
 });
+updateReferenceSnrScale();
 updateSignalMeterScale();

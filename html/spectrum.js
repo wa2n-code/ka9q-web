@@ -699,9 +699,20 @@ Spectrum.prototype.setFilter = function(low,high) {
     this.filter_high=high;
 }
 
+Spectrum.prototype.setPassbandDisplay = function(passband) {
+    this.passbandDisplay = passband;
+    if (passband && this._filterDragEdge) {
+        this._filterDragEdge = null;
+        this.canvas.style.cursor = '';
+    }
+    const bins = this.bin_copy?.length ? this.bin_copy : this.binsAverage;
+    if (bins?.length) this.drawSpectrumWaterfall(bins, false, true, true);
+};
+
 // Compute the current on-screen pixel x-positions of the filter low/high edges,
 // using the same frequency<->pixel mapping as the mouse-to-frequency handlers.
 Spectrum.prototype.getFilterEdgeScreenX = function() {
+    if (this.passbandDisplay) return null;
     if (!this.spanHz || !this.canvas || !this.canvas.width) return null;
     if (typeof this.filter_low !== 'number' || typeof this.filter_high !== 'number') return null;
     var hz_per_pixel = this.spanHz / this.canvas.width;
@@ -1014,17 +1025,13 @@ Spectrum.prototype.drawFFT = function(bins,color) {
  * to visually indicate the active filter bandwidth.
  */
 Spectrum.prototype.drawFilter = function(bins) {
-    var hz_per_pixel = this.spanHz/bins.length;
-
-    // draw the filter
-    // low filter edge
-    var x=((this.frequency-this.start_freq)+this.filter_low)/hz_per_pixel;
-    // high filter edge
-    var x1=((this.frequency-this.start_freq)+this.filter_high)/hz_per_pixel;
-    var width=x1-x;
+    const hzPerPixel = this.spanHz / bins.length;
+    const passband = this.passbandDisplay;
+    const offset = (passband?.frequencyHz ?? this.frequency) - this.start_freq;
+    const low = passband?.lowHz ?? this.filter_low;
+    const high = passband?.highHz ?? this.filter_high;
     this.ctx.fillStyle = "#404040";
-    this.ctx.fillRect(x,0,width,this.spectrumHeight);
-//  this.ctx.fillStyle = "black";
+    this.ctx.fillRect((offset + low) / hzPerPixel, 0, (high - low) / hzPerPixel, this.spectrumHeight);
 }
 
 /**
