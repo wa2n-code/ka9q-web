@@ -24,17 +24,17 @@ For deeper internals (synchronization model, `COMMAND_TAG` barriers, threading),
 
 ### B. Install build tools, libraries, and `nginx`
 
-A C compiler, `libbsd`, `zlib`, `git`, and `nginx` are needed.
+A C compiler, `libbsd`, `zlib`, `git`, and `nginx` are needed. The default build also uses CMake and libsamplerate for FreeDV.
 
 - **Debian, Ubuntu, and Linux Mint:**
   ```bash
   sudo apt update
-  sudo apt install build-essential libbsd-dev zlib1g-dev git nginx
+  sudo apt install build-essential libbsd-dev zlib1g-dev git nginx cmake libsamplerate0-dev
   ```
 
 - **Fedora, RHEL, CentOS, and Rocky/AlmaLinux:**
   ```bash
-  sudo dnf install gcc make libbsd-devel zlib-devel git nginx
+  sudo dnf install gcc make libbsd-devel zlib-devel git nginx cmake libsamplerate-devel
   ```
 
 > **Upgrading from before v2.94.1?** `ka9q-web` now uses `zlib` for WebSocket `permessage-deflate` compression. If `make` reports `zlib.h: No such file or directory`, install `zlib1g-dev` (Debian/Ubuntu/Mint) or `zlib-devel` (Fedora/RHEL) on the build machine.
@@ -291,7 +291,7 @@ The current version and build index appear in Detailed Parametrics and Help / Ab
 
 Version 2.95.6 connects the Receiver AGC panel to its private radiod channel. The receiver layout also includes External decoder audio in Advanced Controls, the L/R Pan fader that brightens toward the selected side, and a taller panel above Decoders.
 
-The column between **Main Tuning** and the **Zoom** and **Audio** stack contains two panels. The taller top panel holds **Squelch**, **Noise Blk.**, **Notch**, and **AGC**. The **Decoders** panel holds **CW** and **HFDL**. The **L/R Pan** track in Audio brightens toward the selected side and is evenly lit at center.
+The column between **Main Tuning** and the **Zoom** and **Audio** stack contains two panels. The taller top panel holds **Squelch**, **Noise Blk.**, **Notch**, and **AGC**. The **Decoders** panel holds **CW**, **HFDL**, and **FreeDV**. The **L/R Pan** track in Audio brightens toward the selected side and is evenly lit at center.
 
 In v2.95.10, select **SNR** in the meter menu for two touching analog dBm scales. The red outer scale shows estimated signal power with noise subtracted, and the blue inner scale shows noise power. Both cover −150 to −10 dBm in the current passband, and the center readout shows the SNR in dB.
 
@@ -345,6 +345,16 @@ HFDL is disabled by default. To enable it, install a working `dumphfdl` binary o
 ```ini
 KA9Q_HFDL_DECODER=/usr/local/bin/dumphfdl
 ```
+
+### FreeDV decoding
+
+Select **FreeDV** in the **Decoders** panel, then select **Listen**. The receiver follows the frequency confirmed by Main Tuning and decodes FreeDV RADE V2 in USB. It opens along the bottom of the S-meter panel, leaving the analog meter visible. Drag the title bar to move it, drag the corner to resize it, or close the panel to stop playback.
+
+The ka9q-web worker opens a private USB channel on the same `radiod`, decodes it natively, and sends speech over the existing WebSocket. FreeDV works with the normal receiver audio stopped and uses its own **Listen** button. Closing the popup or disconnecting releases the private channel.
+
+The default `make` builds in pinned RADE C v2.0.0 and Opus 1.6.1, with their notices installed under `share/ka9q-web/licenses/`. For offline builds, set `FREEDV_RADE_SOURCE` to the pinned RADE Git checkout and `FREEDV_OPUS_TARBALL` to the original Opus archive. For builds without the decoder, use `make WITH_FREEDV=0` and `sudo make WITH_FREEDV=0 install`.
+
+After upgrading both the web files and worker, installations migrating from the separate `ka9q-freedv` daemon can disable its unit and remove the old `/freedv/` location from any custom nginx site. The integrated decoder uses the standard `/ws` route.
 
 ### RF-locked notches
 

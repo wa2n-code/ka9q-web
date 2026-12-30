@@ -30,8 +30,38 @@ WEBSERVER_VERSION := $(shell sed -n 's/^const char \*webserver_version = "\([^"]
 
 all: ka9q-web html/version.json $(SERVICEFILES) nginx-ka9q-web.conf
 
-ka9q-web: ka9q-web.o hfdl.o ws.o $(KA9Q_RADIO_OBJS)
-	$(CC) -pthread -o $@ $^ -lbsd -lz -lm
+WITH_FREEDV ?= 1
+FREEDV_BUILD_DIR ?= $(CURDIR)/.freedv-build
+FREEDV_MODE = $(FREEDV_BUILD_DIR)/mode
+ifeq ($(WITH_FREEDV),1)
+FREEDV_OBJS = freedv-rx.o freedv/decoder.o
+FREEDV_DEPS = $(FREEDV_BUILD_DIR)/built
+FREEDV_LIBS = $(FREEDV_BUILD_DIR)/librade_internal.a $(FREEDV_BUILD_DIR)/libopus.a -lsamplerate
+FREEDV_CPPFLAGS = -DHAVE_FREEDV -I"$(FREEDV_BUILD_DIR)/include"
+endif
+ifeq ($(WITH_FREEDV),0)
+FREEDV_OBJS = freedv-unavailable.o
+endif
+
+ka9q-web: ka9q-web.o hfdl.o ws.o $(KA9Q_RADIO_OBJS) $(FREEDV_OBJS) $(FREEDV_DEPS) $(FREEDV_MODE)
+	$(CC) -pthread -o $@ $(filter %.o,$^) -lbsd -lz $(FREEDV_LIBS) -lm
+
+$(FREEDV_MODE): force-freedv-mode
+	@mkdir -p "$(FREEDV_BUILD_DIR)"
+	@grep -Fxq '$(WITH_FREEDV)' "$@" 2>/dev/null || printf '%s\n' '$(WITH_FREEDV)' > "$@"
+
+$(FREEDV_BUILD_DIR)/built: freedv/build-rade.sh
+	sh $< "$(FREEDV_BUILD_DIR)" "$(CC)"
+	touch "$@"
+
+freedv-rx.o freedv/decoder.o: CPPFLAGS += $(FREEDV_CPPFLAGS)
+freedv-rx.o freedv/decoder.o: $(FREEDV_DEPS)
+freedv-rx.o: freedv-rx.h freedv/decoder.h rtp.h
+freedv/decoder.o: freedv/decoder.h
+freedv-unavailable.o: freedv-rx.c freedv-rx.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+.PHONY: force-freedv-mode
 
 html/version.json: ka9q-web.c Makefile
 	@printf '{"Version":"%s (%s)"}\n' '$(WEBSERVER_VERSION)' '$(GIT_COMMIT_INDEX)' > $@
@@ -67,6 +97,10 @@ install: ka9q-web html/version.json $(SERVICEFILES) nginx-ka9q-web.conf
 	install -m 0755 ka9q-web $(DESTDIR)$(sbindir)
 	install -d -m 0755 $(DESTDIR)$(pkgdatadir) $(DESTDIR)$(pkgdatadir)/html
 	install -m 644 -D html/* -t $(DESTDIR)$(pkgdatadir)/html/
+ifeq ($(WITH_FREEDV),1)
+	install -d -m 0755 $(DESTDIR)$(pkgdatadir)/licenses
+	install -m 0644 "$(FREEDV_BUILD_DIR)/licenses/"* -t $(DESTDIR)$(pkgdatadir)/licenses/
+endif
 	install -d -m 0755 $(DESTDIR)$(systemdunitdir)
 	install -m 0644 $(SERVICEFILES) $(DESTDIR)$(systemdunitdir)
 	install -d -m 0755 $(DESTDIR)$(sysconfdir)/nginx/sites-available $(DESTDIR)$(sysconfdir)/nginx/sites-enabled
@@ -83,8 +117,10 @@ install: ka9q-web html/version.json $(SERVICEFILES) nginx-ka9q-web.conf
 uninstall:
 	rm -f -- "$(DESTDIR)$(sbindir)/ka9q-web"
 	rm -f -- "$(DESTDIR)$(pkgdatadir)/html"/*
+	rm -f -- "$(DESTDIR)$(pkgdatadir)/licenses/RADE-C-LICENSE" "$(DESTDIR)$(pkgdatadir)/licenses/Opus-COPYING"
 	@test ! -d "$(DESTDIR)$(pkgdatadir)/html" || rmdir -- "$(DESTDIR)$(pkgdatadir)/html"
-	@test ! -d "$(DESTDIR)$(pkgdatadir)" || rmdir -- "$(DESTDIR)$(pkgdatadir)"
+	@test ! -d "$(DESTDIR)$(pkgdatadir)/licenses" || rmdir --ignore-fail-on-non-empty -- "$(DESTDIR)$(pkgdatadir)/licenses"
+	@test ! -d "$(DESTDIR)$(pkgdatadir)" || rmdir --ignore-fail-on-non-empty -- "$(DESTDIR)$(pkgdatadir)"
 	if [ -z "$(DESTDIR)" ] && command -v systemctl > /dev/null; then \
 		systemctl disable --now 'ka9q-web.socket'; \
 	fi
@@ -100,6 +136,6 @@ install-config:
 	install -b -m 644 config/* $(DESTDIR)$(confdir)
 
 clean:
-	-rm -f ka9q-web *.o *.d html/version.json config_paths.h ka9q-web@.service nginx-ka9q-web.conf
+	-rm -f ka9q-web *.o *.d freedv/*.o html/version.json config_paths.h ka9q-web@.service nginx-ka9q-web.conf
 
 .PHONY: clean all install uninstall install-config

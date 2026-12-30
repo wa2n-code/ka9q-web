@@ -41,6 +41,7 @@
 
 #include "config.h"
 #include "hfdl.h"
+#include "freedv-rx.h"
 #include "misc.h"
 #include "multicast.h"
 #include "radio.h"
@@ -60,11 +61,12 @@
  *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
  * ============================================================================ */
 
-const char *webserver_version = "2.97.0";
+const char *webserver_version = "2.97.1";
 
 /* Synthetic WebSocket RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range) */
 #define WS_RTP_TYPE_STATUS            0x46 /* 70: authoritative channel status TLVs */
 #define WS_RTP_TYPE_SPECTRUM          0x47 /* 71: spectrum geometry & quantized bins */
+#define WS_RTP_TYPE_FREEDV            0x48 /* 72: FreeDV S16LE speech at 16 kHz */
 
 #ifndef DEFAULT_CHANNEL_LIFETIME
 #define DEFAULT_CHANNEL_LIFETIME 1000 /* backend ticks (~20 ms each => ~20 s) */
@@ -195,6 +197,16 @@ struct session {
   unsigned long hfdl_last_iq_ms;
   bool hfdl_has_iq;
   pthread_mutex_t hfdl_mutex;
+
+  pthread_mutex_t freedv_mutex;
+  _Atomic uint32_t freedv_ssrc;
+  struct freedv_rx *freedv;
+  uint32_t freedv_frequency;
+  uint16_t freedv_sequence;
+  uint32_t freedv_timestamp;
+  unsigned long freedv_next_tune_ms;
+  bool freedv_requested;
+  bool freedv_listening;
 
   /* Bounded outgoing WebSocket queue & writer thread */
   struct ws_msg *out_head;
@@ -1215,7 +1227,7 @@ static void control_refresh_lifetime_ssrc(uint32_t ssrc) {
   uint8_t cmdbuffer[PKTSIZE];
   uint8_t *bp = cmdbuffer;
   *bp++ = CMD;
-  encode_int(&bp, OUTPUT_SSRC, ssrc);
+  encode_int32(&bp, OUTPUT_SSRC, ssrc);
   encode_int(&bp, LIFETIME, DEFAULT_CHANNEL_LIFETIME);
   encode_int(&bp, COMMAND_TAG, arc4random());
   encode_eol(&bp);
@@ -1230,6 +1242,161 @@ static void control_refresh_lifetime_ssrc(uint32_t ssrc) {
     usleep(CONTROL_USLEEP_US);
   }
   pthread_mutex_unlock(&ctl_mutex);
+}
+
+/* FreeDV uses a private mono USB channel on the existing audio multicast input. */
+static void control_freedv_channel(uint32_t ssrc, uint32_t frequency) {
+  uint8_t command[128];
+  uint8_t *bp = command;
+  *bp++ = CMD;
+  encode_int32(&bp, OUTPUT_SSRC, ssrc);
+  encode_int(&bp, LIFETIME, frequency ? DEFAULT_CHANNEL_LIFETIME : 1);
+  encode_int32(&bp, COMMAND_TAG, arc4random());
+  if (frequency) {
+    encode_string(&bp, PRESET, "usb", 3);
+    encode_double(&bp, RADIO_FREQUENCY, frequency);
+    encode_int(&bp, OUTPUT_SAMPRATE, FREEDV_INPUT_RATE);
+    encode_int(&bp, OUTPUT_CHANNELS, 1);
+    encode_int(&bp, OUTPUT_ENCODING, S16BE);
+    encode_float(&bp, LOW_EDGE, 300);
+    encode_float(&bp, HIGH_EDGE, 2700);
+    if (Data_dest_socket.ss_family != 0)
+      encode_socket(&bp, OUTPUT_DATA_DEST_SOCKET, &Data_dest_socket);
+  }
+  encode_eol(&bp);
+  pthread_mutex_lock(&ctl_mutex);
+  if (send(Ctl_fd, command, (size_t)(bp - command), 0) == -1)
+    perror("command send: FreeDV channel");
+  pthread_mutex_unlock(&ctl_mutex);
+}
+
+/* The FreeDV modem, control state, and outbound frame counters share one mutex. */
+static bool send_freedv_speech(void *context, const int16_t *samples, size_t count) {
+  struct session *sp = context;
+  if (!sp->freedv_listening)
+    return true;
+  struct rtp_header header = {
+    .type = WS_RTP_TYPE_FREEDV, .seq = sp->freedv_sequence++,
+    .timestamp = sp->freedv_timestamp, .ssrc = atomic_load(&sp->freedv_ssrc)
+  };
+  enum { MAX_SPEECH_SAMPLES = 320 };
+  uint32_t frame[(RTP_MIN_SIZE + 2 * MAX_SPEECH_SAMPLES) / 4];
+  if (count > (sizeof(frame) - RTP_MIN_SIZE) / 2)
+    return false;
+  uint8_t *pcm = hton_rtp(frame, &header);
+  for (size_t i = 0; i < count; i++) {
+    const uint16_t sample = (uint16_t)samples[i];
+    pcm[2 * i] = (uint8_t)sample;
+    pcm[2 * i + 1] = (uint8_t)(sample >> 8);
+  }
+  sp->freedv_timestamp += (uint32_t)count;
+  send_ws_binary(sp, frame, RTP_MIN_SIZE + 2 * count);
+  return true;
+}
+
+static void stop_freedv_channel(struct session *sp) {
+  const uint32_t ssrc = atomic_exchange(&sp->freedv_ssrc, 0);
+  if (ssrc)
+    control_freedv_channel(ssrc, 0);
+  freedv_rx_close(sp->freedv);
+  sp->freedv = NULL;
+}
+
+static void start_freedv_channel(struct session *sp) {
+  stop_freedv_channel(sp);
+  if (sp->freedv_frequency == 0) {
+    send_ws_text(sp, "DV:WAIT:Waiting for Main Tuning.");
+    return;
+  }
+  if (sp->freedv_frequency < 100000 || sp->freedv_frequency > 30000000) {
+    send_ws_text(sp, "DV:WAIT:Tune between 100 kHz and 30 MHz for FreeDV.");
+    return;
+  }
+  sp->freedv = freedv_rx_open(send_freedv_speech, sp);
+  if (!sp->freedv) {
+    sp->freedv_requested = false;
+    sp->freedv_listening = false;
+    send_ws_text(sp, "DV:ERROR:Could not initialize the FreeDV decoder.");
+    return;
+  }
+
+  const uint32_t ssrc = arc4random() | 0x80000000u;
+  sp->freedv_sequence = 0;
+  sp->freedv_timestamp = 0;
+  sp->freedv_next_tune_ms = now_ms() + 3000;
+  atomic_store(&sp->freedv_ssrc, ssrc);
+  char message[64];
+  snprintf(message, sizeof(message), "DV:TUNE:%u:%u", sp->freedv_frequency, ssrc);
+  send_ws_text(sp, message);
+  control_freedv_channel(ssrc, sp->freedv_frequency);
+}
+
+static void freedv_follow_frequency(struct session *sp, uint32_t frequency) {
+  pthread_mutex_lock(&sp->freedv_mutex);
+  if (frequency != sp->freedv_frequency) {
+    sp->freedv_frequency = frequency;
+    if (sp->freedv_requested)
+      start_freedv_channel(sp);
+  }
+  pthread_mutex_unlock(&sp->freedv_mutex);
+}
+
+static void control_freedv(struct session *sp, const char *action) {
+  if (!action)
+    return;
+  pthread_mutex_lock(&sp->freedv_mutex);
+  if (strcmp(action, "START") == 0 && !sp->freedv_requested) {
+    if (freedv_rx_available()) {
+      sp->freedv_requested = true;
+      start_freedv_channel(sp);
+    } else {
+      send_ws_text(sp, "DV:ERROR:This ka9q-web build does not include FreeDV.");
+    }
+  } else if (strcmp(action, "STOP") == 0) {
+    sp->freedv_requested = false;
+    sp->freedv_listening = false;
+    stop_freedv_channel(sp);
+  } else if (strcmp(action, "LISTEN") == 0) {
+    sp->freedv_listening = sp->freedv_requested;
+  } else if (strcmp(action, "MUTE") == 0) {
+    sp->freedv_listening = false;
+  }
+  pthread_mutex_unlock(&sp->freedv_mutex);
+}
+
+static void service_freedv(struct session *sp) {
+  pthread_mutex_lock(&sp->freedv_mutex);
+  if (sp->freedv) {
+    const unsigned long now = now_ms();
+    const uint32_t ssrc = atomic_load(&sp->freedv_ssrc);
+    const struct freedv_status status = freedv_rx_status(sp->freedv, now);
+    char text[128];
+    snprintf(text, sizeof(text), "DV:STATE:%u:%d:%d:%llu:%.2f:%.2f", ssrc, status.rate,
+             status.sync, (unsigned long long)status.packets, status.snr, status.offset);
+    send_ws_text(sp, text);
+    if (now >= sp->freedv_next_tune_ms) {
+      if (status.active) {
+        /* Renew the lease without reapplying USB, which can change the RTP label. */
+        control_refresh_lifetime_ssrc(ssrc);
+        sp->freedv_next_tune_ms = now + DEFAULT_CHANNEL_LIFETIME * 10UL;
+      } else {
+        start_freedv_channel(sp);
+      }
+    }
+  }
+  pthread_mutex_unlock(&sp->freedv_mutex);
+}
+
+static void receive_freedv(struct session *sp, const struct packet *pkt) {
+  pthread_mutex_lock(&sp->freedv_mutex);
+  if (sp->freedv && pkt->rtp.ssrc == atomic_load(&sp->freedv_ssrc) &&
+      !freedv_rx_feed(sp->freedv, &pkt->rtp, pkt->data, (size_t)pkt->len, now_ms())) {
+    stop_freedv_channel(sp);
+    sp->freedv_requested = false;
+    sp->freedv_listening = false;
+    send_ws_text(sp, "DV:ERROR:FreeDV decoding stopped. Reopen FreeDV to retry.");
+  }
+  pthread_mutex_unlock(&sp->freedv_mutex);
 }
 
 /* The HFDL channel is separate from this session's listening and spectrum SSRCs. */
@@ -1817,6 +1984,7 @@ static void *lifetime_refresh_thread(void *arg) {
     if (!sp->running)
       break;
     control_poll_ssrc(sp->ssrc);
+    service_freedv(sp);
     if (elapsed_ms >= refresh_interval_ms) {
       if (sp->spectrum_requested_by_client)
         control_refresh_lifetime_ssrc(sp->ssrc + 1);
@@ -2254,6 +2422,10 @@ static void process_status_packet(struct session *sp, uint8_t *buffer, int rx_le
   sp->once = true;
   pthread_mutex_unlock(&sp->state_mutex);
 
+  if (!freq_in_flight && isfinite(Channel.tune.freq) &&
+      Channel.tune.freq > 0 && Channel.tune.freq <= UINT32_MAX)
+    freedv_follow_frequency(sp, (uint32_t)lround(Channel.tune.freq));
+
   pthread_mutex_lock(&output_dest_socket_mutex);
   if (Channel.output.dest_socket.sa_family != 0)
     pthread_cond_broadcast(&output_dest_socket_cond);
@@ -2411,19 +2583,34 @@ static void *audio_thread(void *arg) {
     if (size <= RTP_MIN_SIZE)
       continue;
 
+    size_t header_size = RTP_MIN_SIZE + 4 * (pkt->content[0] & 15);
+    if ((pkt->content[0] >> 6) != RTP_VERS || header_size >= (size_t)size)
+      continue;
+    if (pkt->content[0] & 0x10) {
+      if ((size_t)size - header_size < 4)
+        continue;
+      const size_t words = (pkt->content[header_size + 2] << 8) | pkt->content[header_size + 3];
+      header_size += 4 + 4 * words;
+      if (header_size >= (size_t)size)
+        continue;
+    }
+
     uint8_t const *dp = ntoh_rtp(&pkt->rtp, pkt->content);
     pkt->data = dp;
     pkt->len = size - (dp - pkt->content);
     if (pkt->rtp.pad) {
-      pkt->len -= dp[pkt->len - 1];
-      pkt->rtp.pad = 0;
+      const uint8_t padding = dp[pkt->len - 1];
+      if (!padding || padding >= pkt->len)
+        continue;
+      pkt->len -= padding;
     }
-    if (pkt->len <= 0)
-      continue;
 
-    if (pkt->rtp.ssrc == sp->ssrc && sp->audio_active &&
+    if (pkt->rtp.ssrc && pkt->rtp.ssrc == atomic_load(&sp->freedv_ssrc))
+      receive_freedv(sp, pkt);
+    else if (pkt->rtp.ssrc == sp->ssrc && sp->audio_active &&
         pkt->rtp.type != WS_RTP_TYPE_STATUS &&
-        pkt->rtp.type != WS_RTP_TYPE_SPECTRUM)
+        pkt->rtp.type != WS_RTP_TYPE_SPECTRUM &&
+        pkt->rtp.type != WS_RTP_TYPE_FREEDV)
       send_ws_binary(sp, pkt->content, (size_t)size);
   }
 
@@ -2459,8 +2646,8 @@ static void stop_spectrum_if_running(struct session *sp) {
 }
 
 /*
- * Parse and execute one single-letter colon-delimited WebSocket text command
- * received from the browser (S, A, O, F, M, T/t, e/E, Z, R, g, w, v, Y, X).
+ * Parse and execute a colon-delimited WebSocket text command from the browser,
+ * including the AGC and DV command families.
  * Inputs:  sp - session; tmp - mutable NUL-terminated command string (tokenized in place)
  * Outputs: updates local session geometry/flags, sends WS text replies (S:/ZSIZE:),
  *          and/or dispatches UDP control commands to radiod
@@ -2477,6 +2664,10 @@ static void handle_ws_message(struct session *sp, char *tmp) {
       snprintf(reply, sizeof(reply), "AGC:%s:%s", id, error);
       send_ws_text(sp, reply);
     }
+    return;
+  }
+  if (strncmp(tmp, "DV:", 3) == 0) {
+    control_freedv(sp, tmp + 3);
     return;
   }
   char *saveptr = NULL;
@@ -2947,6 +3138,7 @@ static int run_single_session(int ws_fd, const char *mcast, const char *data_nam
   pthread_mutex_init(&sp->spectrum_mutex, NULL);
   pthread_mutex_init(&sp->state_mutex, NULL);
   pthread_mutex_init(&sp->hfdl_mutex, NULL);
+  pthread_mutex_init(&sp->freedv_mutex, NULL);
   sp->hfdl.input_fd = sp->hfdl.output_fd = -1;
   pthread_mutex_init(&sp->out_mutex, NULL);
   pthread_cond_init(&sp->out_cond, NULL);
@@ -3007,6 +3199,7 @@ static int run_single_session(int ws_fd, const char *mcast, const char *data_nam
   pthread_mutex_lock(&sp->hfdl_mutex);
   stop_hfdl(sp);
   pthread_mutex_unlock(&sp->hfdl_mutex);
+  control_freedv(sp, "STOP");
   stop_spectrum_if_running(sp);
   if (ws_fd >= 0)
     close(ws_fd);

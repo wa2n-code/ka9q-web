@@ -1,5 +1,6 @@
 usr/sbin/*
 usr/share/ka9q-web/html/*
+usr/share/ka9q-web/licenses/*
 lib/systemd/system/*.service
 lib/systemd/system/*.socket
 etc/nginx/sites-available/nginx-ka9q-web.conf

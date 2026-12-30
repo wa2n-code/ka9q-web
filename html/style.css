@@ -251,9 +251,9 @@ input[type="checkbox"] { margin: 0; }
   --stack-panel-padding: clamp(6px, .5vw, 9px);
   --side-panel-width: calc((100% - 3 * var(--gap)) * .72 / 3.44);
   --memory-width: calc(.7 * var(--side-panel-width));
-  --utility-width: calc(.3 * var(--side-panel-width) - var(--gap));
+  --utility-width: max(5.25rem, calc(.3 * var(--side-panel-width) - var(--gap)));
   display: grid;
-  grid-template-columns: var(--memory-width) minmax(0, 1fr) max(3.625rem, var(--utility-width)) minmax(0, 1fr) var(--side-panel-width);
+  grid-template-columns: var(--memory-width) minmax(0, 1fr) var(--utility-width) minmax(0, 1fr) var(--side-panel-width);
   grid-template-areas: "memory tuning utility zoom-audio meter";
   grid-auto-rows: 1fr;
   gap: var(--gap);
@@ -565,20 +565,26 @@ input[type="checkbox"] { margin: 0; }
   padding-block: 4px;
   gap: 4px;
 }
-.utility-stack { grid-template-rows: 3fr 2fr; container-type: inline-size; }
-.panel-stack > .utility-panel { --utility-button-height: 30px; padding-inline: clamp(2px, 5cqi, 7px); }
+.panel-stack.utility-stack {
+  grid-template-rows: minmax(max-content, 9fr) minmax(max-content, 8fr);
+  gap: 10px;
+  container-type: inline-size;
+}
+.panel-stack > .utility-panel {
+  --utility-button-height: 30px;
+  padding: 8px clamp(4px, 6cqi, 9px);
+  gap: 8px;
+}
 .utility-panel .panel-title { font-size: clamp(.625rem, 16cqi, .875rem); }
 .utility-buttons {
   display: flex;
-  flex: 1 0 auto;
+  flex: 1;
   flex-direction: column;
-  justify-content: space-evenly;
-  gap: 2px;
+  gap: 8px;
 }
 .utility-panel .utility-buttons > button {
-  flex: none;
-  height: max(var(--utility-button-height), 2.6em);
-  min-height: 0;
+  flex: 1;
+  min-height: var(--utility-button-height);
 }
 .utility-panel button {
   --utility-button-fill: var(--control-background);
@@ -586,6 +592,7 @@ input[type="checkbox"] { margin: 0; }
   padding: 1px 2px;
   font-size: clamp(.625rem, 18cqi, .75rem);
   line-height: 1.1;
+  white-space: nowrap;
   color: var(--text-color);
 }
 .utility-panel button,
@@ -600,6 +607,36 @@ input[type="checkbox"] { margin: 0; }
   border-width: 2px;
 }
 .utility-panel button:disabled { color: var(--disabled-text); }
+#freedv-decode-panel {
+  min-width: 0;
+  min-height: 0;
+  padding: 5px 8px;
+  gap: 4px;
+  border-radius: 12px;
+  overflow: auto;
+}
+#freedv-decode-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(.78rem, 1vw, 1rem);
+}
+#freedv-decode-panel .cw-decode-heading { padding-bottom: 2px; }
+#freedv-decode-panel p { margin: 0; }
+#freedv-decode-panel p:empty { display: none; }
+#freedv-decode-status { font-weight: 600; }
+#freedv-decode-frequency, #freedv-decode-transport, #freedv-decode-playback { color: var(--muted-text); }
+.freedv-tuning, .freedv-playback, .freedv-details, .freedv-metrics, .freedv-metrics div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.6rem;
+}
+.freedv-tuning, .freedv-playback, .freedv-details { row-gap: 2px; }
+.freedv-details { font-size: .75em; }
+.freedv-metrics, .freedv-metrics dd { margin: 0; }
+.freedv-metrics dd { font-variant-numeric: tabular-nums; }
 .zoom-audio-stack { display: flex; flex-direction: column; }
 /* Share extra height in proportion to the gaps between rows. */
 .zoom-audio-stack > .zoom-panel { flex: 3 0 auto; }
@@ -1261,7 +1298,7 @@ input[type="checkbox"] { margin: 0; }
 @media (max-width: 1000px), (orientation: landscape) and (max-height: 540px) and (max-width: 1100px) {
   .control-deck {
     --side-panel-width: calc((100% - var(--gap)) / 2);
-    grid-template-columns: repeat(2, var(--memory-width) var(--utility-width));
+    grid-template-columns: repeat(2, minmax(0, 1fr) var(--utility-width));
     grid-template-areas:
       "memory tuning tuning utility"
       "zoom-audio zoom-audio meter meter";
@@ -1298,7 +1335,7 @@ input[type="checkbox"] { margin: 0; }
     grid-template-areas: "memory" "tuning" "utility" "zoom-audio" "meter";
     grid-auto-rows: auto;
   }
-  .utility-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto; }
+  .panel-stack.utility-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto; }
 }
 
 @media (max-width: 600px) and (orientation: portrait) {
@@ -1407,7 +1444,13 @@ input[type="checkbox"] { margin: 0; }
     border-radius: 8px;
   }
   .panel button { min-height: 28px; padding-block: 1px; border-radius: 8px; }
-  .panel-stack > .utility-panel { --utility-button-height: 24px; }
+  .panel-stack.utility-stack { gap: 6px; }
+  .panel-stack > .utility-panel {
+    --utility-button-height: 26px;
+    padding-block: 6px;
+    gap: 5px;
+  }
+  .utility-buttons { gap: 5px; }
   .panel select { padding-left: 5px; padding-right: 19px; background-position: right 9px center, right 4px center; }
   .audio-actions { gap: 4px; }
   .audio-panel .audio-panel-button { padding-inline: 2px; font-size: .75rem; }
@@ -1537,7 +1580,7 @@ input[type="checkbox"] { margin: 0; }
 @container (min-width: 715px) {
   .control-deck {
     --side-panel-width: calc((100% - 3 * var(--gap)) * .73 / 3.46);
-    grid-template-columns: var(--memory-width) minmax(0, 1fr) max(3.625rem, var(--utility-width)) minmax(0, 1fr) var(--side-panel-width);
+    grid-template-columns: var(--memory-width) minmax(0, 1fr) var(--utility-width) minmax(0, 1fr) var(--side-panel-width);
     grid-template-areas: "memory tuning utility zoom-audio meter";
   }
   .control-deck .band-row { grid-template-columns: auto minmax(0, 1fr); gap: 4px; }

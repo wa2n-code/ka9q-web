@@ -514,6 +514,16 @@
 
 // Suppress automatic sends when programmatically changing filter edge inputs
 let suppressEdgeAutoSend = false;
+
+function updatePassbandWidth() {
+  const output = document.getElementById('bandwidth');
+  if (!output) return;
+  const low = document.getElementById('filterLowInput')?.valueAsNumber;
+  const high = document.getElementById('filterHighInput')?.valueAsNumber;
+  const width = high - low;
+  const label = Number.isFinite(width) && width >= 0 ? `${width.toLocaleString()} Hz` : '—';
+  if (output.value !== label) output.value = label;
+}
 // Keep Frequency Centered (KFC): when true, left-click frequency selection will
 // also send a zoom-center command so the tuned frequency is placed in the
 // center of the spectrum.
@@ -760,6 +770,7 @@ function sendFilter2(idx) {
         try { if (typeof resetControlState === 'function') resetControlState(); } catch (e) {}
         if (ws && ws.readyState === WebSocket.OPEN) {
           window.ka9qAgc?.connect(ws);
+          window.ka9qFreeDV?.connected?.(ws);
           /* Always force a known spectrum state on connect.
              1) Stop first to clear any stale server-side spectrum flags.
              2) Start only when UI state is run (not manually or visibility paused). */
@@ -1226,6 +1237,7 @@ function sendFilter2(idx) {
         const lowEl = document.getElementById('filterLowInput');
         const highEl = document.getElementById('filterHighInput');
         if (!lowEl || !highEl) return;
+        updatePassbandWidth();
         const low = parseFloat(lowEl.value);
         const high = parseFloat(highEl.value);
         if (isNaN(low) || isNaN(high)) {
@@ -1262,6 +1274,7 @@ function sendFilter2(idx) {
         ws_deflate_negotiated = null;
         window.ka9qNotches?.resetReceiver();
         window.ka9qHfdl?.disconnected();
+        window.ka9qFreeDV?.disconnected?.();
         window.ka9qAgc?.disconnect();
       }
 
@@ -1273,6 +1286,10 @@ function sendFilter2(idx) {
           let temp=evt.data.toString();
           if (temp.startsWith('H:')) {
             window.ka9qHfdl?.receive(temp);
+            return;
+          }
+          if (temp.startsWith('DV:')) {
+            window.ka9qFreeDV?.receive?.(temp);
             return;
           }
           if (temp.startsWith('AGC:')) {
@@ -1365,7 +1382,11 @@ function sendFilter2(idx) {
           // Synthetic ka9q-web WS RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range)
           const WS_RTP_TYPE_STATUS = 0x46;   // 70: channel status TLVs
           const WS_RTP_TYPE_SPECTRUM = 0x47; // 71: spectrum geometry & bins
+          const WS_RTP_TYPE_FREEDV = 0x48;   // 72: decoded FreeDV speech
           switch (type) {
+            case WS_RTP_TYPE_FREEDV:
+              window.ka9qFreeDV?.receiveAudio?.(view, i, data_length, this_ssrc, timestamp);
+              break;
             case WS_RTP_TYPE_SPECTRUM: // 0x47 (71) - SPECTRUM DATA
             const newBinCount = view.getUint32(i, false); i += 4;
             if (binCount != newBinCount) {
@@ -1731,6 +1752,7 @@ function sendFilter2(idx) {
                     const highRounded = Math.round(filter_high);
                     document.getElementById('filterLowInput').valueAsNumber = lowRounded;
                     document.getElementById('filterHighInput').valueAsNumber = highRounded;
+                    updatePassbandWidth();
                     syncPassbandPresetUI(lowRounded, highRounded);
                   }
                 } else {
@@ -2165,6 +2187,7 @@ function sendFilter2(idx) {
                     if (Number.isFinite(filter_low)) lowEl.value = Math.round(filter_low);
                     if (Number.isFinite(filter_high)) highEl.value = Math.round(filter_high);
                     suppressEdgeAutoSend = prevSuppress;
+                    updatePassbandWidth();
                     // If the values actually changed, DO NOT mark manual-dirty.
                     // Right-click loads backend/preset values — the button should
                     // remain visually disabled until the user edits the inputs.
@@ -2868,6 +2891,7 @@ function sendFilter2(idx) {
       }
       // re-enable auto-send after programmatic change
       suppressEdgeAutoSend = false;
+      updatePassbandWidth();
   // programmatic change isn't manual typing
   edgeManualDirty = false;
   updateEdgeButtonState();
@@ -2957,6 +2981,7 @@ function sendFilter2(idx) {
 
       // Input handler: only auto-send when the last interaction was pointer (spinner/click/wheel).
       const inputHandler = function(e) {
+        updatePassbandWidth();
         if (suppressEdgeAutoSend) return;
         if (lastEdgeInteraction === 'pointer') {
           sendFilterEdges();
@@ -3542,7 +3567,6 @@ function update_stats() {
   const centerKHz = Math.round(centerHz) / 1000; // rounds , then divides to get kHz
   document.getElementById("span").textContent = `Span (kHz): ${(lowHz / 1000.0).toLocaleString()} to ${(highHz / 1000.0).toLocaleString()} width: ${((highHz - lowHz)/1000).toLocaleString()} center: ${centerKHz.toLocaleString(undefined, {minimumFractionDigits: 3, maximumFractionDigits: 3})}`;
 
-  document.getElementById('bandwidth').value = Number.isFinite(bw) ? `${bw.toLocaleString()} Hz` : '—';
   const cursorReadout = document.getElementById('ge_data');
   cursorReadout.hidden = !spectrum.cursor_active;
   if (spectrum.cursor_active) cursorReadout.textContent = 'Cursor: ' + level_to_string(spectrum.cursor_freq);

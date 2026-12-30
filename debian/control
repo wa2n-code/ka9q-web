@@ -3,7 +3,7 @@ Section: hamradio
 Priority: optional
 Maintainer: Wayne Roth <wa2n@arrl.net>
 Rules-Requires-Root: no
-Build-Depends: git, make, gcc, debhelper-compat (= 13),
+Build-Depends: git, make, gcc, cmake, ca-certificates, libsamplerate0-dev, debhelper-compat (= 13),
  libonion-dev, libbsd-dev, libiniparser-dev, libopus-dev,
  libfftw3-dev, zlib1g-dev
 Standards-Version: 4.7.2

@@ -1,5 +1,6 @@
 ka9q-web
 *.o
+/.freedv-build/
 private
 .vscode/
 .claude/settings.local.json
@@ -29,5 +30,3 @@ html/version.json
 config_paths.h
 ka9q-web@.service
 nginx-ka9q-web.conf
-
-		

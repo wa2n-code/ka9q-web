@@ -889,13 +889,29 @@
       const scroller = panel.querySelector('.decoder-transcript');
       const atBottom = scroller && (scroller.scrollHeight - scroller.scrollTop <= scroller.clientHeight + 8);
       setMoved(false);
-      if (dockButton && anchorRect && !isPopover) {
-        const w = Math.round(anchorRect.width);
-        const h = Math.round(anchorRect.height);
+      if ((dockButton || options.dockBelow) && anchorRect && !isPopover) {
+        let w = Math.round(anchorRect.width);
+        let h = Math.round(anchorRect.height);
+        let pos = { left: Math.round(anchorRect.left), top: Math.round(anchorRect.top) };
+        if (options.dockBelow) {
+          const face = document.querySelector(options.dockBelow)?.getBoundingClientRect();
+          const bottom = Math.min(anchorRect.bottom - 5, vh - 8);
+          const top = Math.max(8, face?.height > 0 ? face.bottom + 5 : anchorRect.top + 5);
+          const room = bottom - top;
+          w = Math.round(Math.min(Math.max(minWidth, anchorRect.width - 10), vw - 16));
+          h = Math.round(Math.min(options.dockHeight, Math.max(minHeight, room), vh - 16));
+          let left = anchorRect.left + (anchorRect.width - w) / 2;
+          if (room < h) {
+            // Short layouts can still expose the meter by docking beside its lower edge.
+            if (anchorRect.left >= w + 14) left = anchorRect.left - w - 6;
+            else if (vw - anchorRect.right >= w + 14) left = anchorRect.right + 6;
+          }
+          pos = clampPos(left, bottom - h, w, h);
+        }
         panel.style.width = `${w}px`;
         panel.style.height = `${h}px`;
-        panel.style.left = `${Math.round(anchorRect.left)}px`;
-        panel.style.top = `${Math.round(anchorRect.top)}px`;
+        panel.style.left = `${pos.left}px`;
+        panel.style.top = `${pos.top}px`;
         lastApplied = { w, h };
         if (atBottom) scroller.scrollTop = scroller.scrollHeight;
         return;
@@ -1097,6 +1113,14 @@
     panelLabel: 'HFDL Decoder',
     minWidth: 176,
     minHeight: 192
+  });
+  makeMovableFixedPanel(document.getElementById('freedv-decode-panel'), '.cw-decode-heading', '.meter-panel-slot', null, false, {
+    resizable: true,
+    keepInView: true,
+    dockBelow: '#sMeter',
+    dockHeight: 116,
+    minWidth: 166,
+    minHeight: 96
   });
   makeMovableFixedPanel(document.getElementById('rf-notch-settings'), '.rf-notch-heading', '.meter-panel-slot', 'notchPanelPos', false);
   makeMovableFixedPanel(document.getElementById('sq_controls'), '.squelch-heading', '.meter-panel', 'sqPanelPos', true);

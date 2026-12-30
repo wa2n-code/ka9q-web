@@ -1,0 +1,188 @@
+(() => {
+  'use strict';
+
+  const toggle = document.getElementById('freedv-decoder-button');
+  const panel = document.getElementById('freedv-decode-panel');
+  const close = document.getElementById('freedv-decode-close');
+  const status = document.getElementById('freedv-decode-status');
+  const listen = document.getElementById('freedv-decode-listen');
+  const frequency = document.getElementById('freedv-decode-frequency');
+  const snr = document.getElementById('freedv-decode-snr');
+  const offset = document.getElementById('freedv-decode-offset');
+  const transport = document.getElementById('freedv-decode-transport');
+  const playback = document.getElementById('freedv-decode-playback');
+  const integers = new Intl.NumberFormat();
+  let socket;
+  let ssrc = 0;
+  let timer;
+  let player;
+
+  function send(action) {
+    if (socket?.readyState === WebSocket.OPEN) socket.send('DV:' + action);
+  }
+
+  function setStatus(message) {
+    if (status.textContent !== message) status.textContent = message;
+  }
+
+  function clearAudio() {
+    if (!player) return;
+    for (const source of player.sources) {
+      source.onended = null;
+      source.stop();
+    }
+    player.sources.clear();
+    player.nextTime = 0;
+    player.nextTimestamp = undefined;
+  }
+
+  function stopListening() {
+    send('MUTE');
+    clearAudio();
+    player?.context.close().catch(() => {});
+    player = undefined;
+    listen.textContent = 'Listen';
+    listen.setAttribute('aria-pressed', 'false');
+    playback.textContent = '';
+  }
+
+  function resetChannel() {
+    clearAudio();
+    ssrc = 0;
+    frequency.textContent = '';
+    snr.textContent = offset.textContent = '—';
+    transport.textContent = '';
+    playback.textContent = '';
+    listen.disabled = true;
+  }
+
+  async function startListening() {
+    if (player) {
+      stopListening();
+      return;
+    }
+    let current;
+    try {
+      const context = new AudioContext();
+      current = { context, sources: new Set(), nextTime: 0 };
+      player = current;
+      listen.textContent = 'Stop';
+      listen.setAttribute('aria-pressed', 'true');
+      playback.textContent = 'Waiting for decoded speech…';
+      await context.resume();
+      if (current === player) send('LISTEN');
+    } catch {
+      if (current !== player) return;
+      stopListening();
+      playback.textContent = 'Audio could not start in this browser.';
+    }
+  }
+
+  function startReceiver() {
+    resetChannel();
+    clearTimeout(timer);
+    if (socket?.readyState !== WebSocket.OPEN) {
+      setStatus('Waiting for the receiver connection…');
+      return;
+    }
+    setStatus('Starting FreeDV…');
+    send('START');
+    if (player?.context.state === 'running') send('LISTEN');
+    timer = setTimeout(() => setStatus('The web worker did not respond. Install the matching ka9q-web build.'), 5000);
+  }
+
+  function openPanel() {
+    panel.hidden = false;
+    toggle.setAttribute('aria-expanded', 'true');
+    close.focus({ preventScroll: true });
+    startReceiver();
+  }
+
+  function closePanel() {
+    panel.hidden = true;
+    clearTimeout(timer);
+    stopListening();
+    send('STOP');
+    resetChannel();
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.focus({ preventScroll: true });
+  }
+
+  window.ka9qFreeDV = {
+    connected(connection) {
+      socket = connection;
+      if (!panel.hidden) startReceiver();
+    },
+
+    disconnected() {
+      socket = undefined;
+      clearTimeout(timer);
+      resetChannel();
+      if (!panel.hidden) setStatus('Receiver disconnected. Waiting to reconnect…');
+    },
+
+    receive(message) {
+      if (panel.hidden) return;
+      const [, kind, first, second, synced, packets, snrDb, offsetHz] = message.split(':');
+      clearTimeout(timer);
+      if (kind === 'TUNE') {
+        resetChannel();
+        ssrc = Number(second);
+        frequency.textContent = (Number(first) / 1e6).toFixed(6) + ' MHz USB';
+        listen.disabled = false;
+        setStatus('Waiting for radio audio…');
+        if (player) playback.textContent = 'Waiting for decoded speech…';
+      } else if (kind === 'STATE' && Number(first) === ssrc) {
+        const rate = Number(second);
+        const locked = synced === '1';
+        setStatus(rate ? (locked ? 'In sync' : 'Searching') : 'Waiting for radio audio…');
+        snr.textContent = locked && Number.isFinite(Number(snrDb)) ? snrDb + ' dB' : '—';
+        offset.textContent = locked && Number.isFinite(Number(offsetHz)) ? offsetHz + ' Hz' : '—';
+        transport.textContent = rate ? integers.format(rate) + ' Hz · ' + integers.format(Number(packets)) + ' packets' : '';
+        if (player && player.nextTime <= player.context.currentTime)
+          playback.textContent = 'Waiting for decoded speech…';
+      } else if (kind === 'WAIT' || kind === 'ERROR') {
+        resetChannel();
+        if (kind === 'ERROR') stopListening();
+        setStatus(first);
+      }
+    },
+
+    receiveAudio(view, start, length, channel, timestamp) {
+      if (!player || !ssrc || channel !== ssrc || player.context.state !== 'running' || length < 2 || length % 2)
+        return;
+      const { context, sources } = player;
+      const now = context.currentTime;
+      if (player.nextTime > now + 0.5) clearAudio();
+      const count = length / 2;
+      const buffer = context.createBuffer(1, count, 16000);
+      const pcm = buffer.getChannelData(0);
+      for (let index = 0; index < count; index++)
+        pcm[index] = view.getInt16(start + index * 2, true) / 32768;
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(context.destination);
+      sources.add(source);
+      source.onended = () => sources.delete(source);
+      const continuous = timestamp === player.nextTimestamp && player.nextTime >= now;
+      const startTime = continuous ? player.nextTime : Math.max(now + 0.12, player.nextTime);
+      source.start(startTime);
+      player.nextTime = startTime + buffer.duration;
+      player.nextTimestamp = (timestamp + count) >>> 0;
+      playback.textContent = 'Playing decoded speech';
+    }
+  };
+
+  toggle.addEventListener('click', () => {
+    if (panel.hidden) openPanel();
+    else closePanel();
+  });
+  close.addEventListener('click', closePanel);
+  listen.addEventListener('click', startListening);
+  panel.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    closePanel();
+  });
+})();
