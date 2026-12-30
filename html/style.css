@@ -491,7 +491,7 @@ input[type="checkbox"] { margin: 0; }
   font-size: clamp(.5625rem, 4.7cqi, 1.125rem);
   white-space: nowrap;
 }
-.filter-edges :is(.filter-stepper input, output) {
+.filter-edges :is(input, output) {
   font-size: clamp(.5625rem, 4.7cqi, .875rem);
   font-variant-numeric: tabular-nums;
 }
@@ -545,6 +545,7 @@ input[type="checkbox"] { margin: 0; }
   gap: 4px;
 }
 #freedv-passband output { text-align: center; }
+#freedv-passband input { width: 100%; min-width: 0; padding-inline: 2px; text-align: center; }
 #freedv-passband .passband-actions { color: var(--muted-text); font-size: .75rem; }
 
 .panel-stack {

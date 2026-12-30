@@ -24,7 +24,7 @@ For deeper internals (synchronization model, `COMMAND_TAG` barriers, threading),
 
 ### B. Install build tools, libraries, and `nginx`
 
-A C compiler, `libbsd`, `zlib`, `git`, and `nginx` are needed. The default build also uses CMake and libsamplerate for FreeDV.
+A C compiler, `libbsd`, `zlib`, `git`, and `nginx` are needed. The default FreeDV-enabled build also needs CMake and libsamplerate. You can omit `cmake` and the libsamplerate development package when [building without FreeDV](#build-and-install-without-freedv).
 
 - **Debian, Ubuntu, and Linux Mint:**
   ```bash
@@ -43,6 +43,10 @@ A C compiler, `libbsd`, `zlib`, `git`, and `nginx` are needed. The default build
 
 ## 2. Build and Install `ka9q-web`
 
+### Default build with FreeDV
+
+**Plan for internet access on the first default build.** `make` enables FreeDV (`WITH_FREEDV=1`). The build clones the pinned [RADE C v2.0.0 checkout](https://github.com/freedv/rade_c/tree/v2.0.0) from GitHub and CMake downloads [Opus 1.6.1](https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz) from Xiph.org. If the dependencies are missing and either download is blocked, the build stops. `sudo make install` can also start the build if a complete binary is unavailable. Run `make` as your regular user first.
+
 ```bash
 cd ~
 git clone https://github.com/wa2n-code/ka9q-web.git
@@ -50,6 +54,8 @@ cd ka9q-web
 make
 sudo make install
 ```
+
+Once `.freedv-build/built` and the compiled dependencies in `.freedv-build/` are present, ordinary rebuilds reuse them. Keep that directory if you need to rebuild offline. A fresh checkout or a cleared dependency cache can require the downloads again. FreeDV decoding itself runs locally in the installed ka9q-web worker and only needs access to `radiod`. The build installs the RADE C and Opus license notices under `share/ka9q-web/licenses/`.
 
 What `make` and `sudo make install` do:
 - `make` compiles `ka9q-web` (linking `-lbsd -lz -lm -pthread`), generates `html/version.json` with the current version and git commit count, and renders `ka9q-web@.service` and `nginx-ka9q-web.conf` from their `.in` templates.
@@ -59,6 +65,28 @@ What `make` and `sudo make install` do:
   - `systemd` units: `/etc/systemd/system/ka9q-web.socket` and `/etc/systemd/system/ka9q-web@.service`
   - `nginx` site config: `/etc/nginx/sites-available/nginx-ka9q-web.conf` and symlink `/etc/nginx/sites-enabled/nginx-ka9q-web.conf`
   - Runs `systemctl daemon-reload`, verifies `nginx -t`, and reloads `nginx.service` if it is currently running.
+
+### Build and install without FreeDV
+
+From an existing ka9q-web checkout, pass `WITH_FREEDV=0` to both commands. The standard receiver and its normal audio still work. The Makefile skips the RADE C and Opus downloads and builds a worker without native FreeDV decoding.
+
+```bash
+make WITH_FREEDV=0
+sudo make WITH_FREEDV=0 install
+```
+
+For a persistent default in your own checkout, change `WITH_FREEDV ?= 1` in `Makefile` to `WITH_FREEDV ?= 0`. Then plain `make` and `sudo make install` use that setting. The command-line option works without editing the file.
+
+### First FreeDV build offline
+
+Transfer the ka9q-web checkout, a Git checkout of RADE C at tag `v2.0.0` (keep its `.git` metadata), and the original `opus-1.6.1.tar.gz` archive to the offline machine. Install the build prerequisites there before running the commands. The build verifies the RADE commit and the Opus archive checksum.
+
+```bash
+make FREEDV_RADE_SOURCE=/path/to/rade_c \
+     FREEDV_OPUS_TARBALL=/path/to/opus-1.6.1.tar.gz
+sudo make FREEDV_RADE_SOURCE=/path/to/rade_c \
+          FREEDV_OPUS_TARBALL=/path/to/opus-1.6.1.tar.gz install
+```
 
 Optional: if you need the sample RX888 `radiod` configuration installed into `/etc/radio/`:
 ```bash
@@ -348,15 +376,15 @@ KA9Q_HFDL_DECODER=/usr/local/bin/dumphfdl
 
 ### FreeDV decoding
 
-Select **FreeDV** in the **Decoders** panel to listen for FreeDV RADE V2 in USB on the frequency confirmed by Main Tuning. The popup opens along the bottom of the S-meter panel. Drag the title bar to move it or drag the corner to resize it.
+Select **FreeDV** in the **Decoders** panel to search for RADE V2 in USB on the frequency confirmed by Main Tuning. The popup opens along the bottom of the S-meter panel. Drag the title bar to move it or drag the corner to resize it.
 
-The ka9q-web worker opens a private USB channel on the same `radiod`, decodes it natively, and sends speech over the existing WebSocket. While FreeDV is open, normal receiver playback is muted and the main **Volume** slider controls decoded speech. Use **Stop** and **Listen** in the popup to pause or resume speech. Closing the popup releases the private channel and restores normal playback if it was running. Disconnecting also releases the private channel.
+The ka9q-web worker opens a private USB channel on the same `radiod`, decodes it natively, and sends speech over the existing WebSocket. Select **Listen** to mute normal receiver playback and hear decoded speech at the level set by the main **Volume** slider. **Stop** returns the audio to the normal receiver. Closing the popup or disconnecting releases the private channel.
 
 While FreeDV is open, the receiver’s SNR bars have a −3 dB lower limit and show weaker readings as **≤ −3 dB**. The regular scales return when you close the popup.
 
-The main **Passband** panel and spectrum highlight show the FreeDV receive filter from 300 to 2,700 Hz above the tuned frequency, a width of 2,400 Hz in USB. Closing FreeDV shows the normal receiver filter again.
+The main **Passband** panel and spectrum highlight start at 300–2,700 Hz in USB. Edit either edge and select **Apply** to adjust the FreeDV filter. The edges stay with FreeDV as you retune until you close it. Closing FreeDV shows the normal receiver filter again.
 
-The default `make` builds in pinned RADE C v2.0.0 and Opus 1.6.1, with their notices installed under `share/ka9q-web/licenses/`. For offline builds, set `FREEDV_RADE_SOURCE` to the pinned RADE Git checkout and `FREEDV_OPUS_TARBALL` to the original Opus archive. For builds without the decoder, use `make WITH_FREEDV=0` and `sudo make WITH_FREEDV=0 install`.
+See [Build and Install ka9q-web](#2-build-and-install-ka9q-web) for the first-build downloads and the instructions for building offline or without FreeDV.
 
 After upgrading both the web files and worker, installations migrating from the separate `ka9q-freedv` daemon can disable its unit and remove the old `/freedv/` location from any custom nginx site. The integrated decoder uses the standard `/ws` route.
 

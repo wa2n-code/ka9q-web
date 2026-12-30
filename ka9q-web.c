@@ -61,12 +61,17 @@
  *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
  * ============================================================================ */
 
-const char *webserver_version = "2.97.3";
+const char *webserver_version = "2.97.4";
 
 /* Synthetic WebSocket RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range) */
 #define WS_RTP_TYPE_STATUS            0x46 /* 70: authoritative channel status TLVs */
 #define WS_RTP_TYPE_SPECTRUM          0x47 /* 71: spectrum geometry & quantized bins */
 #define WS_RTP_TYPE_FREEDV            0x48 /* 72: FreeDV S16LE speech at 16 kHz */
+
+struct freedv_filter {
+  int low;
+  int high;
+};
 
 #ifndef DEFAULT_CHANNEL_LIFETIME
 #define DEFAULT_CHANNEL_LIFETIME 1000 /* backend ticks (~20 ms each => ~20 s) */
@@ -202,6 +207,7 @@ struct session {
   _Atomic uint32_t freedv_ssrc;
   struct freedv_rx *freedv;
   uint32_t freedv_frequency;
+  struct freedv_filter freedv_filter;
   uint16_t freedv_sequence;
   uint32_t freedv_timestamp;
   unsigned long freedv_next_tune_ms;
@@ -1244,13 +1250,13 @@ static void control_refresh_lifetime_ssrc(uint32_t ssrc) {
   pthread_mutex_unlock(&ctl_mutex);
 }
 
-/* FreeDV uses a private mono USB channel on the existing audio multicast input. */
-static void control_freedv_channel(uint32_t ssrc, uint32_t frequency) {
+/* A frequency tunes the private USB channel; a filter alone adjusts its edges. */
+static bool control_freedv_channel(uint32_t ssrc, uint32_t frequency, const struct freedv_filter *filter) {
   uint8_t command[128];
   uint8_t *bp = command;
   *bp++ = CMD;
   encode_int32(&bp, OUTPUT_SSRC, ssrc);
-  encode_int(&bp, LIFETIME, frequency ? DEFAULT_CHANNEL_LIFETIME : 1);
+  encode_int(&bp, LIFETIME, filter ? DEFAULT_CHANNEL_LIFETIME : 1);
   encode_int32(&bp, COMMAND_TAG, arc4random());
   if (frequency) {
     encode_string(&bp, PRESET, "usb", 3);
@@ -1258,16 +1264,21 @@ static void control_freedv_channel(uint32_t ssrc, uint32_t frequency) {
     encode_int(&bp, OUTPUT_SAMPRATE, FREEDV_INPUT_RATE);
     encode_int(&bp, OUTPUT_CHANNELS, 1);
     encode_int(&bp, OUTPUT_ENCODING, S16BE);
-    encode_float(&bp, LOW_EDGE, 300);
-    encode_float(&bp, HIGH_EDGE, 2700);
     if (Data_dest_socket.ss_family != 0)
       encode_socket(&bp, OUTPUT_DATA_DEST_SOCKET, &Data_dest_socket);
   }
+  if (filter) {
+    encode_float(&bp, LOW_EDGE, filter->low);
+    encode_float(&bp, HIGH_EDGE, filter->high);
+  }
   encode_eol(&bp);
+  const size_t length = (size_t)(bp - command);
   pthread_mutex_lock(&ctl_mutex);
-  if (send(Ctl_fd, command, (size_t)(bp - command), 0) == -1)
+  const bool sent = send(Ctl_fd, command, length, 0) == (ssize_t)length;
+  if (!sent)
     perror("command send: FreeDV channel");
   pthread_mutex_unlock(&ctl_mutex);
+  return sent;
 }
 
 /* The FreeDV modem, control state, and outbound frame counters share one mutex. */
@@ -1297,7 +1308,7 @@ static bool send_freedv_speech(void *context, const int16_t *samples, size_t cou
 static void stop_freedv_channel(struct session *sp) {
   const uint32_t ssrc = atomic_exchange(&sp->freedv_ssrc, 0);
   if (ssrc)
-    control_freedv_channel(ssrc, 0);
+    control_freedv_channel(ssrc, 0, NULL);
   freedv_rx_close(sp->freedv);
   sp->freedv = NULL;
 }
@@ -1326,9 +1337,10 @@ static void start_freedv_channel(struct session *sp) {
   sp->freedv_next_tune_ms = now_ms() + 3000;
   atomic_store(&sp->freedv_ssrc, ssrc);
   char message[64];
-  snprintf(message, sizeof(message), "DV:TUNE:%u:%u", sp->freedv_frequency, ssrc);
+  snprintf(message, sizeof(message), "DV:TUNE:%u:%u:%d:%d", sp->freedv_frequency, ssrc,
+           sp->freedv_filter.low, sp->freedv_filter.high);
   send_ws_text(sp, message);
-  control_freedv_channel(ssrc, sp->freedv_frequency);
+  control_freedv_channel(ssrc, sp->freedv_frequency, &sp->freedv_filter);
 }
 
 static void freedv_follow_frequency(struct session *sp, uint32_t frequency) {
@@ -1341,13 +1353,41 @@ static void freedv_follow_frequency(struct session *sp, uint32_t frequency) {
   pthread_mutex_unlock(&sp->freedv_mutex);
 }
 
-static void control_freedv(struct session *sp, const char *action) {
+/* Called with freedv_mutex held. Keep the active modem and SSRC when changing edges. */
+static void set_freedv_filter(struct session *sp, char *edges) {
+  if (!sp->freedv)
+    return;
+  char *low_text = strsep(&edges, ":");
+  char *low_end = NULL, *high_end = NULL;
+  const long low = low_text ? strtol(low_text, &low_end, 10) : -1;
+  const long high = edges ? strtol(edges, &high_end, 10) : -1;
+  if (!low_end || !high_end || low < 0 || high <= low || high > FREEDV_INPUT_RATE / 2 ||
+      low_end == low_text || *low_end || high_end == edges || *high_end) {
+    send_ws_text(sp, "DV:EDGEERROR:Enter two USB edges between 0 and 4000 Hz, in ascending order.");
+    return;
+  }
+
+  const uint32_t ssrc = atomic_load(&sp->freedv_ssrc);
+  const struct freedv_filter filter = { .low = (int)low, .high = (int)high };
+  if (!control_freedv_channel(ssrc, 0, &filter)) {
+    send_ws_text(sp, "DV:EDGEERROR:Could not send the FreeDV filter to radiod. Try Apply again.");
+    return;
+  }
+  sp->freedv_filter = filter;
+  char message[64];
+  snprintf(message, sizeof(message), "DV:EDGES:%u:%d:%d", ssrc, filter.low, filter.high);
+  send_ws_text(sp, message);
+}
+
+static void control_freedv(struct session *sp, char *command) {
+  const char *action = strsep(&command, ":");
   if (!action)
     return;
   pthread_mutex_lock(&sp->freedv_mutex);
   if (strcmp(action, "START") == 0 && !sp->freedv_requested) {
     if (freedv_rx_available()) {
       sp->freedv_requested = true;
+      sp->freedv_filter = (struct freedv_filter){ .low = 300, .high = 2700 };
       start_freedv_channel(sp);
     } else {
       send_ws_text(sp, "DV:ERROR:This ka9q-web build does not include FreeDV.");
@@ -1360,6 +1400,8 @@ static void control_freedv(struct session *sp, const char *action) {
     sp->freedv_listening = sp->freedv_requested;
   } else if (strcmp(action, "MUTE") == 0) {
     sp->freedv_listening = false;
+  } else if (strcmp(action, "EDGES") == 0) {
+    set_freedv_filter(sp, command);
   }
   pthread_mutex_unlock(&sp->freedv_mutex);
 }
