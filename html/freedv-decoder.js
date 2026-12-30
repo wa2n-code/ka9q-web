@@ -50,6 +50,7 @@
     clearAudio();
     player?.context.close().catch(() => {});
     player = undefined;
+    window.syncReceiverAudioMute?.();
     listen.textContent = 'Listen';
     listen.setAttribute('aria-pressed', 'false');
     playback.textContent = '';
@@ -74,6 +75,7 @@
       const context = new AudioContext();
       current = { context, sources: new Set(), nextTime: 0 };
       player = current;
+      window.syncReceiverAudioMute?.();
       current.gain = context.createGain();
       current.gain.gain.value = volume.valueAsNumber;
       current.gain.connect(context.destination);
@@ -105,11 +107,10 @@
   function openPanel() {
     panel.hidden = false;
     toggle.setAttribute('aria-expanded', 'true');
-    window.syncReceiverAudioMute();
+    window.syncReceiverAudioMute?.();
     window.setFreeDVSnrScale?.(true);
     close.focus({ preventScroll: true });
     startReceiver();
-    void startListening();
   }
 
   function closePanel() {
@@ -127,6 +128,10 @@
   window.ka9qFreeDV = {
     isOpen() {
       return !panel.hidden;
+    },
+
+    isListening() {
+      return !panel.hidden && Boolean(player);
     },
 
     setVolume(level) {

@@ -367,7 +367,7 @@
       }
 
       function syncReceiverAudioMute() {
-        player.setPlaybackMuted(window.ka9qFreeDV?.isOpen() ?? false);
+        player.setPlaybackMuted(window.ka9qFreeDV?.isListening?.() ?? false);
       }
 
       function resumeAudioOnInteraction() {
@@ -5110,7 +5110,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.97.0')
+    fetch('optionsDialog.html?v=2.97.3')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();
