@@ -9,21 +9,21 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.97.3">
-  <script src="colormap.js?v=2.97.3" defer></script>
-  <script src="spectrum.js?v=2.97.3" defer></script>
-  <script src="lr.js?v=2.97.3" defer></script>
-  <script src="cw-decoder.js?v=2.97.3" defer></script>
-  <script src="hfdl-decoder.js?v=2.97.3" defer></script>
-  <script src="freedv-decoder.js?v=2.97.3" defer></script>
-  <script src="rf-notch.js?v=2.97.3" defer></script>
-  <script src="pcm-player.js?v=2.97.3" defer></script>
-  <script src="opus-decoder.min.js?v=2.97.3" defer></script>
-  <script src="audio-output.js?v=2.97.3" defer></script>
-  <script src="agc.js?v=2.97.3" defer></script>
-  <script src="radio.js?v=2.97.3" defer></script>
-  <script src="smeter.js?v=2.97.3" defer></script>
-  <script src="receiver-ui.js?v=2.97.3" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.97.4">
+  <script src="colormap.js?v=2.97.4" defer></script>
+  <script src="spectrum.js?v=2.97.4" defer></script>
+  <script src="lr.js?v=2.97.4" defer></script>
+  <script src="cw-decoder.js?v=2.97.4" defer></script>
+  <script src="hfdl-decoder.js?v=2.97.4" defer></script>
+  <script src="freedv-decoder.js?v=2.97.4" defer></script>
+  <script src="rf-notch.js?v=2.97.4" defer></script>
+  <script src="pcm-player.js?v=2.97.4" defer></script>
+  <script src="opus-decoder.min.js?v=2.97.4" defer></script>
+  <script src="audio-output.js?v=2.97.4" defer></script>
+  <script src="agc.js?v=2.97.4" defer></script>
+  <script src="radio.js?v=2.97.4" defer></script>
+  <script src="smeter.js?v=2.97.4" defer></script>
+  <script src="receiver-ui.js?v=2.97.4" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -220,15 +220,18 @@
               <button id="edge_button" onclick="sendFilterEdges()" title="Send filter low/high edges">Edge</button>
               <button id="filter_drag_button" onclick="toggleFilterEdgeDrag()" aria-pressed="false" title="Enable Drag before dragging a filter edge on the spectrum">Drag</button>
             </div>
-            <div id="freedv-passband" hidden>
+            <form id="freedv-passband" hidden>
               <div class="filter-edges">
                 <h2 class="panel-title">Passband:</h2>
-                <output id="freedv-passband-low" aria-label="FreeDV low edge in Hz"></output>
-                <output id="freedv-passband-width" aria-label="FreeDV passband width"></output>
-                <output id="freedv-passband-high" aria-label="FreeDV high edge in Hz"></output>
+                <input id="freedv-passband-low" type="number" min="0" max="3999" step="1" inputmode="numeric" aria-label="FreeDV low edge in Hz" required disabled>
+                <output id="freedv-passband-width" aria-label="FreeDV passband width" for="freedv-passband-low freedv-passband-high"></output>
+                <input id="freedv-passband-high" type="number" min="1" max="4000" step="1" inputmode="numeric" aria-label="FreeDV high edge in Hz" required disabled>
               </div>
-              <div class="passband-actions">FreeDV USB</div>
-            </div>
+              <div class="passband-actions">
+                <span id="freedv-passband-status" role="status">FreeDV USB</span>
+                <button id="freedv-passband-apply" type="submit" disabled>Apply</button>
+              </div>
+            </form>
           </section>
         </div>
 
@@ -871,7 +874,7 @@
               <li>Audio starts when connected unless "Start audio on launch" is unchecked in Advanced Controls. If the browser blocks autoplay, click or press a key to enable sound.</li>
               <li>In CWU or CWL, start audio and press CW in the Decoders panel. Set Pitch in Hz or leave it blank to follow the receiver’s CW pitch. The tuning meter shows the carrier’s offset from that pitch. Auto Pitch follows a nearby tone. Save Text downloads the transcript as a .txt file.</li>
               <li>Tune to an HFDL channel and press HFDL in the Decoders panel. The panel shows decoded text when HFDL is enabled on the server. It follows Main Tuning while open. Close the decoder panel to stop decoding.</li>
-              <li>Open FreeDV to hear decoded RADE V2 on the tuned frequency. Use the main Volume slider for listening level. Close FreeDV to return to normal receiver audio.</li>
+              <li>Open FreeDV to search for RADE V2 on the tuned frequency. Press Listen to hear decoded speech and adjust its level with the main Volume slider. Edit the FreeDV passband edges and press Apply to change its receive filter.</li>
               <li>Drag the CW or HFDL Decoder by its title bar to move it, drag its corner to resize it, or click the arrow button next to Close to expand it to a large centered window (up arrow) or dock it back over Channel Memory (down arrow).</li>
               <li>Open External decoder audio in Advanced Controls to route receiver audio to a playback device on your computer. Select the paired recording device in your external decoder.</li>
               <li>In USB, LSB, CWU, or CWL, press Notch to view the RF Notch controls over the meter. Use Set Notch 1, Set Notch 2, or Set Notch 3, then click or tap the spectrum to place it. You can also enter an exact frequency and width. The Notch panel stays open while you adjust or retune until you press Close.</li>
@@ -919,6 +922,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.97.4: Makes the FreeDV passband adjustable from the main panel and documents the FreeDV build options.</li>
             <li>v2.97.3: Keep normal receiver audio unmuted when opening FreeDV; switch audio to FreeDV only while Listen is active.</li>
             <li>v2.97.2: FreeDV uses the main Volume control, mutes normal audio, and shows the FreeDV passband and −3 dB SNR scale while open.</li>
             <li>v2.97.1: Adds native FreeDV RADE V2 playback in a floating receiver over the S-meter that follows Main Tuning.</li>
