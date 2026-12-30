@@ -348,9 +348,13 @@ KA9Q_HFDL_DECODER=/usr/local/bin/dumphfdl
 
 ### FreeDV decoding
 
-Select **FreeDV** in the **Decoders** panel, then select **Listen**. The receiver follows the frequency confirmed by Main Tuning and decodes FreeDV RADE V2 in USB. It opens along the bottom of the S-meter panel, leaving the analog meter visible. Drag the title bar to move it, drag the corner to resize it, or close the panel to stop playback.
+Select **FreeDV** in the **Decoders** panel to listen for FreeDV RADE V2 in USB on the frequency confirmed by Main Tuning. The popup opens along the bottom of the S-meter panel. Drag the title bar to move it or drag the corner to resize it.
 
-The ka9q-web worker opens a private USB channel on the same `radiod`, decodes it natively, and sends speech over the existing WebSocket. FreeDV works with the normal receiver audio stopped and uses its own **Listen** button. Closing the popup or disconnecting releases the private channel.
+The ka9q-web worker opens a private USB channel on the same `radiod`, decodes it natively, and sends speech over the existing WebSocket. While FreeDV is open, normal receiver playback is muted and the main **Volume** slider controls decoded speech. Use **Stop** and **Listen** in the popup to pause or resume speech. Closing the popup releases the private channel and restores normal playback if it was running. Disconnecting also releases the private channel.
+
+While FreeDV is open, the receiver’s SNR bars have a −3 dB lower limit and show weaker readings as **≤ −3 dB**. The regular scales return when you close the popup.
+
+The main **Passband** panel and spectrum highlight show the FreeDV receive filter from 300 to 2,700 Hz above the tuned frequency, a width of 2,400 Hz in USB. Closing FreeDV shows the normal receiver filter again.
 
 The default `make` builds in pinned RADE C v2.0.0 and Opus 1.6.1, with their notices installed under `share/ka9q-web/licenses/`. For offline builds, set `FREEDV_RADE_SOURCE` to the pinned RADE Git checkout and `FREEDV_OPUS_TARBALL` to the original Opus archive. For builds without the decoder, use `make WITH_FREEDV=0` and `sudo make WITH_FREEDV=0 install`.
 
