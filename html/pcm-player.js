@@ -120,17 +120,19 @@ PCMPlayer.prototype.createContext = function() {
     // Create a gain node for volume control
     this.gainNode = this.audioCtx.createGain();
     // Do NOT set gainNode.gain.value here; let UI logic set it after creation
+    // Mute speaker playback independently of the recording tap.
+    this.playbackGain = this.audioCtx.createGain();
+    this.playbackGain.connect(this.audioCtx.destination);
 
     // Create a stereo panner node for panning control
     this.pannerNode = this.audioCtx.createStereoPanner();
     this.pannerNode.pan.value = 0; // Default to center (0)
 
-    // Connect the nodes: panner -> gain -> destination
     this.pannerNode.connect(this.gainNode);
     if (window.ssbLR) {
         window.ssbLR.attach(this);
     } else {
-        this.gainNode.connect(this.audioCtx.destination);
+        this.gainNode.connect(this.playbackGain);
     }
 
     this.startTime = this.audioCtx.currentTime;
@@ -216,6 +218,10 @@ PCMPlayer.prototype.volume = function(volume) {
     this.gainNode.gain.value = volume;
 };
 
+PCMPlayer.prototype.setPlaybackMuted = function(muted) {
+    this.playbackGain.gain.value = muted ? 0 : 1;
+};
+
 // Consolidated destroy: clear timers, stop recording, disconnect nodes, close context
 PCMPlayer.prototype.destroy = function() {
     if (this.interval) {
@@ -246,6 +252,10 @@ PCMPlayer.prototype.destroy = function() {
     try { if (this.scriptNode) { try { this.scriptNode.disconnect(); } catch (e) {} this.scriptNode = null; } } catch (e) {}
     try { if (this.pannerNode) { try { this.pannerNode.disconnect(); } catch (e) {} this.pannerNode = null; } } catch (e) {}
     try { if (this.gainNode) { try { this.gainNode.disconnect(); } catch (e) {} this.gainNode = null; } } catch (e) {}
+    if (this.playbackGain) {
+        this.playbackGain.disconnect();
+        this.playbackGain = null;
+    }
 
     // Close audio context
     try {
@@ -366,14 +376,14 @@ PCMPlayer.prototype.flush = function() {
     bufferSource.buffer = audioBuffer;
     bufferSource.playbackRate.value = this.currentRate;
 
-    // Connect to the best available node: panner -> gain -> destination
+    // Keep each playback path connected through the speaker mute.
     try {
         if (this.pannerNode) {
             bufferSource.connect(this.pannerNode);
         } else if (this.gainNode) {
             bufferSource.connect(this.gainNode);
-        } else if (this.audioCtx.destination) {
-            bufferSource.connect(this.audioCtx.destination);
+        } else if (this.playbackGain) {
+            bufferSource.connect(this.playbackGain);
         } else {
             return;
         }

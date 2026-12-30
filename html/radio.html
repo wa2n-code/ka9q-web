@@ -9,21 +9,21 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.97.1-native-meter">
-  <script src="colormap.js?v=2.97.1" defer></script>
-  <script src="spectrum.js?v=2.97.1" defer></script>
-  <script src="lr.js?v=2.97.1" defer></script>
-  <script src="cw-decoder.js?v=2.97.1" defer></script>
-  <script src="hfdl-decoder.js?v=2.97.1" defer></script>
-  <script src="freedv-decoder.js?v=2.97.1-native" defer></script>
-  <script src="rf-notch.js?v=2.97.1" defer></script>
-  <script src="pcm-player.js?v=2.97.1" defer></script>
-  <script src="opus-decoder.min.js?v=2.97.1" defer></script>
-  <script src="audio-output.js?v=2.97.1" defer></script>
-  <script src="agc.js?v=2.97.1" defer></script>
-  <script src="radio.js?v=2.97.1-native" defer></script>
-  <script src="smeter.js?v=2.97.1" defer></script>
-  <script src="receiver-ui.js?v=2.97.1-native-meter" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.97.2">
+  <script src="colormap.js?v=2.97.2" defer></script>
+  <script src="spectrum.js?v=2.97.2" defer></script>
+  <script src="lr.js?v=2.97.2" defer></script>
+  <script src="cw-decoder.js?v=2.97.2" defer></script>
+  <script src="hfdl-decoder.js?v=2.97.2" defer></script>
+  <script src="freedv-decoder.js?v=2.97.2" defer></script>
+  <script src="rf-notch.js?v=2.97.2" defer></script>
+  <script src="pcm-player.js?v=2.97.2" defer></script>
+  <script src="opus-decoder.min.js?v=2.97.2" defer></script>
+  <script src="audio-output.js?v=2.97.2" defer></script>
+  <script src="agc.js?v=2.97.2" defer></script>
+  <script src="radio.js?v=2.97.2" defer></script>
+  <script src="smeter.js?v=2.97.2" defer></script>
+  <script src="receiver-ui.js?v=2.97.2" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -158,7 +158,7 @@
             </div>
           </section>
 
-          <section class="panel passband-panel" aria-labelledby="passband-title">
+          <section id="passband-panel" class="panel passband-panel" aria-label="Passband">
             <div class="filter-edges">
               <h2 class="panel-title" id="passband-title">Passband:</h2>
               <div class="filter-stepper">
@@ -219,6 +219,15 @@
               </select>
               <button id="edge_button" onclick="sendFilterEdges()" title="Send filter low/high edges">Edge</button>
               <button id="filter_drag_button" onclick="toggleFilterEdgeDrag()" aria-pressed="false" title="Enable Drag before dragging a filter edge on the spectrum">Drag</button>
+            </div>
+            <div id="freedv-passband" hidden>
+              <div class="filter-edges">
+                <h2 class="panel-title">Passband:</h2>
+                <output id="freedv-passband-low" aria-label="FreeDV low edge in Hz"></output>
+                <output id="freedv-passband-width" aria-label="FreeDV passband width"></output>
+                <output id="freedv-passband-high" aria-label="FreeDV high edge in Hz"></output>
+              </div>
+              <div class="passband-actions">FreeDV USB</div>
             </div>
           </section>
         </div>
@@ -361,7 +370,8 @@
               </div>
               <div id="snr-bar" class="meter-bar snr-bar" role="meter" aria-labelledby="snr-label" aria-valuemin="-40" aria-valuemax="50" aria-valuenow="0" aria-valuetext="Waiting for receiver data"><span></span></div>
               <div class="snr-scale" role="group" aria-label="Typical minimum SNR by mode at a 2,500 Hz reference bandwidth">
-                <span class="snr-zero-label" aria-hidden="true">0</span>
+                <span id="snr-zero-label" class="snr-zero-label" aria-hidden="true">0</span>
+                <span id="snr-freedv-floor" class="snr-floor-label" aria-hidden="true" hidden>−3</span>
                 <span class="snr-threshold wspr-threshold" data-snr-low="-29" data-snr-high="-28"><abbr title="−29 to −28 dB, ~6 Hz signal bandwidth. WSPR-15 reaches roughly −38 dB.">WSPR</abbr></span>
                 <span class="snr-threshold ft8-threshold" data-snr-low="-21" data-snr-high="-21"><abbr title="−21 dB, ~50 Hz signal bandwidth.">FT8</abbr></span>
                 <span class="snr-threshold" data-snr-low="-18" data-snr-high="-12"><abbr title="−18 to −12 dB, ~50–200 Hz signal bandwidth.">CW</abbr></span>
@@ -861,7 +871,7 @@
               <li>Audio starts when connected unless "Start audio on launch" is unchecked in Advanced Controls. If the browser blocks autoplay, click or press a key to enable sound.</li>
               <li>In CWU or CWL, start audio and press CW in the Decoders panel. Set Pitch in Hz or leave it blank to follow the receiver’s CW pitch. The tuning meter shows the carrier’s offset from that pitch. Auto Pitch follows a nearby tone. Save Text downloads the transcript as a .txt file.</li>
               <li>Tune to an HFDL channel and press HFDL in the Decoders panel. The panel shows decoded text when HFDL is enabled on the server. It follows Main Tuning while open. Close the decoder panel to stop decoding.</li>
-              <li>Open FreeDV to show its receiver over the S-meter. Drag the title bar to move it, select Listen on a RADE V2 channel, or close the panel to stop playback.</li>
+              <li>Open FreeDV to hear decoded RADE V2 on the tuned frequency. Use the main Volume slider for listening level. Close FreeDV to return to normal receiver audio.</li>
               <li>Drag the CW or HFDL Decoder by its title bar to move it, drag its corner to resize it, or click the arrow button next to Close to expand it to a large centered window (up arrow) or dock it back over Channel Memory (down arrow).</li>
               <li>Open External decoder audio in Advanced Controls to route receiver audio to a playback device on your computer. Select the paired recording device in your external decoder.</li>
               <li>In USB, LSB, CWU, or CWL, press Notch to view the RF Notch controls over the meter. Use Set Notch 1, Set Notch 2, or Set Notch 3, then click or tap the spectrum to place it. You can also enter an exact frequency and width. The Notch panel stays open while you adjust or retune until you press Close.</li>
@@ -909,6 +919,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.97.2: FreeDV uses the main Volume control, mutes normal audio, and shows the FreeDV passband and −3 dB SNR scale while open.</li>
             <li>v2.97.1: Adds native FreeDV RADE V2 playback in a floating receiver over the S-meter that follows Main Tuning.</li>
             <li>v2.97.0: Displays the station description (or link) above Main Tuning with balanced spacing, compact passband controls, and Help in the fullscreen cycle; defaults Start audio on launch to off; records raw 16-bit PCM to .wav in PCM mode; fixes touchscreen Fullscreen button contrast and shows Paused on Zoom while spectrum/waterfall are paused.</li>
             <li>v2.96.0: Promoted development branch to main.</li>

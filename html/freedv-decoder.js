@@ -6,16 +6,25 @@
   const close = document.getElementById('freedv-decode-close');
   const status = document.getElementById('freedv-decode-status');
   const listen = document.getElementById('freedv-decode-listen');
+  const volume = document.getElementById('volume_control');
   const frequency = document.getElementById('freedv-decode-frequency');
   const snr = document.getElementById('freedv-decode-snr');
   const offset = document.getElementById('freedv-decode-offset');
   const transport = document.getElementById('freedv-decode-transport');
   const playback = document.getElementById('freedv-decode-playback');
+  const passbandPanel = document.getElementById('passband-panel');
+  const passbandReadout = document.getElementById('freedv-passband');
+  // The worker's private USB filter in control_freedv_channel().
+  const passband = { lowHz: 300, highHz: 2700 };
   const integers = new Intl.NumberFormat();
   let socket;
   let ssrc = 0;
   let timer;
   let player;
+
+  document.getElementById('freedv-passband-low').value = integers.format(passband.lowHz);
+  document.getElementById('freedv-passband-high').value = integers.format(passband.highHz);
+  document.getElementById('freedv-passband-width').value = integers.format(passband.highHz - passband.lowHz) + ' Hz';
 
   function send(action) {
     if (socket?.readyState === WebSocket.OPEN) socket.send('DV:' + action);
@@ -46,7 +55,7 @@
     playback.textContent = '';
   }
 
-  function resetChannel() {
+  function resetChannel(frequencyHz) {
     clearAudio();
     ssrc = 0;
     frequency.textContent = '';
@@ -54,18 +63,20 @@
     transport.textContent = '';
     playback.textContent = '';
     listen.disabled = true;
+    passbandPanel.toggleAttribute('data-freedv', !panel.hidden);
+    passbandReadout.hidden = panel.hidden;
+    window.spectrum?.setPassbandDisplay?.(panel.hidden ? null : { ...passband, frequencyHz });
   }
 
   async function startListening() {
-    if (player) {
-      stopListening();
-      return;
-    }
     let current;
     try {
       const context = new AudioContext();
       current = { context, sources: new Set(), nextTime: 0 };
       player = current;
+      current.gain = context.createGain();
+      current.gain.gain.value = volume.valueAsNumber;
+      current.gain.connect(context.destination);
       listen.textContent = 'Stop';
       listen.setAttribute('aria-pressed', 'true');
       playback.textContent = 'Waiting for decoded speech…';
@@ -94,8 +105,11 @@
   function openPanel() {
     panel.hidden = false;
     toggle.setAttribute('aria-expanded', 'true');
+    window.syncReceiverAudioMute();
+    window.setFreeDVSnrScale?.(true);
     close.focus({ preventScroll: true });
     startReceiver();
+    void startListening();
   }
 
   function closePanel() {
@@ -104,11 +118,22 @@
     stopListening();
     send('STOP');
     resetChannel();
+    window.syncReceiverAudioMute();
+    window.setFreeDVSnrScale?.(false);
     toggle.setAttribute('aria-expanded', 'false');
     toggle.focus({ preventScroll: true });
   }
 
   window.ka9qFreeDV = {
+    isOpen() {
+      return !panel.hidden;
+    },
+
+    setVolume(level) {
+      if (player && Number.isFinite(level))
+        player.gain.gain.setTargetAtTime(level, player.context.currentTime, 0.02);
+    },
+
     connected(connection) {
       socket = connection;
       if (!panel.hidden) startReceiver();
@@ -126,7 +151,7 @@
       const [, kind, first, second, synced, packets, snrDb, offsetHz] = message.split(':');
       clearTimeout(timer);
       if (kind === 'TUNE') {
-        resetChannel();
+        resetChannel(Number(first));
         ssrc = Number(second);
         frequency.textContent = (Number(first) / 1e6).toFixed(6) + ' MHz USB';
         listen.disabled = false;
@@ -151,7 +176,7 @@
     receiveAudio(view, start, length, channel, timestamp) {
       if (!player || !ssrc || channel !== ssrc || player.context.state !== 'running' || length < 2 || length % 2)
         return;
-      const { context, sources } = player;
+      const { context, gain, sources } = player;
       const now = context.currentTime;
       if (player.nextTime > now + 0.5) clearAudio();
       const count = length / 2;
@@ -161,7 +186,7 @@
         pcm[index] = view.getInt16(start + index * 2, true) / 32768;
       const source = context.createBufferSource();
       source.buffer = buffer;
-      source.connect(context.destination);
+      source.connect(gain);
       sources.add(source);
       source.onended = () => sources.delete(source);
       const continuous = timestamp === player.nextTimestamp && player.nextTime >= now;
@@ -178,7 +203,10 @@
     else closePanel();
   });
   close.addEventListener('click', closePanel);
-  listen.addEventListener('click', startListening);
+  listen.addEventListener('click', () => {
+    if (player) stopListening();
+    else void startListening();
+  });
   panel.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
     event.preventDefault();
