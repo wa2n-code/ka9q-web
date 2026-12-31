@@ -9,21 +9,21 @@
       document.documentElement.classList.toggle('dark-mode', localStorage.getItem('darkMode') === 'true');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=2.97.5">
-  <script src="colormap.js?v=2.97.5" defer></script>
-  <script src="spectrum.js?v=2.97.5" defer></script>
-  <script src="lr.js?v=2.97.5" defer></script>
-  <script src="cw-decoder.js?v=2.97.5" defer></script>
-  <script src="hfdl-decoder.js?v=2.97.5" defer></script>
-  <script src="freedv-decoder.js?v=2.97.5" defer></script>
-  <script src="rf-notch.js?v=2.97.5" defer></script>
-  <script src="pcm-player.js?v=2.97.5" defer></script>
-  <script src="opus-decoder.min.js?v=2.97.5" defer></script>
-  <script src="audio-output.js?v=2.97.5" defer></script>
-  <script src="agc.js?v=2.97.5" defer></script>
-  <script src="radio.js?v=2.97.5" defer></script>
-  <script src="smeter.js?v=2.97.5" defer></script>
-  <script src="receiver-ui.js?v=2.97.5" defer></script>
+  <link rel="stylesheet" href="style.css?v=2.97.6">
+  <script src="colormap.js?v=2.97.6" defer></script>
+  <script src="spectrum.js?v=2.97.6" defer></script>
+  <script src="lr.js?v=2.97.6" defer></script>
+  <script src="cw-decoder.js?v=2.97.6" defer></script>
+  <script src="hfdl-decoder.js?v=2.97.6" defer></script>
+  <script src="freedv-decoder.js?v=2.97.6" defer></script>
+  <script src="rf-notch.js?v=2.97.6" defer></script>
+  <script src="pcm-player.js?v=2.97.6" defer></script>
+  <script src="opus-decoder.min.js?v=2.97.6" defer></script>
+  <script src="audio-output.js?v=2.97.6" defer></script>
+  <script src="agc.js?v=2.97.6" defer></script>
+  <script src="radio.js?v=2.97.6" defer></script>
+  <script src="smeter.js?v=2.97.6" defer></script>
+  <script src="receiver-ui.js?v=2.97.6" defer></script>
 </head>
 <body>
   <section class="rotate-screen" aria-labelledby="rotate-title">
@@ -922,6 +922,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.97.6: Switch main receiver mode and passband to USB and the FreeDV filter edges while FreeDV is open (so audio and Passband SNR match the spectrum), and restore the previous mode and filter edges on close.</li>
             <li>v2.97.5: Default FreeDV passband to 800–2200 Hz, step passband edge carets by 10 Hz, and apply caret/arrow changes immediately (typed edits still wait for Apply).</li>
             <li>v2.97.4: Makes the FreeDV passband adjustable from the main panel and documents the FreeDV build options.</li>
             <li>v2.97.3: Keep normal receiver audio unmuted when opening FreeDV; switch audio to FreeDV only while Listen is active.</li>

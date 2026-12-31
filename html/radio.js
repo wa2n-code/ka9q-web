@@ -2786,7 +2786,7 @@ function sendFilter2(idx) {
     function setModeBasedOnFrequencyIfAllowed(f) {
         // Set mode based on frequency
         //console.log("setModeBasedOnFrequencyIfAllowed() called with freq=",f," switchModesByFrequency=",switchModesByFrequency);
-        if(switchModesByFrequency ) {
+        if (switchModesByFrequency && !window.ka9qFreeDV?.isOpen?.()) {
           if (f == 2500000 || f == 5000000 || f == 10000000 || f == 15000000 || f == 20000000 ||f == 25000000) {
               setMode('am');
           } else if (f == 3330000 || f == 7850000) {
@@ -2857,6 +2857,44 @@ function sendFilter2(idx) {
     function selectMode(mode) {
       try { setMode(mode); } catch (e) {}
     }
+
+    window.ka9qMainPassband = {
+      getState() {
+        const modeEl = document.getElementById('mode');
+        const lowEl = document.getElementById('filterLowInput');
+        const highEl = document.getElementById('filterHighInput');
+        const mode = modeEl ? modeEl.value : '';
+        const low = Number.isFinite(filter_low) ? Math.round(filter_low) : parseFloat(lowEl?.value);
+        const high = Number.isFinite(filter_high) ? Math.round(filter_high) : parseFloat(highEl?.value);
+        return { mode, low, high };
+      },
+      set(mode, lowHz, highHz) {
+        const modeEl = document.getElementById('mode');
+        const currentMode = modeEl ? (modeEl.value || '').toLowerCase() : '';
+        const targetMode = (mode || '').toLowerCase();
+        if (targetMode && targetMode !== currentMode) {
+          setMode(targetMode);
+        }
+        const lowEl = document.getElementById('filterLowInput');
+        const highEl = document.getElementById('filterHighInput');
+        if (lowEl && highEl && Number.isFinite(lowHz) && Number.isFinite(highHz)) {
+          const lowInt = Math.round(lowHz);
+          const highInt = Math.round(highHz);
+          suppressEdgeAutoSend = true;
+          lowEl.value = lowInt;
+          highEl.value = highInt;
+          suppressEdgeAutoSend = false;
+          filter_low = lowInt;
+          filter_high = highInt;
+          if (typeof spectrum !== 'undefined' && spectrum) {
+            spectrum.setFilter(lowInt, highInt);
+          }
+          updatePassbandWidth();
+          syncPassbandPresetUI(lowInt, highInt);
+          sendFilterEdges(true);
+        }
+      }
+    };
 
     // Set filter input values according to mode defaults
     function setFilterEdgesForMode(mode) {
@@ -5110,7 +5148,7 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
     }
     // Load the dialog box content from optionsDialog.html
-    fetch('optionsDialog.html?v=2.97.5')
+    fetch('optionsDialog.html?v=2.97.6')
         .then(response => {
             if (!response.ok) throw new Error('Advanced Controls returned HTTP ' + response.status);
             return response.text();

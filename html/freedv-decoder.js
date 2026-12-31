@@ -32,6 +32,7 @@
   let passband = defaultPassband;
   let passbandEditable = false;
   let passbandTimer;
+  let savedMainPassband = null;
 
   function send(action) {
     if (socket?.readyState === WebSocket.OPEN) socket.send('DV:' + action);
@@ -152,6 +153,8 @@
   function openPanel() {
     panel.hidden = false;
     toggle.setAttribute('aria-expanded', 'true');
+    savedMainPassband = window.ka9qMainPassband?.getState?.() ?? null;
+    window.ka9qMainPassband?.set?.('usb', passband.lowHz, passband.highHz);
     window.syncReceiverAudioMute?.();
     window.setFreeDVSnrScale?.(true);
     close.focus({ preventScroll: true });
@@ -164,6 +167,10 @@
     stopListening();
     send('STOP');
     resetChannel();
+    if (savedMainPassband) {
+      window.ka9qMainPassband?.set?.(savedMainPassband.mode, savedMainPassband.low, savedMainPassband.high);
+      savedMainPassband = null;
+    }
     window.syncReceiverAudioMute();
     window.setFreeDVSnrScale?.(false);
     toggle.setAttribute('aria-expanded', 'false');
@@ -201,7 +208,12 @@
       const [, kind, first, second, synced, packets, snrDb, offsetHz] = message.split(':');
       clearTimeout(timer);
       if (kind === 'TUNE') {
-        resetChannel(Number(first), readPassband(synced, packets));
+        const reportedPassband = readPassband(synced, packets);
+        const changed = reportedPassband && (reportedPassband.lowHz !== passband.lowHz || reportedPassband.highHz !== passband.highHz);
+        resetChannel(Number(first), reportedPassband);
+        if (changed) {
+          window.ka9qMainPassband?.set?.('usb', passband.lowHz, passband.highHz);
+        }
         ssrc = Number(second);
         frequency.textContent = (Number(first) / 1e6).toFixed(6) + ' MHz USB';
         listen.disabled = false;
@@ -221,6 +233,7 @@
         if (!updated) return;
         passband = updated;
         showPassband();
+        window.ka9qMainPassband?.set?.('usb', updated.lowHz, updated.highHz);
         finishPassbandChange();
       } else if (kind === 'EDGEERROR') {
         finishPassbandChange(first);
