@@ -61,7 +61,7 @@
  *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
  * ============================================================================ */
 
-const char *webserver_version = "2.97.4";
+const char *webserver_version = "2.97.5";
 
 /* Synthetic WebSocket RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range) */
 #define WS_RTP_TYPE_STATUS            0x46 /* 70: authoritative channel status TLVs */
@@ -1387,7 +1387,7 @@ static void control_freedv(struct session *sp, char *command) {
   if (strcmp(action, "START") == 0 && !sp->freedv_requested) {
     if (freedv_rx_available()) {
       sp->freedv_requested = true;
-      sp->freedv_filter = (struct freedv_filter){ .low = 300, .high = 2700 };
+      sp->freedv_filter = (struct freedv_filter){ .low = 800, .high = 2200 };
       start_freedv_channel(sp);
     } else {
       send_ws_text(sp, "DV:ERROR:This ka9q-web build does not include FreeDV.");

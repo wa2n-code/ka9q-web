@@ -20,8 +20,10 @@
   const passbandStatus = document.getElementById('freedv-passband-status');
   const applyPassband = document.getElementById('freedv-passband-apply');
   // Default for workers that send a tune message without filter edges.
-  const defaultPassband = { lowHz: 300, highHz: 2700 };
+  const defaultPassband = { lowHz: 800, highHz: 2200 };
   const integers = new Intl.NumberFormat();
+  let lastPassbandInteraction = null;
+  let passbandWheelTimer;
   let socket;
   let ssrc = 0;
   let timer;
@@ -263,12 +265,7 @@
     if (player) stopListening();
     else void startListening();
   });
-  passbandForm.addEventListener('input', () => {
-    highEdge.setCustomValidity('');
-    updatePassbandWidth();
-  });
-  passbandForm.addEventListener('submit', event => {
-    event.preventDefault();
+  function submitPassband() {
     if (!passbandEditable || passbandTimer !== undefined || socket?.readyState !== WebSocket.OPEN) return;
     const draft = readPassband(lowEdge.valueAsNumber, highEdge.valueAsNumber);
     if (!draft) {
@@ -279,6 +276,44 @@
     passbandTimer = setTimeout(() => finishPassbandChange('No filter response. Try Apply again.'), 3000);
     setPassbandControlState('Applying…');
     send(`EDGES:${draft.lowHz}:${draft.highHz}`);
+  }
+
+  for (const edgeInput of [lowEdge, highEdge]) {
+    edgeInput.addEventListener('pointerdown', () => {
+      lastPassbandInteraction = 'pointer';
+    });
+    const clearPointer = () => {
+      setTimeout(() => {
+        if (lastPassbandInteraction === 'pointer') lastPassbandInteraction = null;
+      }, 0);
+    };
+    edgeInput.addEventListener('pointerup', clearPointer);
+    edgeInput.addEventListener('pointercancel', clearPointer);
+    edgeInput.addEventListener('wheel', () => {
+      lastPassbandInteraction = 'pointer';
+      clearTimeout(passbandWheelTimer);
+      passbandWheelTimer = setTimeout(() => {
+        if (lastPassbandInteraction === 'pointer') lastPassbandInteraction = null;
+      }, 100);
+    }, { passive: true });
+    edgeInput.addEventListener('keydown', event => {
+      lastPassbandInteraction = 'keyboard';
+      if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        setTimeout(submitPassband, 0);
+      }
+    });
+  }
+
+  passbandForm.addEventListener('input', () => {
+    highEdge.setCustomValidity('');
+    updatePassbandWidth();
+    if (lastPassbandInteraction === 'pointer') {
+      submitPassband();
+    }
+  });
+  passbandForm.addEventListener('submit', event => {
+    event.preventDefault();
+    submitPassband();
   });
   panel.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
