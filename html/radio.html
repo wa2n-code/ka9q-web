@@ -15,13 +15,13 @@
   <script src="lr.js?v=2.97.6" defer></script>
   <script src="cw-decoder.js?v=2.97.6" defer></script>
   <script src="hfdl-decoder.js?v=2.97.6" defer></script>
-  <script src="freedv-decoder.js?v=2.97.6" defer></script>
+  <script src="freedv-decoder.js?v=2.97.7" defer></script>
   <script src="rf-notch.js?v=2.97.6" defer></script>
   <script src="pcm-player.js?v=2.97.6" defer></script>
   <script src="opus-decoder.min.js?v=2.97.6" defer></script>
   <script src="audio-output.js?v=2.97.6" defer></script>
   <script src="agc.js?v=2.97.6" defer></script>
-  <script src="radio.js?v=2.97.6" defer></script>
+  <script src="radio.js?v=2.97.7" defer></script>
   <script src="smeter.js?v=2.97.6" defer></script>
   <script src="receiver-ui.js?v=2.97.6" defer></script>
 </head>
@@ -228,7 +228,7 @@
                 <input id="freedv-passband-high" type="number" min="10" max="4000" step="10" inputmode="numeric" aria-label="FreeDV high edge in Hz" required disabled>
               </div>
               <div class="passband-actions">
-                <span id="freedv-passband-status" role="status">FreeDV USB</span>
+                <span id="freedv-passband-status" role="status">FreeDV</span>
                 <button id="freedv-passband-apply" type="submit" disabled>Apply</button>
               </div>
             </form>
@@ -874,7 +874,7 @@
               <li>Audio starts when connected unless "Start audio on launch" is unchecked in Advanced Controls. If the browser blocks autoplay, click or press a key to enable sound.</li>
               <li>In CWU or CWL, start audio and press CW in the Decoders panel. Set Pitch in Hz or leave it blank to follow the receiver’s CW pitch. The tuning meter shows the carrier’s offset from that pitch. Auto Pitch follows a nearby tone. Save Text downloads the transcript as a .txt file.</li>
               <li>Tune to an HFDL channel and press HFDL in the Decoders panel. The panel shows decoded text when HFDL is enabled on the server. It follows Main Tuning while open. Close the decoder panel to stop decoding.</li>
-              <li>Open FreeDV to search for RADE V2 on the tuned frequency. Press Listen to hear decoded speech and adjust its level with the main Volume slider. Edit the FreeDV passband edges and press Apply to change its receive filter.</li>
+              <li>Open FreeDV to search for RADE V2. Use Main Tuning to change frequency or select USB or LSB. The passband follows the selected sideband. Press Listen to hear decoded speech and use the main Volume slider to adjust its level. Edit the FreeDV passband edges and press Apply to change the filter.</li>
               <li>Drag the CW or HFDL Decoder by its title bar to move it, drag its corner to resize it, or click the arrow button next to Close to expand it to a large centered window (up arrow) or dock it back over Channel Memory (down arrow).</li>
               <li>Open External decoder audio in Advanced Controls to route receiver audio to a playback device on your computer. Select the paired recording device in your external decoder.</li>
               <li>In USB, LSB, CWU, or CWL, press Notch to view the RF Notch controls over the meter. Use Set Notch 1, Set Notch 2, or Set Notch 3, then click or tap the spectrum to place it. You can also enter an exact frequency and width. The Notch panel stays open while you adjust or retune until you press Close.</li>
@@ -922,6 +922,7 @@
           <h3 id="help-version-title">About &amp; Version History</h3>
           <p class="current-version"><b>Current:</b> <span id="help_version"></span></p>
           <ul>
+            <li>v2.97.7: FreeDV follows the Main Tuning frequency and USB or LSB selection. Changing sideband mirrors the passband edges and spectrum shading.</li>
             <li>v2.97.6: Switch main receiver mode and passband to USB and the FreeDV filter edges while FreeDV is open (so audio and Passband SNR match the spectrum), and restore the previous mode and filter edges on close.</li>
             <li>v2.97.5: Default FreeDV passband to 800–2200 Hz, step passband edge carets by 10 Hz, and apply caret/arrow changes immediately (typed edits still wait for Apply).</li>
             <li>v2.97.4: Makes the FreeDV passband adjustable from the main panel and documents the FreeDV build options.</li>

@@ -7,6 +7,9 @@
   const status = document.getElementById('freedv-decode-status');
   const listen = document.getElementById('freedv-decode-listen');
   const volume = document.getElementById('volume_control');
+  const modeSelect = document.getElementById('mode');
+  const otherModes = Array.from(modeSelect.options).filter(option =>
+    option.value !== 'usb' && option.value !== 'lsb' && !option.disabled);
   const frequency = document.getElementById('freedv-decode-frequency');
   const snr = document.getElementById('freedv-decode-snr');
   const offset = document.getElementById('freedv-decode-offset');
@@ -19,8 +22,6 @@
   const passbandWidth = document.getElementById('freedv-passband-width');
   const passbandStatus = document.getElementById('freedv-passband-status');
   const applyPassband = document.getElementById('freedv-passband-apply');
-  // Default for workers that send a tune message without filter edges.
-  const defaultPassband = { lowHz: 800, highHz: 2200 };
   const integers = new Intl.NumberFormat();
   let lastPassbandInteraction = null;
   let passbandWheelTimer;
@@ -28,8 +29,8 @@
   let ssrc = 0;
   let timer;
   let player;
-  let tunedFrequencyHz;
-  let passband = defaultPassband;
+  let sideband = 'usb';
+  let passband;
   let passbandEditable = false;
   let passbandTimer;
   let savedMainPassband = null;
@@ -65,9 +66,11 @@
   }
 
   function readPassband(low, high) {
+    if (low === '' || high === '') return null;
     const lowHz = Number(low);
     const highHz = Number(high);
-    if (Number.isInteger(lowHz) && Number.isInteger(highHz) && lowHz >= 0 && highHz > lowHz && highHz <= 4000)
+    const [min, max] = sideband === 'lsb' ? [-4000, 0] : [0, 4000];
+    if (Number.isInteger(lowHz) && Number.isInteger(highHz) && lowHz >= min && highHz > lowHz && highHz <= max)
       return { lowHz, highHz };
     return null;
   }
@@ -78,11 +81,21 @@
   }
 
   function showPassband() {
+    if (panel.hidden) {
+      window.spectrum?.setPassbandDisplay?.(null);
+      return;
+    }
+    const [min, max] = sideband === 'lsb' ? [-4000, 0] : [0, 4000];
+    lowEdge.min = min;
+    lowEdge.max = max - 10;
+    highEdge.min = min + 10;
+    highEdge.max = max;
+    lowEdge.inputMode = highEdge.inputMode = sideband === 'lsb' ? 'text' : 'numeric';
     lowEdge.valueAsNumber = passband.lowHz;
     highEdge.valueAsNumber = passband.highHz;
     highEdge.setCustomValidity('');
     updatePassbandWidth();
-    window.spectrum?.setPassbandDisplay?.(panel.hidden ? null : { ...passband, frequencyHz: tunedFrequencyHz });
+    window.spectrum?.setPassbandDisplay?.(passband);
   }
 
   function setPassbandControlState(message) {
@@ -91,13 +104,13 @@
     passbandStatus.textContent = message;
   }
 
-  function finishPassbandChange(message = 'FreeDV USB') {
+  function finishPassbandChange(message = `FreeDV ${sideband.toUpperCase()}`) {
     clearTimeout(passbandTimer);
     passbandTimer = undefined;
     setPassbandControlState(message);
   }
 
-  function resetChannel(frequencyHz, reportedPassband) {
+  function resetChannel(reportedPassband) {
     clearAudio();
     ssrc = 0;
     frequency.textContent = '';
@@ -107,10 +120,9 @@
     listen.disabled = true;
     passbandPanel.toggleAttribute('data-freedv', !panel.hidden);
     passbandForm.hidden = panel.hidden;
-    tunedFrequencyHz = frequencyHz;
-    passband = reportedPassband ?? defaultPassband;
+    if (reportedPassband) passband = reportedPassband;
     passbandEditable = Boolean(reportedPassband);
-    passbandForm.title = frequencyHz && !passbandEditable ? 'Update the ka9q-web worker to adjust the FreeDV filter.' : '';
+    passbandForm.title = '';
     showPassband();
     finishPassbandChange();
   }
@@ -145,7 +157,7 @@
       return;
     }
     setStatus('Starting FreeDV…');
-    send('START');
+    send('START:' + sideband);
     if (player?.context.state === 'running') send('LISTEN');
     timer = setTimeout(() => setStatus('The web worker did not respond. Install the matching ka9q-web build.'), 5000);
   }
@@ -154,7 +166,10 @@
     panel.hidden = false;
     toggle.setAttribute('aria-expanded', 'true');
     savedMainPassband = window.ka9qMainPassband?.getState?.() ?? null;
-    window.ka9qMainPassband?.set?.('usb', passband.lowHz, passband.highHz);
+    sideband = modeSelect.value === 'lsb' ? 'lsb' : 'usb';
+    passband = sideband === 'lsb' ? { lowHz: -2200, highHz: -800 } : { lowHz: 800, highHz: 2200 };
+    for (const option of otherModes) option.disabled = true;
+    window.ka9qMainPassband?.set?.(sideband, passband.lowHz, passband.highHz);
     window.syncReceiverAudioMute?.();
     window.setFreeDVSnrScale?.(true);
     close.focus({ preventScroll: true });
@@ -163,6 +178,7 @@
 
   function closePanel() {
     panel.hidden = true;
+    for (const option of otherModes) option.disabled = false;
     clearTimeout(timer);
     stopListening();
     send('STOP');
@@ -186,6 +202,22 @@
       return !panel.hidden && Boolean(player);
     },
 
+    getSideband() {
+      return panel.hidden ? null : sideband;
+    },
+
+    followMode(mode) {
+      if (panel.hidden || mode === sideband) return;
+      sideband = mode;
+      passband = { lowHz: -passband.highHz, highHz: -passband.lowHz };
+      resetChannel();
+      if (socket?.readyState !== WebSocket.OPEN) return;
+      setStatus(`Switching to ${mode.toUpperCase()}…`);
+      clearTimeout(timer);
+      send('MODE:' + mode);
+      timer = setTimeout(() => setStatus('FreeDV did not respond to the sideband change.'), 5000);
+    },
+
     setVolume(level) {
       if (player && Number.isFinite(level))
         player.gain.gain.setTargetAtTime(level, player.context.currentTime, 0.02);
@@ -206,16 +238,22 @@
     receive(message) {
       if (panel.hidden) return;
       const [, kind, first, second, synced, packets, snrDb, offsetHz] = message.split(':');
-      clearTimeout(timer);
       if (kind === 'TUNE') {
-        const reportedPassband = readPassband(synced, packets);
-        const changed = reportedPassband && (reportedPassband.lowHz !== passband.lowHz || reportedPassband.highHz !== passband.highHz);
-        resetChannel(Number(first), reportedPassband);
-        if (changed) {
-          window.ka9qMainPassband?.set?.('usb', passband.lowHz, passband.highHz);
+        const reportedSideband = snrDb ?? 'usb';
+        if (reportedSideband !== sideband) {
+          if (!snrDb) {
+            clearTimeout(timer);
+            setStatus('Update the ka9q-web worker to use FreeDV in LSB.');
+          }
+          return;
         }
+        clearTimeout(timer);
+        const reportedPassband = readPassband(synced, packets);
+        resetChannel(reportedPassband);
+        if (!reportedPassband) passbandForm.title = 'Update the ka9q-web worker to adjust the FreeDV filter.';
+        window.ka9qMainPassband?.set?.(sideband, passband.lowHz, passband.highHz);
         ssrc = Number(second);
-        frequency.textContent = (Number(first) / 1e6).toFixed(6) + ' MHz USB';
+        frequency.textContent = (Number(first) / 1e6).toFixed(6) + ' MHz ' + sideband.toUpperCase();
         listen.disabled = false;
         setStatus('Waiting for radio audio…');
         if (player) playback.textContent = 'Waiting for decoded speech…';
@@ -233,11 +271,12 @@
         if (!updated) return;
         passband = updated;
         showPassband();
-        window.ka9qMainPassband?.set?.('usb', updated.lowHz, updated.highHz);
+        window.ka9qMainPassband?.set?.(sideband, updated.lowHz, updated.highHz);
         finishPassbandChange();
       } else if (kind === 'EDGEERROR') {
         finishPassbandChange(first);
       } else if (kind === 'WAIT' || kind === 'ERROR') {
+        clearTimeout(timer);
         resetChannel();
         if (kind === 'ERROR') stopListening();
         setStatus(first);
@@ -282,7 +321,9 @@
     if (!passbandEditable || passbandTimer !== undefined || socket?.readyState !== WebSocket.OPEN) return;
     const draft = readPassband(lowEdge.valueAsNumber, highEdge.valueAsNumber);
     if (!draft) {
-      highEdge.setCustomValidity('The high edge must be above the low edge.');
+      highEdge.setCustomValidity(sideband === 'lsb'
+        ? 'Enter ascending LSB edges between −4000 and 0 Hz.'
+        : 'Enter ascending USB edges between 0 and 4000 Hz.');
       highEdge.reportValidity();
       return;
     }

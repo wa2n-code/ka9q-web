@@ -799,8 +799,8 @@ function sendFilter2(idx) {
           const freqEl = document.getElementById('freq');
           const zoomEl = document.getElementById('zoom_level');
           const _savedPreset = window.localStorage ? localStorage.getItem('preset') : null;
-          const modeToSend = _savedPreset || (modeEl && modeEl.value) || target_preset || 'am';
-          if (_savedPreset && modeEl && modeEl.value !== _savedPreset) { modeEl.value = _savedPreset; }
+          const modeToSend = window.ka9qFreeDV?.getSideband?.() || _savedPreset || modeEl?.value || target_preset || 'am';
+          if (modeEl) modeEl.value = modeToSend;
           const freqToSend = (freqEl && freqEl.value) ? parseFloat(freqEl.value) : (target_frequency/1000.0);
           const zoomToSend = (zoomEl && zoomEl.value) ? zoomEl.value : (target_zoom_level || 6);
           try { sendControl('mode', 'M:' + modeToSend); } catch (e) { console.warn('Immediate mode send failed', e); }
@@ -1690,7 +1690,7 @@ function sendFilter2(idx) {
               window.ka9qAgc?.updateStatus(statusPreset, agcStatus);
               // Apply authoritative mode -> shift -> frequency in order so
               // updateCWMarker() sees a consistent triple from the same packet.
-              if (statusPreset !== null) {
+              if (statusPreset !== null && !window.ka9qFreeDV?.getSideband?.()) {
                 try {
                   const modeEl = document.getElementById('mode');
                   if (modeEl && (modeEl.value || '').toLowerCase() !== statusPreset) {
@@ -2845,13 +2845,28 @@ function sendFilter2(idx) {
       try { updateCWMarker(); } catch (e) {}
     }
 
-    // User-initiated mode change: send M:<mode> to backend and update UI/sample-rate defaults.
-    function setMode(selected_mode) {
+    function setReceiverMode(selected_mode) {
       sendControl('mode', "M:" + selected_mode);
       try { applySavedCWShiftIfCW(selected_mode); } catch (e) {}
       applyModeUI(selected_mode);
       // Follow the demodulator mode with the appropriate audio sample rate
       try { applySampleRateForMode(selected_mode); } catch (e) {}
+    }
+
+    function setMode(selected_mode) {
+      const freeDV = window.ka9qFreeDV;
+      const sideband = freeDV?.getSideband?.();
+      if (sideband) {
+        if (selected_mode === sideband || (selected_mode !== 'usb' && selected_mode !== 'lsb')) {
+          document.getElementById('mode').value = sideband;
+          return;
+        }
+        // Changing the preset resets the receiver's edges, even when the
+        // desired filter command matches one recently sent.
+        window.resetControlState();
+      }
+      setReceiverMode(selected_mode);
+      freeDV?.followMode?.(selected_mode);
     }
 
     function selectMode(mode) {
@@ -2873,7 +2888,7 @@ function sendFilter2(idx) {
         const currentMode = modeEl ? (modeEl.value || '').toLowerCase() : '';
         const targetMode = (mode || '').toLowerCase();
         if (targetMode && targetMode !== currentMode) {
-          setMode(targetMode);
+          setReceiverMode(targetMode);
         }
         const lowEl = document.getElementById('filterLowInput');
         const highEl = document.getElementById('filterHighInput');
