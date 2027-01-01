@@ -61,7 +61,7 @@
  *      CONTROL_USLEEP_US; collect retries under state_mutex, unlock, then send.
  * ============================================================================ */
 
-const char *webserver_version = "2.97.6";
+const char *webserver_version = "2.97.7";
 
 /* Synthetic WebSocket RTP payload types (RFC 3551 unassigned; outside radiod's 77-127 PT range) */
 #define WS_RTP_TYPE_STATUS            0x46 /* 70: authoritative channel status TLVs */
@@ -208,6 +208,7 @@ struct session {
   struct freedv_rx *freedv;
   uint32_t freedv_frequency;
   struct freedv_filter freedv_filter;
+  bool freedv_lsb;
   uint16_t freedv_sequence;
   uint32_t freedv_timestamp;
   unsigned long freedv_next_tune_ms;
@@ -1250,8 +1251,9 @@ static void control_refresh_lifetime_ssrc(uint32_t ssrc) {
   pthread_mutex_unlock(&ctl_mutex);
 }
 
-/* A frequency tunes the private USB channel; a filter alone adjusts its edges. */
-static bool control_freedv_channel(uint32_t ssrc, uint32_t frequency, const struct freedv_filter *filter) {
+/* A frequency tunes the private SSB channel; a filter alone adjusts its edges. */
+static bool control_freedv_channel(uint32_t ssrc, uint32_t frequency, bool lsb,
+                                   const struct freedv_filter *filter) {
   uint8_t command[128];
   uint8_t *bp = command;
   *bp++ = CMD;
@@ -1259,7 +1261,7 @@ static bool control_freedv_channel(uint32_t ssrc, uint32_t frequency, const stru
   encode_int(&bp, LIFETIME, filter ? DEFAULT_CHANNEL_LIFETIME : 1);
   encode_int32(&bp, COMMAND_TAG, arc4random());
   if (frequency) {
-    encode_string(&bp, PRESET, "usb", 3);
+    encode_string(&bp, PRESET, lsb ? "lsb" : "usb", 3);
     encode_double(&bp, RADIO_FREQUENCY, frequency);
     encode_int(&bp, OUTPUT_SAMPRATE, FREEDV_INPUT_RATE);
     encode_int(&bp, OUTPUT_CHANNELS, 1);
@@ -1308,7 +1310,7 @@ static bool send_freedv_speech(void *context, const int16_t *samples, size_t cou
 static void stop_freedv_channel(struct session *sp) {
   const uint32_t ssrc = atomic_exchange(&sp->freedv_ssrc, 0);
   if (ssrc)
-    control_freedv_channel(ssrc, 0, NULL);
+    control_freedv_channel(ssrc, 0, sp->freedv_lsb, NULL);
   freedv_rx_close(sp->freedv);
   sp->freedv = NULL;
 }
@@ -1337,10 +1339,10 @@ static void start_freedv_channel(struct session *sp) {
   sp->freedv_next_tune_ms = now_ms() + 3000;
   atomic_store(&sp->freedv_ssrc, ssrc);
   char message[64];
-  snprintf(message, sizeof(message), "DV:TUNE:%u:%u:%d:%d", sp->freedv_frequency, ssrc,
-           sp->freedv_filter.low, sp->freedv_filter.high);
+  snprintf(message, sizeof(message), "DV:TUNE:%u:%u:%d:%d:%s", sp->freedv_frequency, ssrc,
+           sp->freedv_filter.low, sp->freedv_filter.high, sp->freedv_lsb ? "lsb" : "usb");
   send_ws_text(sp, message);
-  control_freedv_channel(ssrc, sp->freedv_frequency, &sp->freedv_filter);
+  control_freedv_channel(ssrc, sp->freedv_frequency, sp->freedv_lsb, &sp->freedv_filter);
 }
 
 static void freedv_follow_frequency(struct session *sp, uint32_t frequency) {
@@ -1361,15 +1363,20 @@ static void set_freedv_filter(struct session *sp, char *edges) {
   char *low_end = NULL, *high_end = NULL;
   const long low = low_text ? strtol(low_text, &low_end, 10) : -1;
   const long high = edges ? strtol(edges, &high_end, 10) : -1;
-  if (!low_end || !high_end || low < 0 || high <= low || high > FREEDV_INPUT_RATE / 2 ||
+  const int nyquist = FREEDV_INPUT_RATE / 2;
+  const int min_edge = sp->freedv_lsb ? -nyquist : 0;
+  const int max_edge = sp->freedv_lsb ? 0 : nyquist;
+  if (!low_end || !high_end || low < min_edge || high <= low || high > max_edge ||
       low_end == low_text || *low_end || high_end == edges || *high_end) {
-    send_ws_text(sp, "DV:EDGEERROR:Enter two USB edges between 0 and 4000 Hz, in ascending order.");
+    send_ws_text(sp, sp->freedv_lsb
+        ? "DV:EDGEERROR:Enter two LSB edges between -4000 and 0 Hz, in ascending order."
+        : "DV:EDGEERROR:Enter two USB edges between 0 and 4000 Hz, in ascending order.");
     return;
   }
 
   const uint32_t ssrc = atomic_load(&sp->freedv_ssrc);
   const struct freedv_filter filter = { .low = (int)low, .high = (int)high };
-  if (!control_freedv_channel(ssrc, 0, &filter)) {
+  if (!control_freedv_channel(ssrc, 0, sp->freedv_lsb, &filter)) {
     send_ws_text(sp, "DV:EDGEERROR:Could not send the FreeDV filter to radiod. Try Apply again.");
     return;
   }
@@ -1384,10 +1391,16 @@ static void control_freedv(struct session *sp, char *command) {
   if (!action)
     return;
   pthread_mutex_lock(&sp->freedv_mutex);
+  const bool lsb = command && strcmp(command, "lsb") == 0;
+  const bool usb = command && strcmp(command, "usb") == 0;
   if (strcmp(action, "START") == 0 && !sp->freedv_requested) {
-    if (freedv_rx_available()) {
+    if (command && !lsb && !usb) {
+      send_ws_text(sp, "DV:ERROR:Select USB or LSB for FreeDV.");
+    } else if (freedv_rx_available()) {
       sp->freedv_requested = true;
-      sp->freedv_filter = (struct freedv_filter){ .low = 800, .high = 2200 };
+      sp->freedv_lsb = lsb;
+      sp->freedv_filter = lsb ? (struct freedv_filter){ -2200, -800 }
+                              : (struct freedv_filter){ 800, 2200 };
       start_freedv_channel(sp);
     } else {
       send_ws_text(sp, "DV:ERROR:This ka9q-web build does not include FreeDV.");
@@ -1400,6 +1413,15 @@ static void control_freedv(struct session *sp, char *command) {
     sp->freedv_listening = sp->freedv_requested;
   } else if (strcmp(action, "MUTE") == 0) {
     sp->freedv_listening = false;
+  } else if (strcmp(action, "MODE") == 0 && sp->freedv_requested) {
+    if (!lsb && !usb) {
+      send_ws_text(sp, "DV:ERROR:Select USB or LSB for FreeDV.");
+    } else if (lsb != sp->freedv_lsb) {
+      const struct freedv_filter old = sp->freedv_filter;
+      sp->freedv_filter = (struct freedv_filter){ -old.high, -old.low };
+      sp->freedv_lsb = lsb;
+      start_freedv_channel(sp);
+    }
   } else if (strcmp(action, "EDGES") == 0) {
     set_freedv_filter(sp, command);
   }
@@ -1418,7 +1440,7 @@ static void service_freedv(struct session *sp) {
     send_ws_text(sp, text);
     if (now >= sp->freedv_next_tune_ms) {
       if (status.active) {
-        /* Renew the lease without reapplying USB, which can change the RTP label. */
+        /* Renew the lease without reapplying the preset, which can change the RTP label. */
         control_refresh_lifetime_ssrc(ssrc);
         sp->freedv_next_tune_ms = now + DEFAULT_CHANNEL_LIFETIME * 10UL;
       } else {

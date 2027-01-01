@@ -376,13 +376,13 @@ KA9Q_HFDL_DECODER=/usr/local/bin/dumphfdl
 
 ### FreeDV decoding
 
-Select **FreeDV** in the **Decoders** panel to search for RADE V2 in USB on the frequency confirmed by Main Tuning. The popup opens along the bottom of the S-meter panel. Drag the title bar to move it or drag the corner to resize it.
+In v2.97.7, select **FreeDV** in the **Decoders** panel to search for RADE V2. Use **Main Tuning** to set the frequency and choose **USB** or **LSB** while the decoder is open. FreeDV keeps the selected sideband when you retune. It starts in USB if the receiver was in another mode. The popup opens along the bottom of the S-meter panel. Drag the title bar to move it or drag the corner to resize it.
 
 The ka9q-web worker opens a private USB channel on the same `radiod`, decodes it natively, and sends speech over the existing WebSocket. Select **Listen** to mute normal receiver playback and hear decoded speech at the level set by the main **Volume** slider. **Stop** returns the audio to the normal receiver. Closing the popup or disconnecting releases the private channel.
 
 While FreeDV is open, the receiver’s SNR bars have a −3 dB lower limit and show weaker readings as **≤ −3 dB**. The regular scales return when you close the popup.
 
-The main **Passband** panel and spectrum highlight start at 300–2,700 Hz in USB. Edit either edge and select **Apply** to adjust the FreeDV filter. The edges stay with FreeDV as you retune until you close it. Closing FreeDV shows the normal receiver filter again.
+The default FreeDV passband is +800 to +2,200 Hz in USB and −2,200 to −800 Hz in LSB. The **Passband** panel and spectrum shading show the same signed offsets from the tuned frequency. Edit either edge and select **Apply** to adjust the filter. Retuning keeps your edges, and changing sideband mirrors them across the tuned frequency. Closing FreeDV restores the receiver’s previous mode and filter.
 
 See [Build and Install ka9q-web](#2-build-and-install-ka9q-web) for the first-build downloads and the instructions for building offline or without FreeDV.
 
